@@ -96,7 +96,7 @@ func (c *Controller) SetPingRecorder(record func(samples []models.Server, full b
 // previous one until they end. Closing them used to break every download and
 // call through the pool on each replacement.
 func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
-	workers, err := c.runningPoolWorkers()
+	workers, err := c.runningPoolWorkers(ctx)
 	if err != nil || len(workers) == 0 {
 		return 0, err
 	}
@@ -155,13 +155,15 @@ func (t targetIDs) lookup(catalog []models.Server) func(string) []models.Server 
 	}
 }
 
-func (c *Controller) runningPoolWorkers() ([]poolWorker, error) {
+func (c *Controller) runningPoolWorkers(ctx context.Context) ([]poolWorker, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	p, err := c.read()
 	if err != nil {
 		return nil, err
 	}
+	// A manually pinned server can have a proxy reserve without any pool.
+	c.drainRecoveredISP(ctx, p)
 	used := map[string]bool{}
 	for _, id := range p.assigned {
 		if p.pool(id) != nil {

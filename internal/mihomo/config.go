@@ -4,6 +4,9 @@
 package mihomo
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,8 +26,9 @@ const EntwareBypassMark = 255
 // Config is a parsed Mihomo config. It is kept as a yaml.Node so that comments,
 // key order and every section the panel does not understand survive a write.
 type Config struct {
-	path string
-	doc  yaml.Node
+	path     string
+	doc      yaml.Node
+	revision [sha256.Size]byte
 }
 
 // Read loads the config file.
@@ -34,7 +38,7 @@ func Read(path string) (*Config, error) {
 		return nil, fmt.Errorf("ошибка чтения %s: %w", path, err)
 	}
 
-	cfg := &Config{path: path}
+	cfg := &Config{path: path, revision: sha256.Sum256(data)}
 	if err := yaml.Unmarshal(data, &cfg.doc); err != nil {
 		return nil, fmt.Errorf("ошибка парсинга %s: %w", path, err)
 	}
@@ -52,6 +56,9 @@ func Read(path string) (*Config, error) {
 
 // Write stores the config, keeping the previous content as .bak.
 func (c *Config) Write() error {
+	if err := c.checkGenericWriter(); err != nil {
+		return err
+	}
 	var buf strings.Builder
 
 	enc := yaml.NewEncoder(&buf)
@@ -63,11 +70,22 @@ func (c *Config) Write() error {
 		return fmt.Errorf("ошибка сериализации %s: %w", c.path, err)
 	}
 
-	if err := backupFile(c.path); err != nil {
+	prior, err := os.ReadFile(c.path)
+	if err != nil {
 		return err
 	}
-
-	return writeFileAtomic(c.path, []byte(buf.String()), 0644)
+	if sha256.Sum256(prior) != c.revision {
+		return errors.New("конфигурация Mihomo изменилась во время синхронизации")
+	}
+	if err := writeFileAtomic(c.path+".bak", prior); err != nil {
+		return err
+	}
+	next := []byte(buf.String())
+	if err := writeFileAtomic(c.path, next); err != nil {
+		return err
+	}
+	c.revision = sha256.Sum256(next)
+	return nil
 }
 
 // Path returns the file this config was read from.
@@ -82,6 +100,50 @@ func (c *Config) root() *yaml.Node {
 		return nil
 	}
 	return root
+}
+
+const exitProxyKey = "x-xkeen-panel-exit-proxy"
+const exitProxyNode = "XKP-endpoint-isp-"
+
+// A generic subscription sync rebuilds every group's members. The service
+// controller owns the generated two-hop routes, including disabled cards.
+// Merely saving preferences before a proxy is configured remains compatible.
+func (c *Config) checkGenericWriter() error {
+	var ownership struct {
+		Policy *struct {
+			Host   *string
+			Vacant bool
+		} `yaml:"x-xkeen-panel-exit-proxy"`
+		Proxies []struct {
+			Name   string
+			Dialer string `yaml:"dialer-proxy"`
+		}
+		Groups []struct{ Name string } `yaml:"proxy-groups"`
+	}
+	// Decode the effective mapping so aliases and merged YAML sections get
+	// the same protection as a config freshly rendered by the panel.
+	if root := c.root(); root != nil {
+		if err := root.Decode(&ownership); err != nil {
+			return errors.New("не удалось проверить маршруты в конфигурации Mihomo")
+		}
+	}
+	readOnly := errors.New("выходной прокси настроен в панели сервисов; синхронизируйте маршруты через неё")
+	if ownership.Policy != nil && (ownership.Policy.Vacant || ownership.Policy.Host == nil || *ownership.Policy.Host != "") {
+		return readOnly
+	}
+	for _, proxy := range ownership.Proxies {
+		if proxy.Dialer != "" && strings.HasPrefix(proxy.Name, exitProxyNode) {
+			return readOnly
+		}
+	}
+	// A hold can be the last evidence of an active block in an externally
+	// edited profile. Replacing its members would allow the blocked traffic.
+	for _, group := range ownership.Groups {
+		if strings.HasPrefix(group.Name, "XKP-card-isp-hold-") {
+			return readOnly
+		}
+	}
+	return nil
 }
 
 // ProxyNames lists the names of the proxies currently in the config.
@@ -141,6 +203,9 @@ func (c *Config) LocalProxyAddr() string {
 // every proxy when Entware proxying is on, and dropping it disables that feature
 // (or, with strict PBR on the Beta channel, stops the core from starting).
 func (c *Config) SyncProxies(servers []models.Server) ([]string, error) {
+	if err := c.checkGenericWriter(); err != nil {
+		return nil, err
+	}
 	mark := c.RoutingMark()
 
 	var proxies []*yaml.Node
@@ -243,35 +308,40 @@ func uniqueName(name, fallback string, used map[string]bool) string {
 	return unique
 }
 
-// backupFile and writeFileAtomic mirror the guarantees the Xray side gives:
-// a config the core is about to read must never be half-written.
-func backupFile(path string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return fmt.Errorf("ошибка чтения %s для резервной копии: %w", path, err)
-	}
-
-	if err := os.WriteFile(path+".bak", data, 0644); err != nil {
-		return fmt.Errorf("не удалось создать резервную копию %s: %w", path+".bak", err)
-	}
-
-	return nil
-}
-
 // RestoreBackup puts the .bak copy back after a failed validation.
 func RestoreBackup(path string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var current Config
+	if yaml.Unmarshal(raw, &current.doc) != nil {
+		// Keep recovery available for broken legacy YAML. An unreadable
+		// managed profile must be restored by the service controller.
+		if bytes.Contains(raw, []byte(exitProxyKey)) || bytes.Contains(raw, []byte(exitProxyNode)) {
+			return errors.New("повреждён профиль выходного прокси в панели сервисов")
+		}
+	} else if err := current.checkGenericWriter(); err != nil {
+		return err
+	}
 	data, err := os.ReadFile(path + ".bak")
 	if err != nil {
 		return fmt.Errorf("резервная копия %s недоступна: %w", path+".bak", err)
 	}
 
-	return writeFileAtomic(path, data, 0644)
+	var backup Config
+	if err := yaml.Unmarshal(data, &backup.doc); err != nil {
+		return errors.New("повреждена резервная копия Mihomo")
+	}
+	if err := backup.checkGenericWriter(); err != nil {
+		return err
+	}
+	return writeFileAtomic(path, data)
 }
 
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+// CreateTemp creates mode 0600. Subscription credentials and the previous
+// copy get the same private permissions, even over an old mode-0644 backup.
+func writeFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 
 	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
@@ -294,9 +364,5 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("ошибка закрытия %s: %w", tmpName, err)
 	}
-	if err := os.Chmod(tmpName, perm); err != nil {
-		return fmt.Errorf("ошибка прав доступа %s: %w", tmpName, err)
-	}
-
 	return os.Rename(tmpName, path)
 }

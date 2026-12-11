@@ -13,8 +13,8 @@ func (h *Handlers) HandleInstallClaudeFirewall(w http.ResponseWriter, r *http.Re
 	h.watchdog.LockChanges()
 	defer h.watchdog.UnlockChanges()
 	if h.Cards != nil {
-		policy, err := h.Cards.KillSwitch()
-		if err != nil || !policy.Protects("claude") {
+		required, err := h.Cards.ClaudeFirewallRequired()
+		if err != nil || !required {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "Для установки фильтра включите Kill switch для Claude."})
 			return
 		}

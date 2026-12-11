@@ -240,7 +240,7 @@ func guardService(p profile, tag, id string) bool {
 		return false
 	}
 	policy, err := readKillSwitch(p.doc)
-	if err != nil || id != "quic" && !policy.Protects(id) {
+	if err != nil || id != "quic" && !policy.Protects(id) && !p.ispCovers(id) {
 		return false
 	}
 	for _, item := range list(p.doc["proxy-groups"]) {
@@ -249,7 +249,7 @@ func guardService(p profile, tag, id string) bool {
 			continue
 		}
 		members := namesOf(group["proxies"])
-		if len(members) != 1 || members[0] == "DIRECT" || strings.HasPrefix(members[0], failoverPrefix) {
+		if len(members) != 1 || members[0] == "DIRECT" || strings.HasPrefix(members[0], failoverPrefix) || strings.HasPrefix(members[0], ispFallbackPrefix) {
 			return false
 		}
 		if strings.HasPrefix(tag, cardPrefix+"guard-") {
@@ -269,7 +269,7 @@ func guardMissingWorker(p profile, id string) bool {
 		return false
 	}
 	policy, err := readKillSwitch(p.doc)
-	if err != nil || !policy.Protects(id) {
+	if err != nil || !policy.Protects(id) && !p.ispCovers(id) {
 		return false
 	}
 	for _, raw := range list(p.doc["proxy-groups"]) {
@@ -350,6 +350,9 @@ func parseGuardLog(level, payload string, p profile) (GuardEvent, bool) {
 			return event, false
 		}
 		event.Network, event.ServiceID, event.Reason = parts[1], id, "vpn_unavailable"
+		if p.ispCovers(id) {
+			event.Reason = "proxy_chain_unavailable"
+		}
 		source, dest = parts[3], parts[4]
 	} else if level == "info" {
 		parts := guardFlowLog.FindStringSubmatch(payload)

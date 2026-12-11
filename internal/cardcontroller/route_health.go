@@ -36,21 +36,36 @@ func (c *Controller) ProbeServiceRoutes(ctx context.Context, checkURL string) []
 	}
 	routes := map[string]*ServiceRouteHealth{}
 	order := []string{}
+	add := func(endpoint, label string, pool bool) {
+		if !strings.HasPrefix(endpoint, nodePrefix) || endpoint == skip {
+			return
+		}
+		route := routes[endpoint]
+		if route == nil {
+			route = &ServiceRouteHealth{Pool: pool, Latency: -1}
+			routes[endpoint] = route
+			order = append(order, endpoint)
+		}
+		route.Services = append(route.Services, label)
+	}
 	for service, key := range p.assigned {
 		if service == defaultID || key == directTarget {
 			continue
 		}
 		endpoint := live[cardPrefix+service].Now
-		if !strings.HasPrefix(endpoint, nodePrefix) || endpoint == skip {
-			continue
+		if strings.HasPrefix(endpoint, ispFallbackPrefix) && len(live[endpoint].All) == 2 {
+			// Always test the ISP leg so that a healthy reserve cannot mask
+			// a broken relay. The ordinary pool checks cover the first hop.
+			endpoint = live[endpoint].All[0]
 		}
-		route := routes[endpoint]
-		if route == nil {
-			route = &ServiceRouteHealth{Pool: p.pool(key) != nil, Latency: -1}
-			routes[endpoint] = route
-			order = append(order, endpoint)
+		label := serviceTitle(service)
+		if strings.HasPrefix(endpoint, ispNodePrefix) {
+			// Only the independent first-hop check is allowed to schedule
+			// pool recovery. Invalid ISP credentials affect the chain alone.
+			add(endpoint, label+" (выходной прокси)", false)
+			endpoint = p.firstHop(endpoint)
 		}
-		route.Services = append(route.Services, serviceTitle(service))
+		add(endpoint, label, p.pool(key) != nil)
 	}
 	sort.Strings(order)
 	results := make([]ServiceRouteHealth, len(order))

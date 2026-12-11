@@ -20,7 +20,7 @@ export function customDraft(service: { id: string; name: string; domains?: strin
 
 function useRefresh() {
     const client = useQueryClient()
-    return () => Promise.all([['service-routes'], ['kill-switch'], ['protection-routes'], ['diagnostics']].map(queryKey => client.invalidateQueries({ queryKey })))
+    return () => Promise.all([['service-routes'], ['kill-switch'], ['exit-proxy'], ['protection-routes'], ['diagnostics']].map(queryKey => client.invalidateQueries({ queryKey })))
 }
 
 export function CustomServiceSheet({ draft, onClose, onSaved }: { draft: CustomDraft | null; onClose: () => void; onSaved: (message: string) => void }) {

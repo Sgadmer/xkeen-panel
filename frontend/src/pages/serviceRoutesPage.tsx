@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconChevronDown, IconPlus, IconSearch, IconShield } from '@tabler/icons-react'
 import { AiRouteWarning } from '@/components/aiRouteWarning'
+import { CardExitProxy } from '@/components/exitProxyControls'
+import { useExitProxy } from '@/hooks/useExitProxy'
 import { CustomServiceSheet, DeleteCustomService, customDraft, type CustomDraft } from '@/components/customServices'
 import { aiServiceIds, isAiService } from '@/lib/aiServiceGroup'
 import { ServiceLogo } from '@/components/serviceLogo'
@@ -33,6 +35,7 @@ interface Service {
     networks?: string[]
     target: string
     blocked: boolean
+    exit_proxy_mode?: 'proxy' | 'vpn_fallback' | 'blocked'
     inherited_route?: InheritedRoute
     current_route?: {
         pool?: string
@@ -271,6 +274,10 @@ export function ServiceRoutesPage() {
     const wanted = search.trim().toLowerCase()
     const found = wanted ? others.filter(service => service.name.toLowerCase().includes(wanted) || service.id.includes(wanted)) : others
     const mihomo = view?.scope === 'mihomo'
+    const exitProxy = useExitProxy(mihomo)
+    const exit = mihomo && exitProxy.query.data?.configured ? exitProxy.query.data : undefined
+    const usesExit = (id: string) => !!exit && view?.services.find(service => service.id === id)?.target !== 'direct' && (exit.all_traffic || (exit.services?.[id] ?? exit.default_services))
+    const aiExitCount = aiServiceIds.filter(usesExit).length
     const needsMigration = mihomo && view.service_auto_default === false
     const unassigned = needsMigration ? view.services.filter(service => !service.target) : []
     const autoCount = unassigned.filter(service => service.id !== 'steam').length
@@ -279,7 +286,7 @@ export function ServiceRoutesPage() {
     const routesDown = useStatus().data?.routes_down ?? []
     const claudeProtection = killSwitch.data && serviceKillSwitch(killSwitch.data, 'claude').enabled
     const firewall = useClaudeApiFirewall(!!view?.services.some(service => service.id === 'claude'))
-    const error = change.error ?? query.error ?? killSwitch.error
+    const error = change.error ?? query.error ?? killSwitch.error ?? (mihomo ? exitProxy.query.error ?? exitProxy.change.error : null)
     const scopes = useMultiPools(view?.scope === 'mihomo').data?.scopes
     const targets = view?.targets
     const defaultServiceTarget = mihomo ? view.default_service_target : undefined
@@ -331,8 +338,9 @@ export function ServiceRoutesPage() {
                 </p>
                 {!busy && notice.text && notice.service === service.id && <p role='status' className='mt-1 text-sm text-success'>{notice.text}</p>}
                 {!busy && routesDown.includes(service.name) && <p role='status' className='mt-1 text-sm text-destructive'>
-                    VPN этой карточки не отвечает{killSwitch.data ? serviceKillSwitch(killSwitch.data, service.id).enabled ? ' · kill switch не выпускает сервис напрямую' : ' · сервис идёт напрямую' : ''}
+                    VPN этой карточки не отвечает{usesExit(service.id) ? ' · соединение через выходной прокси недоступно' : killSwitch.data ? serviceKillSwitch(killSwitch.data, service.id).enabled ? ' · kill switch не выпускает сервис напрямую' : ' · сервис идёт напрямую' : ''}
                 </p>}
+                {mihomo && <CardExitProxy controls={exitProxy} id={service.id} name={service.name} direct={service.target === 'direct'} mode={service.exit_proxy_mode} />}
                 {view.scope === 'mihomo' && <ServiceKillSwitch policy={killSwitch} id={service.id} name={service.name} direct={service.target === 'direct'} />}
                 <ServiceDetails service={service} selected={selected} fresh={!query.isError} mihomo={view.scope === 'mihomo'} firewall={firewall}
                     protectionEnabled={claudeProtection}
@@ -352,6 +360,7 @@ export function ServiceRoutesPage() {
             {notice.text && !notice.service && <p role='status' className='px-1 text-sm text-success'>{notice.text}</p>}
             {warning && <AiRouteWarning key={warning.serviceId + ':' + warning.targetId}
                 serviceName={warning.serviceName} targetLabel={warning.targetLabel} targetKind={warning.targetKind}
+                aiExitCount={aiExitCount}
                 canApplyGroup={!!mihomo && warning.targetId !== 'direct' && !!warning.targetId && aiServiceIds.every(id => view?.services.some(service => service.id === id))}
                 busy={change.isPending} error={change.error?.message}
                 onCancel={() => { if (!change.isPending) { setWarning(null); change.reset() } }}
@@ -362,6 +371,7 @@ export function ServiceRoutesPage() {
                     {mihomo ? <p className='px-1 text-sm text-muted-foreground'>
                         Kill switch в карточке: если её VPN-сервер не отвечает, сервис ждёт связи и не выходит напрямую.{' '}
                         <Link to='/settings/protection' className='text-tint'>Общая защита</Link>{' · '}
+                        <Link to='/settings/exit-proxy' className='text-tint'>Выходной прокси</Link>{' · '}
                         <Link to='/settings/components#service-lists' className='text-tint'>Списки адресов сервисов</Link>
                     </p> : <div className='flex items-start gap-3 rounded-card bg-card p-4'>
                         <IconShield aria-hidden className='mt-0.5 size-5 shrink-0 text-tint' />
@@ -390,7 +400,10 @@ export function ServiceRoutesPage() {
                     <section aria-labelledby='ai-group-title' className='rounded-[28px] border border-tint/30 bg-tint/5 p-3 sm:p-4'>
                         <header className='mb-4 px-1'>
                             <h2 id='ai-group-title' className='flex items-center gap-2 text-lg font-semibold'><IconShield aria-hidden className='size-5 text-tint' /> AI и аналитика</h2>
-                            <p className='mt-2 max-w-5xl text-sm leading-relaxed text-foreground/90'>Выберите один и тот же сервер для всех четырёх карточек: так у AI-сервисов и их служебных запросов будет один выход.</p>
+                            <p className='mt-2 max-w-5xl text-sm leading-relaxed text-foreground/90'>{aiExitCount === aiServiceIds.length
+                                ? 'Все четыре карточки используют выходной прокси. Пока он доступен, смена VPN-сервера или узла пула сохраняет общий IP.'
+                                : aiExitCount > 0 ? 'Выходной прокси включён у части карточек. Приложение и его аналитика могут выходить с разных IP.'
+                                : 'Выберите один и тот же сервер для всех четырёх карточек: так у AI-сервисов и их служебных запросов будет один выход.'}</p>
                             <details className='group/ai mt-1 max-w-5xl text-sm'>
                                 <summary className='flex min-h-9 cursor-pointer list-none items-center gap-1 text-tint [&::-webkit-details-marker]:hidden'>
                                     Почему это важно и что с голосовым чатом
@@ -398,7 +411,7 @@ export function ServiceRoutesPage() {
                                 </summary>
                                 <div className='space-y-2 pb-1 leading-relaxed text-muted-foreground'>
                                     <p>AI-приложения и агенты отправляют служебные запросы, которые идут по правилам аналитики, а не самого AI-сервиса. Один сервер сохраняет одинаковый выход и снижает риск проблем с аккаунтом, особенно у Claude / Anthropic.</p>
-                                    <p>Для постоянного общего выхода выбирайте конкретный сервер: один пул может использовать разные узлы.</p>
+                                    <p>Без выходного прокси пул может использовать разные IP. С общим выходным прокси узел пула отвечает за подключение к нему.</p>
                                     <p><strong className='font-semibold text-warning'>Голосовой чат.</strong> Для голоса Claude и ChatGPT подходят не все VPN-локации, даже если переписка работает. Иногда нужно попробовать несколько серверов.</p>
                                 </div>
                             </details>

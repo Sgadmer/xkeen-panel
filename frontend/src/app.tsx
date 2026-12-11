@@ -16,6 +16,7 @@ import { UpdatePage } from '@/pages/updatePage'
 import { DiagnosticsPage } from '@/pages/diagnosticsPage'
 import { AccessPage } from '@/pages/accessPage'
 import { ProtectionPage } from '@/pages/protectionPage'
+import { ExitProxyPage } from '@/pages/exitProxyPage'
 import { AutomationPage } from '@/pages/automationPage'
 import { SecurityPage } from '@/pages/securityPage'
 import { TransferPage } from '@/pages/transferPage'
@@ -87,6 +88,7 @@ export function App() {
                             <Route path='settings/notifications' element={<NotificationsPage />} />
                             <Route path='settings/access' element={<AccessPage />} />
                             <Route path='settings/protection' element={<ProtectionPage />} />
+                            <Route path='settings/exit-proxy' element={<ExitProxyPage />} />
                             <Route path='settings/automation' element={<AutomationPage />} />
                             <Route path='settings/security' element={<SecurityPage />} />
                             <Route path='settings/transfer' element={<TransferPage />} />

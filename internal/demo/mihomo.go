@@ -81,9 +81,22 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 	now := time.Now().UTC()
 	server := object{"kind": "server", "name": "Амстердам", "country": "NL", "source": "Северный ветер"}
 	card := func(id, name, target string, route object, domains ...string) object {
-		return object{"id": id, "name": name, "domains": domains, "target": target, "blocked": false, "current_route": route}
+		row := object{"id": id, "name": name, "domains": domains, "target": target, "blocked": false, "current_route": route}
+		if target != "direct" {
+			row["exit_proxy_mode"] = "proxy"
+		}
+		return row
 	}
 	switch path {
+	case "/api/exit-proxy":
+		return object{"configured": true, "protocol": "socks5", "host": "192.0.2.40", "port": 1080, "has_credentials": true,
+			"all_traffic": false, "kill_switch": true, "default_services": true, "services": object{}}, true
+	case "/api/exit-proxy/cards":
+		return object{"active_id": "demo-exit", "cards": []object{{
+			"id": "demo-exit", "protocol": "socks5", "host": "192.0.2.40", "port": 1080, "username": "demo", "has_password": true, "active": true,
+			"last_check": object{"ok": true, "checked_at": now.Add(-2 * time.Minute).Format(time.RFC3339), "ip": "198.51.100.24",
+				"country_code": "FI", "city": "Хельсинки", "provider": "Example Network", "udp": "verified"},
+		}}}, true
 	case "/api/servers":
 		return object{"servers": demoServerRows()}, true
 	case "/api/sources":

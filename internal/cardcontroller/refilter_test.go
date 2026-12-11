@@ -143,8 +143,27 @@ func TestRefilterLivePolicyAndRollback(t *testing.T) {
 	defer dst.Close()
 	proxyURL, _ := url.Parse("http://" + proxy.String())
 	hc := http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL), DisableKeepAlives: true}, Timeout: 2 * time.Second}
+	ready := func() {
+		t.Helper()
+		for {
+			// Mihomo rebinds its mixed port asynchronously after PUT /configs.
+			// A refused local listener cannot tell us which route was selected.
+			res, err := hc.Get(dst.URL)
+			if res != nil {
+				res.Body.Close()
+			}
+			if err == nil && res.StatusCode == http.StatusNoContent {
+				return
+			}
+			if ctx.Err() != nil {
+				t.Fatal("isolated Re:filter data path did not start")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
 	assertDirect := func(host string, want bool) {
 		t.Helper()
+		ready()
 		res, err := hc.Get("http://" + host + ":" + portOf(dst.Listener.Addr()) + "/")
 		usedProxy := err == nil && res.StatusCode == 204
 		if err == nil {
@@ -176,6 +195,7 @@ func TestRefilterLivePolicyAndRollback(t *testing.T) {
 	}
 	assertBlockedYouTube := func() {
 		t.Helper()
+		ready()
 		res, err := hc.Get("http://i.ytimg.com:" + portOf(dst.Listener.Addr()) + "/")
 		if err == nil {
 			res.Body.Close()

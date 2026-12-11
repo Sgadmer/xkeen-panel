@@ -14,7 +14,7 @@ const killSwitchKey = "x-xkeen-panel-kill-switch"
 const failoverPrefix = cardPrefix + "failover-"
 
 func fallbackSelection(name string, live map[string]selector) string {
-	if strings.HasPrefix(name, failoverPrefix) {
+	if strings.HasPrefix(name, failoverPrefix) || strings.HasPrefix(name, ispFallbackPrefix) || strings.HasPrefix(name, ispHoldPrefix) {
 		return live[name].Now
 	}
 	return name
@@ -60,6 +60,16 @@ func (p KillSwitch) Protects(id string) bool {
 }
 
 func (p KillSwitch) hasProtectedRoute(config profile) bool {
+	if config.isp.Configured() || config.isp.Vacant {
+		if config.ispCovers("native") {
+			return true
+		}
+		for _, card := range xkeen.ServiceNames() {
+			if config.ispCovers(card.ID) && config.assigned[card.ID] != directTarget {
+				return true
+			}
+		}
+	}
 	// An unassigned Claude card blocks its traffic until a VPN is selected.
 	// Removing interception would release those blocked connections.
 	if p.Enabled || p.Protects("claude") {
@@ -113,6 +123,42 @@ func (c *Controller) KillSwitch() (KillSwitch, error) {
 	return readKillSwitch(p.doc)
 }
 
+// Both policies require a VPN first hop. The optional packet filter therefore
+// stays active for Claude when the ISP permits its VPN-only reserve, too.
+func (p profile) protectsClaude(policy KillSwitch) bool {
+	return policy.Protects("claude") || p.ispCovers("claude")
+}
+
+// Called with c.mu held. Arm before changing routes. Release only after a
+// verified apply or after confirming a failed apply kept the old disk policy.
+func (c *Controller) withClaudeFirewall(ctx context.Context, before, after bool, apply func() (View, error)) (View, error) {
+	if after && !before {
+		if err := installer.SetInstalledClaudeFirewall(ctx, true); err != nil {
+			return View{}, err
+		}
+	}
+	view, err := apply()
+	if err != nil {
+		if after && !before {
+			if disk, readErr := c.read(); readErr == nil {
+				policy, parseErr := readKillSwitch(disk.doc)
+				if parseErr == nil && !disk.protectsClaude(policy) {
+					recovery, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+					defer cancel()
+					if rollbackErr := installer.SetInstalledClaudeFirewall(recovery, false); rollbackErr != nil {
+						return View{}, rollbackErr
+					}
+				}
+			}
+		}
+		return View{}, err
+	}
+	if !after && (before || installer.ClaudeFirewallNeedsSync(false)) {
+		err = installer.SetInstalledClaudeFirewall(ctx, false)
+	}
+	return view, err
+}
+
 // Only the requested field is edited while holding the same lock as route
 // assignments, subscription updates and health-driven reconfiguration.
 func (c *Controller) SetKillSwitch(ctx context.Context, enabled *bool, id, mode string) (KillSwitch, error) {
@@ -129,7 +175,7 @@ func (c *Controller) SetKillSwitch(ctx context.Context, enabled *bool, id, mode 
 	if err != nil {
 		return KillSwitch{}, err
 	}
-	before := policy.Protects("claude")
+	before := p.protectsClaude(policy)
 	if enabled != nil {
 		policy.Enabled = *enabled
 	} else {
@@ -139,40 +185,18 @@ func (c *Controller) SetKillSwitch(ctx context.Context, enabled *bool, id, mode 
 	for service, setting := range policy.Services {
 		values[service] = setting
 	}
-	after := policy.Protects("claude")
+	after := p.protectsClaude(policy)
 	if id != "" && policy.Protects(id) {
 		c.pending[id] = true
 	}
-	if after && !before {
-		if err := installer.SetInstalledClaudeFirewall(ctx, true); err != nil {
-			return KillSwitch{}, err
-		}
-	}
-	view, err := c.apply(ctx, "", "", func(p *profile) error {
-		p.doc[killSwitchKey] = map[string]interface{}{"enabled": policy.Enabled, "services": values}
-		return nil
+	view, err := c.withClaudeFirewall(ctx, before, after, func() (View, error) {
+		return c.apply(ctx, "", "", func(p *profile) error {
+			p.doc[killSwitchKey] = map[string]interface{}{"enabled": policy.Enabled, "services": values}
+			return nil
+		})
 	})
 	if err != nil {
-		if after && !before {
-			// c.apply can fail after publishing its validated configuration.
-			// Restore the packet filter only if the disk policy is still OFF.
-			if disk, readErr := c.read(); readErr == nil {
-				live, parseErr := readKillSwitch(disk.doc)
-				if parseErr == nil && !live.Protects("claude") {
-					recovery, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-					defer cancel()
-					if firewallErr := installer.SetInstalledClaudeFirewall(recovery, false); firewallErr != nil {
-						return KillSwitch{}, firewallErr
-					}
-				}
-			}
-		}
 		return KillSwitch{}, err
-	}
-	// Changing OFF is intentionally last. A crash at this boundary leaves
-	// stricter kernel rules until the next reconciliation.
-	if !after && (before || installer.ClaudeFirewallNeedsSync(false)) {
-		err = installer.SetInstalledClaudeFirewall(ctx, false)
 	}
 	if err == nil && view.ActiveConnectionsPending {
 		err = errors.New("правила обновлены, завершение прежних соединений пока не подтверждено")

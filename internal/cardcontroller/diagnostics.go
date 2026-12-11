@@ -150,6 +150,11 @@ func (c *Controller) connectionRows(ctx context.Context, p profile, flows []conn
 	poolNow := map[string]*ConnectionExit{}
 	var providers map[string]selector
 	for tag := range leaves {
+		if strings.HasPrefix(tag, ispNodePrefix) {
+			names[tag] = "Выходной прокси"
+			exits[tag] = ConnectionExit{Kind: "server", Name: "Выходной прокси"}
+			continue
+		}
 		if !strings.HasPrefix(tag, nodePrefix) {
 			if tag == "DIRECT" || tag == "REJECT" || tag == "REJECT-DROP" {
 				exits[tag] = nativeConnectionExit(tag, tag)

@@ -10,6 +10,7 @@ import (
 
 // MountMihomoCards adds service assignments to the main authenticated API.
 func (h *Handlers) MountMihomoCards(r chi.Router, host string) {
+	h.mountExitProxy(r)
 	r.Group(func(r chi.Router) {
 		r.Use(func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

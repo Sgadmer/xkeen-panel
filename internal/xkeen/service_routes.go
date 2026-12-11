@@ -170,6 +170,7 @@ type ServiceRouteView struct {
 	RoutingService
 	Target         string               `json:"target"`
 	Blocked        bool                 `json:"blocked"`
+	ExitProxyMode  string               `json:"exit_proxy_mode,omitempty"`
 	RouteName      string               `json:"route_name,omitempty"`
 	InheritedRoute *InheritedRoute      `json:"inherited_route,omitempty"`
 	CurrentRoute   *CurrentServiceRoute `json:"current_route,omitempty"`

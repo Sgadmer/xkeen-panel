@@ -39,6 +39,7 @@ const shots = [
     { file: 'history-settings', core: 'mihomo', path: '/journal?settings=1', size: tall },
     { file: 'diagnostics', core: 'mihomo', path: '/diagnostics', size: tall },
     { file: 'settings', core: 'mihomo', path: '/settings', size: wide },
+    { file: 'exit-proxy', core: 'mihomo', path: '/settings/exit-proxy', size: tall },
     { file: 'protection', core: 'mihomo', path: '/settings/protection', size: wide },
     { file: 'components', core: 'mihomo', path: '/settings/components', size: tall },
     { file: 'security', core: 'mihomo', path: '/settings/security', size: wide },

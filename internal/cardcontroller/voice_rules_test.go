@@ -294,6 +294,25 @@ func TestVoiceRealMihomoCardExitsAndNoDirectFallback(t *testing.T) {
 	}
 	proxyURL, _ := url.Parse("http://" + proxyAddr)
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL), DisableKeepAlives: true}, Timeout: 2 * time.Second}
+	// The controller publishes provider counts before the mixed listener can
+	// dispatch requests during startup. Wait for an independent control path;
+	// assertion requests for the protected routes are still sent exactly once.
+	for {
+		control, err := client.Get("http://direct-control.fixture:" + portOf(destination.Listener.Addr()) + "/")
+		ready := false
+		if control != nil {
+			ready = err == nil && control.StatusCode == http.StatusNoContent && control.Header.Get("X-Voice-Exit") == "direct"
+			control.Body.Close()
+		}
+		if ready {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal("isolated voice data path did not start")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	directHits.Store(0)
 	check := func(address, expected string) {
 		t.Helper()
 		response, err := client.Get("http://" + address + "/")

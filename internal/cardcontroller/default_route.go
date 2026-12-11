@@ -79,13 +79,13 @@ func (c *Controller) defaultRoute(p profile, live map[string]selector) DefaultRo
 	state.Selective = refilterEnabled(p.doc)
 	if state.Pinned != "" || state.Selective {
 		state.Group = cardPrefix + defaultID
-	} else if policy, err := readKillSwitch(p.doc); err == nil && !policy.Enabled {
+	} else if policy, err := readKillSwitch(p.doc); err == nil && (!policy.Enabled || p.ispCovers(defaultID)) {
 		// The original MATCH remains in the file for lossless restoration.
 		// The running rule above it uses the health-checked direct fallback.
 		for _, raw := range list(p.doc["rules"]) {
 			parts, end := targetPart(str(raw))
 			if end == 1 && parts[0] == "MATCH" {
-				if strings.HasPrefix(parts[end], failoverPrefix) {
+				if strings.HasPrefix(parts[end], failoverPrefix) || strings.HasPrefix(parts[end], ispNativePrefix) {
 					state.Group = parts[end]
 				}
 				break
@@ -94,9 +94,19 @@ func (c *Controller) defaultRoute(p profile, live map[string]selector) DefaultRo
 	}
 	name := state.Group
 	seen := map[string]bool{}
-	for !seen[name] && live[name].Now != "" {
+	for !seen[name] {
 		seen[name] = true
-		name = live[name].Now
+		if next := live[name].Now; next != "" {
+			name = next
+			continue
+		}
+		// Probe the first hop independently so an ISP outage cannot rotate
+		// a healthy VPN. Native dialers can themselves be selectors.
+		if first := p.firstHop(name); first != name {
+			name = first
+			continue
+		}
+		break
 	}
 	state.Name, state.Protocol = name, live[name].Type
 	// Test the actual outbound, not a selector that could switch to DIRECT
@@ -190,7 +200,7 @@ func (c *Controller) currentDefault(ctx context.Context) (profile, DefaultRoute,
 		return p, DefaultRoute{}, errors.New("Mihomo не подтвердил маршрут для остальных сайтов")
 	}
 	if state.SelectionKind == "auto" && state.Current == state.ScopeID {
-		endpoint := fallbackSelection(live[state.Group].Now, live)
+		endpoint := p.firstHop(fallbackSelection(live[state.Group].Now, live))
 		for _, raw := range list(p.doc["proxies"]) {
 			proxy := object(raw)
 			if str(proxy["name"]) != endpoint {

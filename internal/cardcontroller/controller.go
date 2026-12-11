@@ -49,6 +49,7 @@ type Controller struct {
 	validate             func(context.Context, string) error
 	prepare              func(xkeen.Runtime, string, models.Server) (xkeen.CardProxy, error)
 	probe                func(xkeen.Runtime, []models.Server, xkeen.ProbeOptions) ([]models.Server, error)
+	probeSwitch          func(context.Context, profile, ISPSettings) (ExitProxyObservation, error)
 	prepareMember        func(xkeen.Runtime, string, models.Server, string) (map[string]interface{}, error)
 	pending              map[string]bool
 	autoFlowsChecked     bool
@@ -182,10 +183,12 @@ func validAssignment(service, target string) bool {
 }
 
 type profile struct {
-	raw      []byte
-	doc      map[string]interface{}
-	assigned map[string]string
-	pools    []MultiPool
+	raw       []byte
+	doc       map[string]interface{}
+	isp       ISPSettings
+	switching *exitTransition
+	assigned  map[string]string
+	pools     []MultiPool
 	// One built-in pool per subscription, rebuilt from the catalogue on every read.
 	sourcePools []MultiPool
 	autoLimit   int
@@ -207,6 +210,12 @@ func (c *Controller) read() (profile, error) {
 		return p, errors.New("не удалось прочитать YAML Mihomo")
 	}
 	if _, err = readKillSwitch(p.doc); err != nil {
+		return p, err
+	}
+	if p.isp, err = readISPSettings(p.doc); err != nil {
+		return p, err
+	}
+	if p.switching, err = readExitTransition(p.doc, p.isp); err != nil {
 		return p, err
 	}
 	if _, err = readServiceLists(p.doc); err != nil {
@@ -358,6 +367,19 @@ func (c *Controller) view(ctx context.Context) (View, error) {
 		s := &result.Services[i]
 		s.Target = p.assigned[s.ID]
 		s.Blocked = false
+		if result.ControllerReady && managedRulesLive && p.ispCovers(s.ID) {
+			group := live[cardPrefix+s.ID].Now
+			if group == "" {
+				group = live[cardPrefix+s.ID+"-inherited"].Now
+			}
+			if group == "" && registry.Enabled && p.ispCovers("native") {
+				group = live[cardPrefix+defaultID].Now
+			}
+			s.ExitProxyMode = ispLiveMode(group, live)
+			if p.isp.Vacant && !p.isp.KillSwitch && s.ExitProxyMode == "" && group != "" && group != "DIRECT" {
+				s.ExitProxyMode = "vpn_fallback"
+			}
+		}
 		if registry.Enabled && s.Target == "" && s.ID != "claude" {
 			s.InheritedRoute = &xkeen.InheritedRoute{Kind: "conditional", Via: []string{}}
 			branch := cardPrefix + defaultID
@@ -407,11 +429,18 @@ func (c *Controller) view(ctx context.Context) (View, error) {
 		if s.Target == directTarget {
 			target = "DIRECT"
 		}
-		matches := group.Now == target
+		firstHop := p.firstHop(group.Now)
+		matches := firstHop == target
 		if s.Target != directTarget {
-			matches = p.endpointName(s.Target, group.Now)
+			matches = p.endpointName(s.Target, firstHop)
 		}
 		directFallback := !policy.Protects(s.ID) && group.Now == "DIRECT"
+		if p.ispCovers(s.ID) && s.Target != directTarget && !s.Blocked {
+			// A live selector accidentally put back on the bare (same) VPN
+			// must never look like a verified strict ISP assignment.
+			matches = matches && (s.ExitProxyMode == "proxy" || !p.isp.KillSwitch && s.ExitProxyMode == "vpn_fallback")
+			directFallback = false
+		}
 		if !oneMember || (!matches && !s.Blocked && !directFallback) {
 			result.Active = false
 		}
@@ -515,14 +544,20 @@ func (c *Controller) reconcile(ctx context.Context, follow func(*profile) error)
 	if err != nil {
 		return err
 	}
-	if policy.Protects("claude") && installer.ClaudeFirewallNeedsSync(true) {
+	if p.protectsClaude(policy) && installer.ClaudeFirewallNeedsSync(true) {
 		if err := installer.SetInstalledClaudeFirewall(ctx, true); err != nil {
 			return err
 		}
 	}
-	_, err = c.apply(ctx, "", "", follow)
-	if err == nil && !policy.Protects("claude") && installer.ClaudeFirewallNeedsSync(false) {
+	view, err := c.apply(ctx, "", "", follow)
+	if err == nil && !p.protectsClaude(policy) && installer.ClaudeFirewallNeedsSync(false) {
 		err = installer.SetInstalledClaudeFirewall(ctx, false)
+	}
+	if err == nil && follow == nil && p.switching != nil {
+		if !view.Active || view.ActiveConnectionsPending {
+			return errors.New("панель проверяет блокировку маршрутов перед сменой прокси")
+		}
+		return c.resumeExitSwitch(ctx)
 	}
 	return err
 }
@@ -533,6 +568,7 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 		return View{}, err
 	}
 	chosen := maps.Clone(p.assigned) // the saved choices before a refresh re-points them
+	previousRoutes := profile{isp: p.isp, doc: map[string]interface{}{"proxies": p.doc["proxies"]}}
 	if withListener != nil {
 		if err = withListener(&p); err != nil {
 			return View{}, err
@@ -669,10 +705,11 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	}
 	// A metadata edit with a required target must not drop an unrelated,
 	// currently working guarded route if its worker cannot be prepared.
-	if id == "" && target != "" {
+	if id == "" && (target != "" || !reflect.DeepEqual(previousRoutes.isp, p.isp)) {
 		for service, key := range p.assigned {
 			group := cardPrefix + service
-			if key != target && expected[group] == "REJECT" && strings.HasPrefix(selections[group].Now, nodePrefix) {
+			previous := fallbackSelection(selections[group].Now, selections)
+			if key != target && expected[group] == "REJECT" && strings.HasPrefix(previous, nodePrefix) {
 				return View{}, errors.New("не удалось сохранить другой действующий маршрут")
 			}
 		}
@@ -705,7 +742,7 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 		name := cardPrefix + service.ID
 		want := expected[name]
 		previous, exists := selections[name]
-		if inherited := name + "-inherited"; want == "" && expected[inherited] != "" {
+		if inherited := name + "-inherited"; want == "" && (expected[inherited] != "" || selections[inherited].Now != "") {
 			want = expected[inherited]
 			previous, exists = selections[inherited]
 		}
@@ -714,7 +751,7 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 		recheckAuto := p.doc[serviceAutoKey] == true && !c.autoFlowsChecked
 		if c.soft && !recheckAuto && !c.pending[service.ID] && service.ID != id {
 			key := p.assigned[service.ID]
-			if worker := replacedWorker(chosen[service.ID], key, previous.Now, want, p.pool(key) != nil); worker != "" {
+			if worker := p.reissuedRoute(previousRoutes, chosen[service.ID], key, previous.Now, want); worker != "" {
 				c.retire(worker, previous.Now)
 				continue
 			}
@@ -729,7 +766,7 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	reissued := ""
 	if c.soft && !c.pending[defaultID] && id != defaultID {
 		key := p.assigned[defaultID]
-		reissued = replacedWorker(chosen[defaultID], key, before, want, p.pool(key) != nil)
+		reissued = p.reissuedRoute(previousRoutes, chosen[defaultID], key, before, want)
 	}
 	if reissued != "" {
 		c.retire(reissued, before)
@@ -748,7 +785,7 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	// without having a service assignment. A live CONNECT keeps its old
 	// chain across hot reloads, including an established DIRECT socket.
 	const obsolete = "obsolete-fallback"
-	if c.drainObsoleteFallback(ctx, p.api, expected, p.doc) {
+	if c.drainObsoleteFallback(ctx, p.api, expected, candidate) {
 		delete(c.pending, obsolete)
 	} else {
 		c.pending[obsolete] = true
@@ -798,6 +835,12 @@ func stage(dir string, raw []byte) (string, error) {
 func groupsReady(live map[string]selector, expected map[string]string) bool {
 	for name, v := range expected {
 		g := live[name]
+		if strings.HasPrefix(name, ispFallbackPrefix) {
+			if !strings.EqualFold(g.Type, "fallback") || len(g.All) != 2 || g.All[0] != v || ispTag(ispFallbackPrefix, v, g.All[1]) != name || g.Now != v && g.Now != g.All[1] {
+				return false
+			}
+			continue
+		}
 		if strings.HasPrefix(name, failoverPrefix) {
 			if !strings.EqualFold(g.Type, "fallback") || len(g.All) != 2 || g.All[0] != v || g.All[1] != "DIRECT" || g.Now != v && g.Now != "DIRECT" {
 				return false

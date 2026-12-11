@@ -3,6 +3,7 @@ package mihomo
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -274,6 +275,98 @@ func TestWriteKeepsBackup(t *testing.T) {
 	restored, _ := os.ReadFile(path)
 	if string(restored) != original {
 		t.Error("restore did not bring the original back")
+	}
+}
+
+// A manager running without -cards-listen must never flatten a live ISP
+// chain, reintroduce one from an unrelated backup, or overwrite a newer one.
+func TestGenericWritersProtectConfiguredExitProxy(t *testing.T) {
+	const managed = "x-xkeen-panel-exit-proxy:\n  host: 192.0.2.8\n  password: synthetic\n"
+	const generated = "proxies:\n  - name: XKP-endpoint-isp-synthetic\n    dialer-proxy: vpn\n"
+	const merged = "template: &routes\n  x-xkeen-panel-exit-proxy: {host: 192.0.2.8}\n<<: *routes\n"
+	const unconfigured = "x-xkeen-panel-exit-proxy:\n  host: ''\n  kill_switch: true\n"
+	const vacant = "x-xkeen-panel-exit-proxy:\n  host: ''\n  vacant: true\n"
+	const orphanedHold = "proxy-groups:\n  - name: XKP-card-isp-hold-synthetic\n    type: select\n    proxies: [REJECT]\n"
+	for _, profile := range []string{managed, generated, merged, vacant, orphanedHold} {
+		path := writeConfig(t, profile)
+		cfg, err := Read(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cfg.SyncProxies(servers()); err == nil {
+			t.Fatal("generic sync accepted managed route")
+		}
+		if err := cfg.Write(); err == nil {
+			t.Fatal("generic save accepted managed route")
+		}
+		if _, err := os.Stat(path + ".bak"); !os.IsNotExist(err) {
+			t.Fatal("refused save created backup")
+		}
+		if err := os.WriteFile(path+".bak", []byte(unconfigured), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := RestoreBackup(path); err == nil {
+			t.Fatal("generic rollback removed managed route")
+		}
+		after, err := os.ReadFile(path)
+		if err != nil || string(after) != profile {
+			t.Fatal("active config changed")
+		}
+	}
+	path := writeConfig(t, unconfigured)
+	cfg, err := Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cfg.SyncProxies(servers()); err != nil {
+		t.Fatal("proxy preferences alone disabled sync")
+	}
+	if err = os.WriteFile(path+".bak", []byte(managed), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = RestoreBackup(path); err == nil {
+		t.Fatal("generic rollback imported managed route")
+	}
+	if err = os.WriteFile(path, []byte(managed), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = cfg.Write(); err == nil {
+		t.Fatal("stale sync erased newly configured proxy")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != managed {
+		t.Fatal("stale write changed active config")
+	}
+}
+func TestGenericCredentialsStayPrivate(t *testing.T) {
+	path := writeConfig(t, "mixed-port: 7890\n")
+	if err := os.WriteFile(path+".bak", []byte("old\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cfg.SyncProxies(servers()); err != nil {
+		t.Fatal(err)
+	}
+	if err = cfg.Write(); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{path, path + ".bak"} {
+		st, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if runtime.GOOS != "windows" && st.Mode().Perm()&0077 != 0 {
+			t.Fatal("credential file is readable by another account")
+		}
+	}
+	if err = os.WriteFile(path, []byte("proxies: [\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = RestoreBackup(path); err != nil {
+		t.Fatal("ordinary damaged config is not recoverable", err)
 	}
 }
 

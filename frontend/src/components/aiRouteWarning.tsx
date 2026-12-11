@@ -7,6 +7,7 @@ interface Props {
     serviceName: string
     targetLabel: string
     targetKind?: ServiceTarget['kind']
+    aiExitCount: number
     canApplyGroup: boolean
     busy: boolean
     error?: string
@@ -18,7 +19,7 @@ interface Props {
 // Mount for each new choice, before writing any route. The delay applies to the
 // buttons that change a route; cancelling (button, close, Escape, backdrop) is
 // available at once and is refused only while a route is being applied.
-export function AiRouteWarning({ serviceName, targetLabel, targetKind, canApplyGroup, busy, error, onGroup, onSingle, onCancel }: Props) {
+export function AiRouteWarning({ serviceName, targetLabel, targetKind, aiExitCount, canApplyGroup, busy, error, onGroup, onSingle, onCancel }: Props) {
     const deadline = useRef(performance.now() + 5000)
     const [remaining, setRemaining] = useState(5)
     useEffect(() => {
@@ -44,8 +45,11 @@ export function AiRouteWarning({ serviceName, targetLabel, targetKind, canApplyG
                 <div className='min-h-0 space-y-3 overflow-y-auto px-5 py-4 text-sm'>
                     <Dialog.Description>Вы выбираете <strong className='text-foreground'>{targetLabel}</strong> для {serviceName}. Применить тот же конфиг к Claude, ChatGPT, AI и аналитике?</Dialog.Description>
                     <p className='text-muted-foreground'>AI-приложения и агенты обращаются к общим адресам аналитики и проверки безопасности. Эти запросы могут не попасть в правила самого AI-сервиса и пойти по карточке аналитики.</p>
-                    <p className='text-muted-foreground'>Разные VPN могут показать одному сервису разные IP. Крайне рекомендуем один конфиг для всех четырёх карточек, особенно для Claude / Anthropic: это помогает избежать разных выходов и уменьшить риск проблем с аккаунтом.</p>
-                    {targetKind === 'pool' && <p className='rounded-xl bg-warning/10 p-3 text-warning'>Один пул может выбрать разные серверы для разных соединений. Для постоянного общего выхода выберите конкретный сервер.</p>}
+                    <p className='text-muted-foreground'>{aiExitCount === 4
+                        ? 'Все четыре карточки настроены на выходной прокси. Пока он доступен и карточка использует VPN, сайт видит IP прокси даже при смене VPN-сервера.'
+                        : aiExitCount > 0 ? 'Выходной прокси включён только у части карточек. Даже один VPN для всей группы может дать разные выходные IP приложения и аналитики.'
+                        : 'Разные VPN могут показать одному сервису разные IP. Рекомендуем один конфиг для всех четырёх карточек, особенно для Claude / Anthropic.'}</p>
+                    {targetKind === 'pool' && aiExitCount < 4 && <p className='rounded-xl bg-warning/10 p-3 text-warning'>Один пул может выбирать разные серверы. Карточки без выходного прокси будут использовать IP текущего узла.</p>}
                     {!canApplyGroup && <p className='text-warning'>Одним действием всем четырём карточкам можно назначить только VPN. Прямой выход нельзя применить ко всей группе: Claude требует VPN.</p>}
                     <p className='text-muted-foreground'>Если пользуетесь голосовым чатом, проверьте его на выбранном сервере. Настройки kill switch сохраняются.</p>
                     {error && <p role='alert' className='text-destructive'>{error}</p>}

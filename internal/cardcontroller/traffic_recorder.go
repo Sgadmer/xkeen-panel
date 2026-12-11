@@ -129,7 +129,9 @@ func (r *trafficRecorder) project(c *Controller, p profile) {
 		proxy := object(raw)
 		tag := str(proxy["name"])
 		exit := nativeConnectionExit(tag, str(proxy["type"]))
-		if strings.HasPrefix(tag, nodePrefix) {
+		if strings.HasPrefix(tag, ispNodePrefix) {
+			exit = ConnectionExit{Kind: "server", Name: "Выходной прокси"}
+		} else if strings.HasPrefix(tag, nodePrefix) {
 			key := strings.TrimPrefix(tag, nodePrefix)
 			if len(key) >= 64 {
 				key = key[:64]

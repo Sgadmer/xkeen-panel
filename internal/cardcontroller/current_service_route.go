@@ -109,6 +109,10 @@ func (w *workerSnapshot) current(group string, live map[string]selector, provide
 			if node.Now != "" || len(node.All) != 0 {
 				return route
 			}
+			if hop := w.profile.firstHop(tag); hop != tag {
+				tag = hop
+				continue
+			}
 			exit := nativeConnectionExit(tag, node.Type)
 			if strings.HasPrefix(tag, nodePrefix) && exit.Kind == "server" {
 				worker := w.resolve(tag)

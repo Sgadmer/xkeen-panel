@@ -29,8 +29,8 @@ const (
 )
 
 type retiredWorker struct {
-	endpoint string // the proxy name open connections still carry in their chain
-	until    time.Time
+	endpoints map[string]bool // a shared worker can serve both ISP and ordinary VPN cards
+	until     time.Time
 }
 
 // replacedWorker names the worker behind a route whose endpoint changed only
@@ -60,13 +60,29 @@ func replacedWorker(before, after, previous, want string, pool bool) string {
 	return before
 }
 
+func (p profile) reissuedRoute(prior profile, before, after, previous, want string) string {
+	if strings.HasPrefix(previous, ispNodePrefix) || strings.HasPrefix(want, ispNodePrefix) {
+		if !strings.HasPrefix(previous, ispNodePrefix) || !strings.HasPrefix(want, ispNodePrefix) || prior.isp.Generation != p.isp.Generation {
+			return ""
+		}
+		previous, want = prior.firstHop(previous), p.firstHop(want)
+	}
+	return replacedWorker(before, after, previous, want, p.pool(after) != nil)
+}
+
 // retire keeps a replaced worker for the connections still using it.
 // The caller holds c.mu.
 func (c *Controller) retire(worker, endpoint string) {
 	if c.retired == nil {
 		c.retired = map[string]retiredWorker{}
 	}
-	c.retired[worker] = retiredWorker{endpoint: endpoint, until: time.Now().Add(retireFor)}
+	item := c.retired[worker]
+	if item.endpoints == nil {
+		item.endpoints = map[string]bool{}
+	}
+	item.endpoints[endpoint] = true
+	item.until = time.Now().Add(retireFor)
+	c.retired[worker] = item
 	// A router with little memory must not collect idle workers: the oldest go first.
 	for len(c.retired) > maxRetired {
 		oldest := ""
@@ -90,7 +106,7 @@ func (c *Controller) stillUsed(chains [][]string, known bool, now time.Time) []s
 	for id, item := range c.retired {
 		used := !known // without the list of connections nothing is given up early
 		for _, chain := range chains {
-			if slices.Contains(chain, item.endpoint) {
+			if slices.ContainsFunc(chain, func(hop string) bool { return item.endpoints[hop] }) {
 				used = true
 				break
 			}

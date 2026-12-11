@@ -179,6 +179,9 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 	if err := protectNativeGroups(groups, nodes, policy.hasProtectedRoute(*p)); err != nil {
 		return nil, err
 	}
+	if err := filterISPAdapters(groups, p.isp.Configured()); err != nil {
+		return nil, err
+	}
 	native := map[string]bool{}
 	manualBlocks := map[string]bool{"REJECT": true, "REJECT-DROP": true}
 	for _, value := range append(append([]interface{}{}, groups...), nodes...) {
@@ -251,6 +254,7 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		return directGroup
 	}
 	serviceTerminal := func(id string, protected bool) string {
+		protected = protected || p.ispCovers(id)
 		if !protected || !serviceLists.Enabled && !protectedRouting {
 			return terminal(protected)
 		}
@@ -265,7 +269,45 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 	if probeURL == "" {
 		probeURL = "https://www.gstatic.com/generate_204"
 	}
+	var ispErr error
 	routeFor := func(scope, route string, protected bool) string {
+		if p.ispCovers(scope) {
+			if route == "DIRECT" || route == "REJECT" || route == "REJECT-DROP" {
+				return route
+			}
+			if !verifiedISPDialer(route, groups, nodes, map[string]bool{}) {
+				ispErr = errors.New("для выходного прокси выберите VPN-сервер или пул панели: исходная группа не гарантирует первый переход через VPN")
+				return "REJECT"
+			}
+			if p.switching != nil || p.isp.Vacant && p.isp.KillSwitch {
+				name := ispTag(ispHoldPrefix, "", route)
+				if _, exists := expected[name]; !exists {
+					groups = append(groups, map[string]interface{}{"name": name, "type": "select", "proxies": []string{"REJECT"}, holdFirstHopKey: route})
+					expected[name] = "REJECT"
+				}
+				return name
+			}
+			if p.isp.Vacant {
+				// The owner allows the VPN-only reserve; this first hop has
+				// already been verified and the matching terminal still rejects.
+				return route
+			}
+			node := p.ispAdapter(route)
+			name := str(node["name"])
+			if !used[name] {
+				nodes = append(nodes, node)
+				used[name] = true
+			}
+			if p.isp.KillSwitch {
+				return name
+			}
+			reserve := ispTag(ispFallbackPrefix, name, route)
+			if _, exists := expected[reserve]; !exists {
+				groups = append(groups, map[string]interface{}{"name": reserve, "type": "fallback", "proxies": []string{name, route}, "url": probeURL, "interval": 30, "timeout": 5000, "lazy": false})
+				expected[reserve] = name
+			}
+			return reserve
+		}
 		if protected || route == "DIRECT" {
 			return route
 		}
@@ -365,13 +407,26 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		// for those destination matches in the same specific-first order.
 		protectChild := key == "" && (id == "youtube" && p.assigned["google"] != "" || id == "primevideo" && p.assigned["amazon"] != "" || id == "openai" && p.assigned["ai"] != "")
 		hasOverride := (policy.Services[id] == "off" || policy.Services[id] == "on") && (registry.Enabled || policy.Enabled)
+		ispOverride := p.ispCovers(id) && !p.ispCovers("native")
+		// Older profiles can send an unassigned card to different native
+		// outbounds according to port, GEOIP or nested rules. Promoting its
+		// classifier to the default VPN would replace those owner choices.
+		// Re:filter and protected mode have an explicit default branch.
+		if ispOverride && key == "" && id != "claude" && !registry.Enabled && !protectedRouting && !hasOverride && !protectChild {
+			for _, rule := range original[head:] {
+				fields, end := targetPart(rule)
+				if fields[0] != "MATCH" && fields[end] != groupNames[id] {
+					return nil, fmt.Errorf("для карточки «%s» выберите VPN-сервер или пул: наследуемый маршрут зависит от правил исходного профиля", serviceTitle(id))
+				}
+			}
+		}
 		// A kill-switch override controls failure handling, not whether an
 		// otherwise unassigned service should be sent through the VPN.
-		registryOverride := registry.Enabled && id != "claude" && key == "" && (hasOverride || policy.Protects(id) != policy.Enabled)
+		registryOverride := registry.Enabled && id != "claude" && key == "" && (ispOverride || hasOverride || policy.Protects(id) != policy.Enabled)
 		if registry.Enabled && id != "claude" && key == "" && !registryOverride {
 			continue
 		}
-		if key == "" && id != "claude" && !protectChild && !hasOverride && !registryOverride {
+		if key == "" && id != "claude" && !protectChild && !hasOverride && !registryOverride && !ispOverride {
 			continue
 		}
 		name := cardPrefix + id
@@ -390,7 +445,7 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 				}
 			}
 			if !classified {
-				if !hasOverride && !registryOverride {
+				if !hasOverride && !registryOverride && !ispOverride {
 					continue
 				}
 				route = defaultTarget
@@ -577,8 +632,12 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 					sum := sha256.Sum256([]byte(target))
 					name := fmt.Sprintf("%sprotected-owner-%x", cardPrefix, sum[:12])
 					if expected[name] == "" {
-						groups = append(groups, map[string]interface{}{"name": name, "type": "select", "proxies": []string{target}})
-						expected[name] = target
+						route := target
+						if native[target] && p.ispCovers("native") {
+							route = routeFor("native", target, true)
+						}
+						groups = append(groups, map[string]interface{}{"name": name, "type": "select", "proxies": []string{route}})
+						expected[name] = route
 					}
 					fields[end] = name
 				}
@@ -586,6 +645,10 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 				continue
 			}
 			rules = append(rules, strings.Join(fields, ","))
+			if native[target] && p.ispCovers("native") {
+				fields[end] = serviceTerminal(defaultID, true)
+				rules = append(rules, strings.Join(fields, ","))
+			}
 		}
 		for _, cidr := range []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "255.255.255.255/32", "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8"} {
 			rules = append(rules, "IP-CIDR,"+cidr+","+terminal(false)+",no-resolve")
@@ -594,7 +657,7 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		rules = append(rules, original[head:]...)
 		p.doc[stateKey] = p.assigned
 		p.doc["proxies"], p.doc["proxy-groups"], p.doc["rules"] = nodes, groups, rules
-		return expected, nil
+		return expected, ispErr
 	}
 	if registry.Enabled {
 		// Keep the owner's base rules after a managed terminal MATCH. They
@@ -648,8 +711,17 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		parts, end := targetPart(r)
 		dst := parts[end]
 		selectedDefault := parts[0] == "MATCH" && defaultKey != ""
+		if !registry.Enabled && p.ispCovers("native") && !selectedDefault {
+			switch parts[0] {
+			case "SUB-RULE":
+				return nil, errors.New("режим прокси для всего VPN-трафика не поддерживает вложенные SUB-RULE исходного профиля")
+			}
+			if dst == "GLOBAL" {
+				return nil, errors.New("исходное правило GLOBAL не гарантирует первый переход через VPN")
+			}
+		}
 		if !selectedDefault && native[dst] || selectedDefault && defaultKey != directTarget {
-			if predicate := guard.predicate(parts, end); predicate != "" {
+			if predicate := guard.predicate(parts, end); predicate != "" && !p.ispCovers("native") {
 				route := dst
 				if selectedDefault {
 					route = defaultTarget
@@ -669,7 +741,20 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 			parts[end] = serviceTerminal(defaultID, policy.Enabled)
 			rules = append(rules, strings.Join(parts, ","))
 			found = true
-		} else if native[dst] && !policy.Enabled {
+		} else if native[dst] && !registry.Enabled && p.ispCovers("native") {
+			// Only this legacy branch can evaluate the owner's original VPN rules.
+			// Re:filter and protected mode have already installed a terminal MATCH.
+			route := routeFor("native", dst, policy.Enabled)
+			name := ispTag(ispNativePrefix, dst, route)
+			if _, exists := expected[name]; !exists {
+				groups = append(groups, map[string]interface{}{"name": name, "type": "select", "proxies": []string{route}})
+				expected[name] = route
+			}
+			parts[end] = name
+			rules = append(rules, strings.Join(parts, ","))
+			parts[end] = serviceTerminal(defaultID, true)
+			rules = append(rules, strings.Join(parts, ","))
+		} else if native[dst] && !policy.Enabled && !registry.Enabled {
 			parts[end] = routeFor("native", dst, false)
 			rules = append(rules, strings.Join(parts, ","))
 			parts[end] = terminal(false)
@@ -688,7 +773,7 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 	}
 	p.doc[stateKey] = p.assigned
 	p.doc["proxies"], p.doc["proxy-groups"], p.doc["rules"] = nodes, groups, rules
-	return expected, nil
+	return expected, ispErr
 }
 
 // drainChanged samples established connections once for the whole transaction.
@@ -822,11 +907,15 @@ func (c *Controller) drainChanged(ctx context.Context, p profile, changes map[st
 			}
 		}
 		want, changed := changes[id]
-		if !changed || slices.Contains(flow.Chains, want) {
+		// A dialer-proxy tracker can also contain the bare first hop. Seeing
+		// that hop alone does not prove an ISP exit was removed as requested.
+		hadISP := slices.ContainsFunc(flow.Chains, func(tag string) bool { return strings.HasPrefix(tag, ispNodePrefix) })
+		wantsISP := strings.HasPrefix(want, ispNodePrefix) || strings.HasPrefix(want, ispFallbackPrefix)
+		if !changed || slices.Contains(flow.Chains, want) && (!hadISP || wantsISP) {
 			continue
 		}
 		if want == "" && flow.Metadata.InboundName != serviceInbound(id) &&
-			!slices.Contains(flow.Chains, cardPrefix+id) && !slices.Contains(flow.Chains, dedicatedGroup(id)) {
+			!slices.Contains(flow.Chains, cardPrefix+id) && !slices.Contains(flow.Chains, cardPrefix+id+"-inherited") && !slices.Contains(flow.Chains, dedicatedGroup(id)) {
 			continue
 		}
 		if flow.ID == "" {
@@ -852,7 +941,27 @@ func (c *Controller) drainObsoleteFallback(ctx context.Context, api coreAPI, exp
 	if err != nil {
 		return false
 	}
+	isp, err := readISPSettings(doc)
+	if err != nil {
+		return false
+	}
 	protectedAuto := map[string]bool{}
+	// An owner's native group can acquire an ISP wrapper in all-traffic
+	// mode. Existing sockets still carry its old, bare name until closed.
+	wrappedNative := map[string]string{}
+	p := profile{doc: doc, isp: isp}
+	p.switching, err = readExitTransition(doc, isp)
+	if err != nil {
+		return false
+	}
+	for name, route := range expected {
+		if strings.HasPrefix(name, ispNativePrefix) {
+			if primary := expected[route]; strings.HasPrefix(route, ispFallbackPrefix) {
+				route = primary
+			}
+			wrappedNative[p.firstHop(route)] = name
+		}
+	}
 	direct := map[string]bool{"DIRECT": true, "COMPATIBLE": true}
 	for _, value := range list(doc["proxies"]) {
 		proxy := object(value)
@@ -901,7 +1010,7 @@ func (c *Controller) drainObsoleteFallback(ctx context.Context, api coreAPI, exp
 				if id == "" {
 					id = serviceOfTag(expected[adapter])
 				}
-				stale = id != "" && policy.Protects(id)
+				stale = p.ispCovers(id) || id != "" && policy.Protects(id)
 			case adapter == cardPrefix+"direct":
 				// In an ordinary profile this terminal belongs only to VPN
 				// failover (e.g. unsupported UDP). Re:filter also uses it
@@ -911,11 +1020,17 @@ func (c *Controller) drainObsoleteFallback(ctx context.Context, api coreAPI, exp
 					if id == "" {
 						id = ownerService[strings.ToLower(flow.Rule)+","+flow.RulePayload]
 					}
-					stale = id != "" && policy.Protects(id)
+					stale = p.ispCovers(id) || id != "" && policy.Protects(id)
 				}
 			}
 		}
 		for _, chain := range flow.Chains {
+			if (p.switching != nil || p.isp.Vacant) && (strings.HasPrefix(chain, ispNodePrefix) || strings.HasPrefix(chain, ispFallbackPrefix)) {
+				stale = true
+			}
+			if strings.HasPrefix(chain, cardPrefix+"protected-owner-") && strings.HasPrefix(expected[chain], ispNodePrefix) && !slices.Contains(flow.Chains, expected[chain]) {
+				stale = true
+			}
 			fromAuto = fromAuto || protectedAuto[chain]
 			wentDirect = wentDirect || direct[chain]
 			// A connection opened before the YouTube split can outlive the
@@ -927,9 +1042,28 @@ func (c *Controller) drainObsoleteFallback(ctx context.Context, api coreAPI, exp
 			if strings.HasPrefix(chain, failoverPrefix) && expected[chain] == "" || chain == cardPrefix+"direct" && expected[chain] == "" {
 				stale = true
 			}
+			if (strings.HasPrefix(chain, ispFallbackPrefix) || strings.HasPrefix(chain, ispNativePrefix)) && expected[chain] == "" {
+				stale = true
+			}
+			if wrapper := wrappedNative[chain]; wrapper != "" && !slices.Contains(flow.Chains, wrapper) {
+				// A service may already use this same first hop under its own
+				// card (or intentionally be direct). Its own policy owns it.
+				owned := slices.ContainsFunc(flow.Chains, func(tag string) bool {
+					return strings.HasPrefix(tag, ispNodePrefix) || !strings.HasPrefix(tag, failoverPrefix) && strings.HasPrefix(tag, cardPrefix)
+				})
+				if !owned {
+					stale = true
+				}
+			}
 		}
-		if (stale || fromAuto && wentDirect) && (flow.ID == "" || api.request(ctx, "DELETE", "/connections/"+url.PathEscape(flow.ID), nil, nil) != nil) {
-			return false
+		if stale || fromAuto && wentDirect {
+			if flow.ID == "" {
+				return false
+			}
+			err := api.request(ctx, "DELETE", "/connections/"+url.PathEscape(flow.ID), nil, nil)
+			if err != nil && !errors.Is(err, apiResponseError(404)) {
+				return false
+			}
 		}
 	}
 	return true
