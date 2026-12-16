@@ -41,6 +41,52 @@ func httpsTestSubscription(t *testing.T) *xkeen.SubscriptionManager {
 	return sub
 }
 
+func TestProbeGroupResolvesAfterBackgroundSave(t *testing.T) {
+	sub := xkeen.NewSubscriptionManager(t.TempDir())
+	data := models.SubscriptionData{CatalogVersion: 1, Servers: []models.Server{{ID: 0}, {ID: 5}}}
+	if err := sub.RestoreData(data); err != nil {
+		t.Fatal(err)
+	}
+	ready := make(chan struct{})
+	jobs := NewProbeJobs(sub, xkeen.ProbeOptions{}, func(servers []models.Server, options xkeen.ProbeOptions) ([]models.Server, error) {
+		if servers[0].ID == 0 {
+			options.OnResult(servers[0])
+			close(ready)
+		}
+		<-options.Context.Done()
+		return nil, options.Context.Err()
+	}, func(context.Context, []models.Server) error {
+		// Completing the background job changes the best member.
+		data.Servers[1].Latency = 10
+		return sub.RestoreData(data)
+	})
+	defer jobs.Cancel()
+	if !jobs.StartBackground([]int{0}) {
+		t.Fatal("background job did not start")
+	}
+	select {
+	case <-ready:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background job did not report")
+	}
+	if _, err := jobs.StartGroup(func([]models.Server) ([]int, error) { return nil, nil }); !errors.Is(err, ErrProbeIDs) || !jobs.Running() {
+		t.Fatal("empty group interrupted background check")
+	}
+	selectBest := func(servers []models.Server) ([]int, error) {
+		if servers[1].Latency == 10 {
+			return []int{5}, nil
+		}
+		return []int{0}, nil
+	}
+	job, err := jobs.StartGroup(selectBest)
+	if err != nil || len(job.IDs) != 1 || job.IDs[0] != 5 || job.Background {
+		t.Fatal("stale pool after background save", job, err)
+	}
+	if _, err := jobs.StartGroup(selectBest); !errors.Is(err, ErrProbeBusy) || jobs.Snapshot().Stopped {
+		t.Fatal("second group interrupted a manual check")
+	}
+}
+
 func TestHTTPSLatencyStreamUsesNativeBatchAndNeverSendsCredentials(t *testing.T) {
 	sub := httpsTestSubscription(t)
 	called := false

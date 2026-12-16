@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -24,6 +25,44 @@ func poolServer(source, country, port string) models.Server {
 	return models.Server{
 		Name: source + country, SourceID: source, Country: country,
 		RawURI: "vless://aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee@127.0.0.1:" + port + "?type=tcp",
+	}
+}
+
+func TestScopeServerIDsMatchFilteredMembers(t *testing.T) {
+	a := poolServer("a", "NL", "11001")
+	a.ID, a.Latency = 0, 30
+	alias := a
+	alias.ID, alias.SourceID, alias.Latency = 7, "b", 10
+	b := poolServer("a", "DE", "11002")
+	b.ID, b.Latency = 3, 22
+	excluded := poolServer("a", "RU", "11003")
+	excluded.ID, excluded.Latency = 9, 5
+	failed := poolServer("b", "DE", "11004")
+	failed.ID, failed.ProbeKind, failed.Latency = 11, "https", -1
+	servers := []models.Server{a, alias, b, excluded, failed}
+	c := &Controller{}
+	c.SetCountryPolicy(func() []string { return []string{"RU"} }, func(s models.Server) bool { return s.Country != "RU" })
+	custom := MultiPool{ID: scopeHash("custom"), PoolSpec: PoolSpec{
+		Name: "Mix", SourceIDs: []string{"a"}, Countries: []string{"DE"},
+		Members: []PoolMember{{SourceID: "a", TargetID: xkeen.ServiceTargetID(a)}},
+	}}
+	p := profile{autoLimit: 1, sourcePools: sourcePools(servers), pools: []MultiPool{custom}}
+	expected := map[string][]int{
+		allPoolID: {7}, scopeHash("country:DE"): {3, 11}, scopeHash("country:NL"): {7}, scopeHash("country:RU"): {},
+		scopeHash("source:a"): {3, 0}, scopeHash("source:b"): {7, 11}, custom.ID: {3, 0},
+	}
+	for _, scope := range scopes(p, c.poolNodes(servers)) {
+		want, ok := expected[scope.ID]
+		if !ok || scope.ServerIDs == nil || scope.MemberCount != len(want) || !slices.Equal(scope.ServerIDs, want) {
+			t.Fatalf("scope %+v, want server IDs %v", scope, want)
+		}
+		if scope.Kind == "all" && (scope.EligibleCount != 2 || scope.Limit != 1) {
+			t.Fatalf("wrong limit or eligible count: %+v", scope)
+		}
+		delete(expected, scope.ID)
+	}
+	if len(expected) != 0 || p.pools[0].MemberCount != 2 {
+		t.Fatalf("missing scopes or stale custom count: %v, %d", expected, p.pools[0].MemberCount)
 	}
 }
 

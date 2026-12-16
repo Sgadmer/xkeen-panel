@@ -1,6 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
+import type { ProbeGroup } from '@/lib/probeGroups'
+import type { Server } from '@/types'
 
 type ProbeJob = {
     run: number
@@ -18,8 +20,19 @@ const path = '/api/servers/check/job'
 const key = ['server-check-job']
 const startKey = ['server-check-start']
 
-export function useStreamLatency() {
+type Selection = number[] | ProbeGroup | undefined
+
+function probeRequest(selection: Selection) {
+    if (selection === undefined) return undefined
+    if (Array.isArray(selection)) return { server_ids: selection }
+    if (selection.kind === 'pool') return { pool_id: selection.id }
+    if (selection.kind === 'source') return { source_id: selection.id }
+    return { server_ids: selection.ids }
+}
+
+export function useStreamLatency(servers?: Server[]) {
     const qc = useQueryClient()
+    const byId = useMemo(() => new Map(servers?.map(s => [s.id, s])), [servers])
     const status = useQuery({
         queryKey: key,
         queryFn: () => api.get<ProbeJob>(path),
@@ -30,8 +43,7 @@ export function useStreamLatency() {
     })
     const start = useMutation({
         mutationKey: startKey,
-        mutationFn: (ids?: number[]) =>
-            api.post<ProbeJob>(path, ids === undefined ? undefined : { server_ids: ids }),
+        mutationFn: (selection: Selection) => api.post<ProbeJob>(path, probeRequest(selection)),
         onMutate: () => qc.cancelQueries({ queryKey: key }),
         onSuccess: job => qc.setQueryData(key, job),
         onSettled: () => { void qc.invalidateQueries({ queryKey: key }) },
@@ -44,29 +56,35 @@ export function useStreamLatency() {
     })
     const starts = useMutationState({
         filters: { mutationKey: startKey, status: 'pending' },
-        select: mutation => mutation.state.variables as number[] | undefined,
+        select: mutation => mutation.state.variables as Selection,
     })
     const job = status.data
     const run = job?.run
     const running = job?.running
     useEffect(() => {
         if (!run || running) return
-        for (const name of ['servers', 'pool', 'multipools', 'status']) {
+        for (const name of ['servers', 'pool', 'multipools', 'status', 'service-routes']) {
             void qc.invalidateQueries({ queryKey: [name] })
         }
     }, [qc, run, running])
     const starting = starts.length > 0 && !running
-    const startingIds = starting
-        ? starts[0] ?? qc.getQueryData<{ id: number }[]>(['servers'])?.map(s => s.id) ?? []
-        : []
+    const selection = starting ? starts[0] : running && start.data?.run === run ? start.variables : undefined
+    const startingIds = starting ? (Array.isArray(selection) ? selection : selection?.ids ?? [...byId.keys()]) : []
     const measured = new Map(starting ? [] : job?.results.map(m => [m.id, m.latency_ms]))
     const pending = new Set(
         job?.running ? job.ids.filter(id => !measured.has(id)) : startingIds,
     )
+    const activeIds = new Set(job?.running ? job.ids : startingIds)
     return {
-        check: (ids?: number[]) => {
+        byId,
+        checkingGroup: (group: ProbeGroup) => {
+            if (selection && !Array.isArray(selection)) return group.kind === selection.kind && group.id === selection.id
+            return activeIds.size > 0 && activeIds.size === group.ids.length && group.ids.every(id => activeIds.has(id))
+        },
+        check: (selection?: Selection) => {
+            if (selection && (Array.isArray(selection) ? !selection.length : !selection.id || !selection.ids.length)) return
             // A background run gives way to the owner's check.
-            if ((!running || job?.background) && !qc.isMutating({ mutationKey: startKey })) start.mutate(ids)
+            if ((!running || job?.background) && !qc.isMutating({ mutationKey: startKey })) start.mutate(selection)
         },
         stop: () => { if (running && !stop.isPending) stop.mutate() },
         stopping: stop.isPending,

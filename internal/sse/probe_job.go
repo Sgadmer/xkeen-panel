@@ -63,6 +63,10 @@ func (j *ProbeJobs) start() *probeRun {
 }
 
 func (j *ProbeJobs) startFor(ids []int, background bool) (*probeRun, error) {
+	return j.startCatalog(ids, background, nil)
+}
+
+func (j *ProbeJobs) startCatalog(ids []int, background bool, servers []models.Server) (*probeRun, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.run != nil && j.run.progress.Running {
@@ -71,7 +75,9 @@ func (j *ProbeJobs) startFor(ids []int, background bool) (*probeRun, error) {
 		}
 		return j.run, nil
 	}
-	servers := j.sub.GetServers()
+	if servers == nil {
+		servers = j.sub.GetServers()
+	}
 	if ids != nil {
 		wanted := make(map[int]bool, len(ids))
 		for _, id := range ids {
@@ -109,13 +115,8 @@ func (j *ProbeJobs) Start() ProbeProgress {
 
 // stopBackground lets the owner's check replace a background one instead of
 // waiting for it; what the background run measured so far is kept.
-func (j *ProbeJobs) stopBackground() {
-	j.mu.Lock()
-	background := j.run != nil && j.run.progress.Running && j.run.progress.Background
-	j.mu.Unlock()
-	if background {
-		j.Cancel()
-	}
+func (j *ProbeJobs) stopBackground() bool {
+	return j.cancel(true) != nil
 }
 
 func (j *ProbeJobs) StartSelected(ids []int) (ProbeProgress, error) {
@@ -128,6 +129,30 @@ func (j *ProbeJobs) StartSelected(ids []int) (ProbeProgress, error) {
 		return ProbeProgress{}, err
 	}
 	return j.snapshot(r), nil
+}
+
+// StartGroup uses the same catalogue snapshot for resolving and measuring.
+// Resolve without the job lock: a background save can take the controller lock.
+// Cancelling a background check can rerank a pool, so resolve again afterwards.
+func (j *ProbeJobs) StartGroup(resolve func([]models.Server) ([]int, error)) (ProbeProgress, error) {
+	for retry := false; ; retry = true {
+		servers := j.sub.GetServers()
+		ids, err := resolve(servers)
+		if err != nil {
+			return ProbeProgress{}, err
+		}
+		if len(ids) == 0 {
+			return ProbeProgress{}, ErrProbeIDs
+		}
+		if !retry && j.stopBackground() {
+			continue
+		}
+		r, err := j.startCatalog(ids, false, servers)
+		if err != nil {
+			return ProbeProgress{}, err
+		}
+		return j.snapshot(r), nil
+	}
 }
 
 // StartBackground measures the given servers, or all of them for nil, unless
@@ -151,8 +176,16 @@ func (j *ProbeJobs) Running() bool {
 // saved like those of a complete run; servers still in flight keep their
 // previous result.
 func (j *ProbeJobs) Cancel() ProbeProgress {
+	return j.snapshot(j.cancel(false))
+}
+
+func (j *ProbeJobs) cancel(backgroundOnly bool) *probeRun {
 	j.mu.Lock()
 	r := j.run
+	if backgroundOnly && (r == nil || !r.progress.Running || !r.progress.Background) {
+		j.mu.Unlock()
+		return nil
+	}
 	if r != nil && r.progress.Running && !r.progress.Stopped {
 		r.progress.Stopped = true
 		if r.cancel != nil {
@@ -166,7 +199,7 @@ func (j *ProbeJobs) Cancel() ProbeProgress {
 		case <-time.After(5 * time.Second):
 		}
 	}
-	return j.snapshot(r)
+	return r
 }
 
 func (j *ProbeJobs) Snapshot() ProbeProgress { return j.snapshot(nil) }
@@ -211,6 +244,10 @@ func (j *ProbeJobs) execute(r *probeRun, servers []models.Server) {
 	defer cancel()
 	j.mu.Lock()
 	r.cancel = cancel
+	if r.progress.Stopped {
+		// Cancellation can arrive before the goroutine installs its context.
+		cancel()
+	}
 	j.mu.Unlock()
 	options.Context = ctx
 	options.OnResult = func(s models.Server) {

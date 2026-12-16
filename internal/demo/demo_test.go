@@ -8,6 +8,78 @@ import (
 	"testing/fstest"
 )
 
+func TestMihomoServiceTargetsMatchServers(t *testing.T) {
+	servers, _ := demoMihomo("/api/servers")
+	routes, _ := demoMihomo("/api/service-routes")
+	byID := map[string]object{}
+	unmatched := map[string]bool{}
+	for _, target := range routes.(object)["targets"].([]object) {
+		id := target["id"].(string)
+		if id == "" || byID[id] != nil {
+			t.Fatalf("missing or duplicate target %q", id)
+		}
+		byID[id] = target
+		if target["kind"] == "server" {
+			unmatched[id] = true
+		}
+	}
+	for _, row := range servers.(object)["servers"].([]object) {
+		id := row["target_id"].(string)
+		target := byID[id]
+		if !unmatched[id] || target["name"] != row["name"] || target["country"] != row["country"] {
+			t.Fatalf("server %v does not match a route target", row["id"])
+		}
+		delete(unmatched, id)
+	}
+	if len(unmatched) != 0 {
+		t.Fatalf("route targets with no matching server: %v", unmatched)
+	}
+	for _, card := range routes.(object)["services"].([]object) {
+		id := card["target"].(string)
+		if id != "direct" && byID[id] == nil {
+			t.Fatalf("card %v has unknown target %q", card["id"], id)
+		}
+	}
+}
+
+func TestMihomoScopeServerIDs(t *testing.T) {
+	raw, _ := demoMihomo("/api/multipools")
+	rows := demoServerRows()
+	seen := map[string]bool{}
+	for _, scope := range raw.(object)["scopes"].([]object) {
+		kind := scope["kind"].(string)
+		seen[kind] = true
+		ids := scope["server_ids"].([]int)
+		if len(ids) != scope["member_count"] {
+			t.Fatalf("bad member count for %v", scope["id"])
+		}
+		for _, id := range ids {
+			row := rows[id]
+			switch kind {
+			case "all":
+				if row["pool_tag"] == nil {
+					t.Fatal("demo pool row missing", id)
+				}
+			case "source":
+				if row["source_name"] != scope["name"] {
+					t.Fatal("wrong source", id)
+				}
+			case "country":
+				if row["country"] != scope["country"] {
+					t.Fatal("wrong country", id)
+				}
+			case "custom":
+				if row["source_id"] != "north" || (row["country"] != "NL" && row["country"] != "SE") {
+					t.Fatal("wrong custom pool member", id)
+				}
+			}
+		}
+	}
+	if len(seen) != 4 {
+		t.Fatal("missing demo scope", seen)
+	}
+}
+
 func TestSettingPreviewIsSyntheticAndDoesNotApply(t *testing.T) {
 	h := Handler(fstest.MapFS{})
 	getState := func() string {

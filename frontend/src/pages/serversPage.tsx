@@ -2,7 +2,6 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-    IconAlertTriangle,
     IconBan,
     IconCheck,
     IconChevronLeft,
@@ -21,7 +20,8 @@ import {
     IconWorldWww,
 } from '@tabler/icons-react'
 import { Hint } from '@/components/hint'
-import { LatencySkeleton, SignalBars } from '@/components/probeIndicators'
+import { checkInfo, type CheckInfo, GroupPing, ProbeButton, ServerProbe } from '@/components/serverProbe'
+import { poolGroup, type ProbeGroup } from '@/lib/probeGroups'
 import { ExcludedLocations } from '@/components/serverAutomation'
 import {
     CircleButton,
@@ -32,7 +32,7 @@ import {
     Segmented,
     Switch,
 } from '@/components/ios'
-import { MultiPoolsSheet, SourcesSheet } from '@/components/serverCatalogSheets'
+import { CatalogProbeRow, MultiPoolsSheet, SourcesSheet } from '@/components/serverCatalogSheets'
 import { Badge } from '@/components/ui/badge'
 import { AddSiteSheet, SiteSheet, siteSummary } from '@/components/siteSheets'
 import {
@@ -48,18 +48,14 @@ import {
 import { useServerActions } from '@/hooks/useServerActions'
 import { useStreamLatency } from '@/hooks/useStreamLatency'
 import {
-    agoLabel,
     countryName,
     countryLabel,
-    isSet,
-    latencyTone,
     locationExcluded,
     PROVIDER_MODES,
     scopeLabel,
     serverExcluded,
     serverCountry,
     timeAgo,
-    toneText,
     unavailableCountryReason,
     withCountryFlag,
 } from '@/lib/format'
@@ -161,6 +157,10 @@ export function ServersPage() {
     const customScopes = scopes.filter(scope => scope.kind === 'custom')
     const sourceScopes = scopes.filter(scope => scope.kind === 'source')
     const shownScope = isAuto ? selectedScope ?? allLocations : undefined
+    const activePool: ProbeGroup | undefined = mihomo ? poolGroup(shownScope) : isPool ? {
+        kind: 'list', id: 'xray-pool',
+        ids: [...new Set((pool?.nodes ?? []).map(node => node.server_id).filter(id => Number.isInteger(id) && id >= 0))],
+    } : undefined
     // Only «Все локации» has a limit of its own; other pools take every server they hold.
     const wholePool = shownScope && (shownScope.kind === 'source' || shownScope.kind === 'custom') ? shownScope : undefined
     const providerModes = servers.filter(s => s.protocol === 'xray-profile')
@@ -175,7 +175,8 @@ export function ServersPage() {
         setPoolLimit,
     } = useServerActions()
     const routeBusy = select.isPending || pin.isPending || auto.isPending || setScope.isPending || setPoolLimit.isPending
-    const { check, stop, stopping, stopped, background, checking, error: checkError, progress, isPendingServer, latencyFor } = useStreamLatency()
+    const probes = useStreamLatency(servers)
+    const { check, stop, stopping, stopped, background, checking, error: checkError, progress, isPendingServer, latencyFor } = probes
     const [query, setQuery] = useState('')
     const { view: saved, change: changeView } = useServersView()
     const order = saved.country_order
@@ -557,6 +558,11 @@ export function ServersPage() {
                                     mutation={setPoolLimit}
                                 />
                             )}
+                            {!!activePool?.ids.length && <div className='flex items-center gap-2 py-1.5'>
+                                <span className='min-w-0 flex-1 text-[15px] font-medium'>Пинг пула · {activePool.ids.length}</span>
+                                <GroupPing group={activePool} name={shownScope ? scopeLabel(shownScope) : 'Автовыбор'}
+                                    probes={probes} disabled={routeBusy} />
+                            </div>}
                             {poolRows.map(r => (
                                 <PoolRow
                                     key={r.node.tag}
@@ -685,10 +691,10 @@ export function ServersPage() {
 
                     {mihomo && multipools.some(item => matches(query, item.name)) && (
                         <Group title='Мультипулы'>
-                            {multipools.filter(item => matches(query, item.name)).map(item => <Row key={item.id} label={item.name}
+                            {multipools.filter(item => matches(query, item.name)).map(item => <CatalogProbeRow key={item.id} name={item.name}
+                                probes={probes} group={poolGroup(scopes.find(scope => scope.id === item.id))} disabled={routeBusy}
                                 hint={`${item.member_count} серверов${pool?.auto_scope_id === item.id && isAuto ? ' · Для остальных сайтов' : ''}`}
-                                onClick={() => { setEditingPool(item.id); setCatalogSheet('pools') }}
-                                trailing={<IconChevronRight className='size-4 text-label-tertiary' />} />)}
+                                onEdit={() => { setEditingPool(item.id); setCatalogSheet('pools') }} />)}
                         </Group>
                     )}
                     {servers.length > 0 && groups.length === 0 && !countryEmpty && !profiles.length && !multipools.some(item => matches(query, item.name)) && (
@@ -702,8 +708,8 @@ export function ServersPage() {
                 </>
             )}
 
-            <SourcesSheet open={catalogSheet === 'sources'} onClose={closeCatalog} />
-            <MultiPoolsSheet initialId={editingPool} open={catalogSheet === 'pools'} onClose={closeCatalog} />
+            <SourcesSheet open={catalogSheet === 'sources'} onClose={closeCatalog} probes={probes} />
+            <MultiPoolsSheet initialId={editingPool} open={catalogSheet === 'pools'} onClose={closeCatalog} probes={probes} />
             <AddSiteSheet
                 open={addingSite}
                 onClose={() => setAddingSite(false)}
@@ -849,34 +855,6 @@ function PoolRow({
             probe={onCheck && { label: `Обновить пинг сервера ${node.name}`, disabled: probeBusy, onCheck }}
         />
     )
-}
-
-// While a server is measured its old number gives way to a grey bar until
-// the new one arrives.
-function Latency({ measuring, ms }: { measuring: boolean; ms: number }) {
-    return <span aria-busy={measuring || undefined}
-        className={cn('inline-flex w-[4.25rem] shrink-0 justify-end text-[15px] tabular-nums', toneText[latencyTone(ms)])}>
-        {measuring ? <LatencySkeleton />
-            : ms > 0 ? `${ms} мс`
-            : ms < 0 ? <span aria-label='Нет ответа' title='Нет ответа'>—</span>
-            : <span className='text-muted-foreground' aria-label='Не проверен' title='Не проверен'>—</span>}
-    </span>
-}
-
-// While its servers are measured the gauge gives way to signal bars; they stay
-// on the button until the check ends.
-function ProbeButton({ label, disabled, measuring, onClick }: {
-    label: string
-    disabled: boolean
-    measuring: boolean
-    onClick: () => void
-}) {
-    return <button type='button' aria-label={label} title={label} aria-busy={measuring}
-        disabled={disabled} onClick={onClick}
-        className={cn('pointer-events-auto relative z-10 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-tint hover:bg-white/8 focus-visible:outline-2 focus-visible:outline-tint disabled:cursor-default',
-            !measuring && 'disabled:opacity-45')}>
-        {measuring ? <SignalBars /> : <IconGauge aria-hidden className='size-[23px]' />}
-    </button>
 }
 
 function CountryFilter({ groups, value, onChange }: {
@@ -1063,50 +1041,6 @@ function SearchField({
     )
 }
 
-// What a row says about the server's one number: the router's last checks,
-// as a running check has just updated them or as stored.
-type CheckInfo = { latency: number; error?: string; failed: boolean; at?: string; answers: number[] }
-
-function checkInfo(server: Server | undefined, live?: number, nodeMs = 0): CheckInfo {
-    const answers = (server?.ping_samples ?? []).filter(sample => sample.ms > 0).map(sample => sample.ms)
-    if (live !== undefined) return { latency: live, failed: live < 0, at: new Date().toISOString(), answers }
-    if (server?.probe_kind === 'https') {
-        return {
-            latency: server.check_error ? 0 : server.latency_ms,
-            error: server.check_error || undefined,
-            failed: !!server.check_error || server.latency_ms < 0,
-            at: isSet(server.last_checked) ? server.last_checked : undefined,
-            answers,
-        }
-    }
-    return { latency: server ? 0 : nodeMs, failed: false, answers }
-}
-
-function checkHint(check: CheckInfo) {
-    if (!check.at) return 'Роутер ещё не проверял этот сервер'
-    const clock = new Date(check.at).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })
-    const what = check.failed ? 'Роутер не получил ответа' : 'Роутер проверил'
-    const recent = check.answers.length > 1 && !check.failed
-        ? `. Последние замеры: ${check.answers.join(', ')} мс — показан средний из них`
-        : ''
-    return `${what} ${agoLabel(check.at)}, в ${clock}${recent}`
-}
-
-// The same hint with each measurement coloured like the number it makes.
-function CheckHintContent({ check }: { check: CheckInfo }) {
-    const text = checkHint(check)
-    const at = text.indexOf('. Последние замеры:')
-    if (at < 0) return <>{text}</>
-    return <>
-        {text.slice(0, at)}. Последние замеры:{' '}
-        {check.answers.map((ms, i) => <span key={i}>
-            {i > 0 && ', '}
-            <span className={toneText[latencyTone(ms)]}>{ms}</span>
-        </span>)}
-        {' '}мс — показан средний из них
-    </>
-}
-
 // One server in a list: the name with its protocol and status chips, the
 // subscription and the provider's note on their own lines; the number and the
 // check time under each other on the right, the gauge centred at the edge.
@@ -1133,7 +1067,7 @@ function ServerCard({ title, titleMuted, chips, source, note, noteTitle, check, 
     const noteRow = source ? 3 : 2
 
     return (
-        <div className={cn('relative grid min-h-[52px] grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-1.5 gap-y-0.5 py-2.5',
+        <div className={cn('relative grid min-h-[52px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-0.5 py-2.5',
             highlighted && '-mx-2 my-1 rounded-xl bg-white/[0.05] px-2 ring-[1.5px] ring-[#8b7cff]')}>
             <button type='button' aria-label={selectLabel} onClick={onSelect} disabled={selectDisabled}
                 className='absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-tint disabled:cursor-default' />
@@ -1151,26 +1085,9 @@ function ServerCard({ title, titleMuted, chips, source, note, noteTitle, check, 
                 style={{ gridColumn: 1, gridRow: noteRow }}>
                 {note}
             </span>}
-            <span className='justify-self-end' style={{ gridColumn: 2, gridRow: 1 }}>
-                {check.error && !measuring
-                    ? <span className='inline-flex w-[4.25rem] justify-end'>
-                        <Hint label={check.error} round={false} className='text-destructive'>
-                            <IconAlertTriangle aria-hidden className='size-[18px]' stroke={2.2} />
-                        </Hint>
-                    </span>
-                    : <Latency measuring={measuring} ms={check.latency} />}
-            </span>
-            {!measuring && (
-                <span className='justify-self-end' style={{ gridColumn: 2, gridRow: timeRow }}>
-                    <Hint round={false} label={checkHint(check)} content={<CheckHintContent check={check} />}
-                        className={cn('text-[13px] tabular-nums', check.failed ? 'text-destructive' : 'text-muted-foreground')}>
-                        {check.at ? timeAgo(check.at) : 'не проверен'}
-                    </Hint>
-                </span>
-            )}
-            {probe && <span className='self-center' style={{ gridColumn: 3, gridRow: `1 / span ${timeRow}` }}>
-                <ProbeButton label={probe.label} disabled={probe.disabled} measuring={measuring} onClick={probe.onCheck} />
-            </span>}
+            <div className='justify-self-end' style={{ gridColumn: 2, gridRow: `1 / span ${timeRow}` }}>
+                <ServerProbe check={check} measuring={measuring} probe={probe} />
+            </div>
         </div>
     )
 }

@@ -187,6 +187,8 @@ export type AutoScope = {
     kind: 'all' | 'country' | 'source' | 'custom'
     country?: string
     member_count: number
+    /** The same members used for the count, after filters, deduplication and limits. */
+    server_ids?: number[]
     limit?: number
     eligible_count?: number
     catalog_count?: number

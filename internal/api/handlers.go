@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 	"xkeen-panel/internal/cardcontroller"
 	"xkeen-panel/internal/mihomo"
@@ -268,15 +269,14 @@ func (h *Handlers) HandleGetServers(w http.ResponseWriter, r *http.Request) {
 	servers := h.subscription.GetServers()
 	views := make([]serverView, len(servers))
 	for i, server := range servers {
-		views[i] = serverView{Server: publicServer(server)}
+		views[i] = serverView{Server: publicServer(server), TargetID: xkeen.ServiceTargetID(server)}
 	}
 
 	// In pool mode the active entry is the pinned node, not the server the pool was built from
 	if h.Cards != nil {
 		state, _ := h.Cards.Default(r.Context())
 		for i := range views {
-			key := xkeen.ServiceTargetID(servers[i])
-			views[i].TargetID = key
+			key := views[i].TargetID
 			views[i].Active = key != "" && state.Current == key && (state.CurrentSource == "" || state.CurrentSource == servers[i].SourceID)
 		}
 		tags := map[int]string{}
@@ -554,16 +554,7 @@ func (h *Handlers) HandleCheckServers(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) HandleProbeJob(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
-		ids, err := probeRequestIDs(w, r)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		if ids == nil {
-			writeJSON(w, http.StatusAccepted, h.Checks.Start())
-			return
-		}
-		job, err := h.Checks.StartSelected(ids)
+		job, err := h.startProbeJob(w, r)
 		if err != nil {
 			status := http.StatusBadRequest
 			if errors.Is(err, sse.ErrProbeBusy) {
@@ -584,34 +575,70 @@ func (h *Handlers) HandleProbeJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.Checks.Snapshot())
 }
 
-func probeRequestIDs(w http.ResponseWriter, r *http.Request) ([]int, error) {
+// Only the original empty body and {} mean "all". Accept exactly one selector
+// otherwise, rejecting even duplicate keys before starting or stopping a job.
+func (h *Handlers) startProbeJob(w http.ResponseWriter, r *http.Request) (sse.ProbeProgress, error) {
+	var empty sse.ProbeProgress
+	invalid := errors.New("укажите один список серверов, один пул или одну подписку")
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
-	dec.DisallowUnknownFields()
-	var req *struct {
-		ServerIDs json.RawMessage `json:"server_ids"`
-	}
-	err := dec.Decode(&req)
+	begin, err := dec.Token()
 	if err == io.EOF {
-		return nil, nil
+		return h.Checks.Start(), nil
 	}
-	if err != nil || req == nil || dec.Decode(new(json.RawMessage)) != io.EOF {
-		return nil, errors.New("неверный формат запроса проверки")
+	if err != nil || begin != json.Delim('{') {
+		return empty, invalid
 	}
-	if req.ServerIDs == nil {
-		return nil, nil
+	var field json.Token
+	var value json.RawMessage
+	if dec.More() {
+		field, err = dec.Token()
+		if err != nil || dec.Decode(&value) != nil {
+			return empty, invalid
+		}
+	}
+	if end, err := dec.Token(); err != nil || end != json.Delim('}') || dec.Decode(new(json.RawMessage)) != io.EOF {
+		return empty, invalid
+	}
+	switch field {
+	case nil:
+		return h.Checks.Start(), nil
+	case "pool_id", "source_id":
+		var id string
+		if json.Unmarshal(value, &id) != nil || id == "" || strings.TrimSpace(id) != id {
+			return empty, invalid
+		}
+		if field == "pool_id" && h.Cards == nil {
+			return empty, errors.New("проверка пула недоступна")
+		}
+		return h.Checks.StartGroup(func(servers []models.Server) ([]int, error) {
+			if field == "pool_id" {
+				return h.Cards.ProbePoolIDs(id, servers)
+			}
+			// A source check also includes profiles, aliases and excluded locations.
+			var ids []int
+			for _, server := range servers {
+				if server.SourceID == id || (server.SourceID == "" && id == "legacy") {
+					ids = append(ids, server.ID)
+				}
+			}
+			return ids, nil
+		})
+	case "server_ids":
+	default:
+		return empty, invalid
 	}
 	var values []*int
-	if json.Unmarshal(req.ServerIDs, &values) != nil || len(values) == 0 {
-		return nil, sse.ErrProbeIDs
+	if json.Unmarshal(value, &values) != nil || len(values) == 0 {
+		return empty, sse.ErrProbeIDs
 	}
 	ids := make([]int, len(values))
 	for i, value := range values {
 		if value == nil || *value < 0 {
-			return nil, sse.ErrProbeIDs
+			return empty, sse.ErrProbeIDs
 		}
 		ids[i] = *value
 	}
-	return ids, nil
+	return h.Checks.StartSelected(ids)
 }
 
 // HandleSetCountry — POST /api/servers/country (manual country override)

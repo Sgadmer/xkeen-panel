@@ -1,6 +1,7 @@
 package demo
 
 import (
+	"slices"
 	"time"
 
 	"xkeen-panel/internal/components"
@@ -24,23 +25,26 @@ func demoMihomoStatus(status object) object {
 
 // Two made-up subscriptions with servers in several countries.
 var demoMihomoServers = []struct {
-	name, country, source string
-	latency               int
+	target, name, country, source string
+	latency                       int
 }{
-	{"Стокгольм", "SE", "Северный ветер", 41}, {"Хельсинки", "FI", "Северный ветер", 47}, {"Амстердам", "NL", "Северный ветер", 52},
-	{"Франкфурт", "DE", "Северный ветер", 58}, {"Нью-Йорк", "US", "Северный ветер", 118}, {"Амстердам 2", "NL", "Южный мост", 55},
-	{"Берлин", "DE", "Южный мост", 63}, {"Варшава", "PL", "Южный мост", 71}, {"Лондон", "GB", "Южный мост", 79}, {"Токио", "JP", "Южный мост", -1},
+	{"srv-se", "Стокгольм", "SE", "Северный ветер", 41}, {"srv-fi", "Хельсинки", "FI", "Северный ветер", 47}, {"srv-nl", "Амстердам", "NL", "Северный ветер", 52},
+	{"srv-de", "Франкфурт", "DE", "Северный ветер", 58}, {"srv-us", "Нью-Йорк", "US", "Северный ветер", 118}, {"srv-nl-2", "Амстердам 2", "NL", "Южный мост", 55},
+	{"srv-de-2", "Берлин", "DE", "Южный мост", 63}, {"srv-pl", "Варшава", "PL", "Южный мост", 71}, {"srv-gb", "Лондон", "GB", "Южный мост", 79}, {"srv-jp", "Токио", "JP", "Южный мост", -1},
 }
+
+// The eight fastest responding servers, in the same order as the demo pool.
+var demoAllMembers = []int{0, 1, 2, 5, 3, 6, 7, 8}
 
 func demoServerRows() []object {
 	rows := []object{}
 	for i, server := range demoMihomoServers {
 		row := object{"id": i, "name": server.name, "address": "server.example.com", "port": 443, "protocol": "vless", "active": i == 0, "latency_ms": server.latency,
-			"country": server.country, "probe_kind": "https", "source_name": server.source, "source_id": map[string]string{"Северный ветер": "north", "Южный мост": "south"}[server.source], "target_id": "srv-" + server.country + "-" + string(rune('a'+i)),
+			"country": server.country, "probe_kind": "https", "source_name": server.source, "source_id": map[string]string{"Северный ветер": "north", "Южный мост": "south"}[server.source], "target_id": server.target,
 			// Measured by the router a minute ago, like a pool member.
 			"last_checked": time.Now().Add(-time.Minute).UTC().Format(time.RFC3339),
 			"ping_samples": []object{{"ms": server.latency + 6, "at": time.Now().Add(-3 * time.Minute).UTC().Format(time.RFC3339)}, {"ms": server.latency - 3, "at": time.Now().Add(-2 * time.Minute).UTC().Format(time.RFC3339)}, {"ms": server.latency, "at": time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)}}}
-		if i < 8 {
+		if slices.Contains(demoAllMembers, i) {
 			row["pool_tag"] = "pool-" + string(rune('a'+i))
 		}
 		rows = append(rows, row)
@@ -90,8 +94,17 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 	}
 	switch path {
 	case "/api/exit-proxy":
+		routes, _ := demoMihomo("/api/service-routes")
+		enabled, modes := object{}, object{}
+		for _, service := range routes.(object)["services"].([]object) {
+			id := service["id"].(string)
+			enabled[id], modes[id] = false, "auto"
+			if service["exit_proxy_mode"] == "proxy" {
+				enabled[id], modes[id] = true, "proxy"
+			}
+		}
 		return object{"configured": true, "protocol": "socks5", "host": "192.0.2.40", "port": 1080, "has_credentials": true,
-			"all_traffic": false, "kill_switch": true, "default_services": true, "services": object{}}, true
+			"all_traffic": false, "kill_switch": true, "default_services": true, "services": enabled, "service_modes": modes}, true
 	case "/api/exit-proxy/cards":
 		return object{"active_id": "demo-exit", "cards": []object{{
 			"id": "demo-exit", "label": exitLabel, "protocol": "socks5", "host": "192.0.2.40", "port": 1080, "username": "demo", "has_password": true, "active": true,
@@ -110,8 +123,10 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 	case "/api/pool":
 		nodes := []object{}
 		tags := []string{}
-		for i, row := range demoServerRows()[:8] {
-			tag := "pool-" + string(rune('a'+i))
+		rows := demoServerRows()
+		for _, i := range demoAllMembers {
+			row := rows[i]
+			tag := row["pool_tag"].(string)
 			tags = append(tags, tag)
 			nodes = append(nodes, object{"tag": tag, "server_id": i, "name": row["name"], "address": "server.example.com", "port": 443, "country": row["country"], "latency_ms": row["latency_ms"]})
 		}
@@ -120,13 +135,18 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 	case "/api/devices":
 		return object{"policy_found": true, "policy": object{"name": "xkeen", "description": "Устройства VPN"}, "new_devices_vpn": true, "devices": demoDeviceRows()}, true
 	case "/api/service-routes":
+		targets := []object{
+			{"id": "country-SE", "name": "Швеция", "kind": "pool", "country": "SE"},
+			{"id": "pool-all", "name": "Все локации", "kind": "pool"}, {"id": "country-NL", "name": "Нидерланды", "kind": "pool", "country": "NL"},
+			{"id": "country-DE", "name": "Германия", "kind": "pool", "country": "DE"}, {"id": "source-north", "name": "Северный ветер", "kind": "pool"},
+			{"id": "source-south", "name": "Южный мост", "kind": "pool"}, {"id": "pool-video", "name": "Видео", "kind": "pool"},
+		}
+		for _, s := range demoMihomoServers {
+			targets = append(targets, object{"id": s.target, "name": s.name, "kind": "server", "country": s.country, "sources": []string{s.source}})
+		}
 		return object{"active": true, "guard_ready": true, "controller_ready": true, "scope": "mihomo", "default_service_target": "pool-all", "service_auto_default": true,
 			"active_exit": exitLabel,
-			"targets": []object{{"id": "pool-all", "name": "Все локации", "kind": "pool"}, {"id": "country-NL", "name": "Нидерланды", "kind": "pool", "country": "NL"},
-				{"id": "country-DE", "name": "Германия", "kind": "pool", "country": "DE"}, {"id": "source-north", "name": "Северный ветер", "kind": "pool"},
-				{"id": "source-south", "name": "Южный мост", "kind": "pool"}, {"id": "pool-video", "name": "Видео", "kind": "pool"},
-				{"id": "srv-pl", "name": "Варшава", "kind": "server", "country": "PL", "sources": []string{"Южный мост"}}, {"id": "srv-nl", "name": "Амстердам", "kind": "server", "country": "NL", "sources": []string{"Северный ветер"}},
-				{"id": "srv-de", "name": "Франкфурт", "kind": "server", "country": "DE", "sources": []string{"Северный ветер"}}, {"id": "srv-us", "name": "Нью-Йорк", "kind": "server", "country": "US", "sources": []string{"Северный ветер"}}},
+			"targets":     targets,
 			"services": []object{
 				card("claude", "Claude / Anthropic", "srv-nl", server, "domain:claude.ai", "domain:anthropic.com"),
 				card("openai", "ChatGPT / OpenAI", "srv-nl", server, "domain:chatgpt.com", "domain:openai.com"),
@@ -178,11 +198,14 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 		return object{"versions": []string{"v1.19.35", "v1.19.34", "v1.19.33", "v1.19.32", "v1.19.31", "v1.19.30"}}, true
 	case "/api/multipools":
 		return object{"pools": []object{{"id": "pool-video", "name": "Видео", "source_ids": []string{"north"}, "countries": []string{"NL", "SE"}, "member_count": 2}},
-			"scopes": []object{{"id": "pool-all", "name": "Все локации", "kind": "all", "member_count": 8, "limit": 8, "eligible_count": 9},
-				{"id": "country-SE", "name": "Швеция", "kind": "country", "country": "SE", "member_count": 1}, {"id": "country-NL", "name": "Нидерланды", "kind": "country", "country": "NL", "member_count": 2},
-				{"id": "country-DE", "name": "Германия", "kind": "country", "country": "DE", "member_count": 2},
-				{"id": "source-north", "name": "Северный ветер", "kind": "source", "member_count": 5}, {"id": "source-south", "name": "Южный мост", "kind": "source", "member_count": 5},
-				{"id": "pool-video", "name": "Видео", "kind": "custom", "member_count": 2}}}, true
+			"scopes": []object{
+				{"id": "pool-all", "name": "Все локации", "kind": "all", "member_count": len(demoAllMembers), "limit": 8, "eligible_count": 9, "server_ids": demoAllMembers},
+				{"id": "country-SE", "name": "Швеция", "kind": "country", "country": "SE", "member_count": 1, "server_ids": []int{0}},
+				{"id": "country-NL", "name": "Нидерланды", "kind": "country", "country": "NL", "member_count": 2, "server_ids": []int{2, 5}},
+				{"id": "country-DE", "name": "Германия", "kind": "country", "country": "DE", "member_count": 2, "server_ids": []int{3, 6}},
+				{"id": "source-north", "name": "Северный ветер", "kind": "source", "member_count": 5, "server_ids": []int{0, 1, 2, 3, 4}},
+				{"id": "source-south", "name": "Южный мост", "kind": "source", "member_count": 5, "server_ids": []int{5, 6, 7, 8, 9}},
+				{"id": "pool-video", "name": "Видео", "kind": "custom", "member_count": 2, "server_ids": []int{0, 2}}}}, true
 	case "/api/account":
 		return object{"username": "admin", "recovery_codes_left": 8, "passkeys": 0, "remember": true}, true
 	case "/api/kill-switch/events":

@@ -41,11 +41,12 @@ function ModeHelp() {
     </Hint>
 }
 
-function ModeButtons({ label, current, disabled, hasProxy, onChoose }: {
+function ModeButtons({ label, current, disabled, hasProxy, showTooltips = true, onChoose }: {
     label: string
     current?: ExitProxyMode
     disabled: boolean
     hasProxy: boolean
+    showTooltips?: boolean
     onChoose: (mode: ExitProxyMode) => void
 }) {
     const base = useId()
@@ -61,8 +62,8 @@ function ModeButtons({ label, current, disabled, hasProxy, onChoose }: {
                     onClick={() => { if (key !== current) onChoose(key) }}>
                     {labels[key]}
                 </button>
-                <span id={description} role='tooltip'
-                    className='pointer-events-none absolute inset-x-0 bottom-full z-20 mb-1.5 hidden rounded-lg border bg-popover px-3 py-2 text-[13px] leading-snug text-popover-foreground shadow-lg group-hover/mode:block group-has-[:focus-visible]/mode:block'>
+                <span id={description} role={showTooltips ? 'tooltip' : undefined}
+                    className={showTooltips ? 'pointer-events-none absolute inset-x-0 bottom-full z-20 mb-1.5 hidden rounded-lg border bg-popover px-3 py-2 text-[13px] leading-snug text-popover-foreground shadow-lg group-hover/mode:block group-has-[:focus-visible]/mode:block' : 'sr-only'}>
                     {unavailable ? 'Сначала выберите выходной прокси.' : hints[key]}
                 </span>
             </div>
@@ -129,7 +130,7 @@ export function CardExitProxy({ controls, service, disabled, fresh, group }: {
             <span className='font-medium'>Выходной прокси</span>
             <ModeHelp />
         </div>
-        <ModeButtons label={'Выходной прокси · ' + name} current={selected}
+        <ModeButtons label={'Выходной прокси · ' + name} current={selected} showTooltips={false}
             disabled={locked} hasProxy={hasProxy} onChoose={choose} />
         <p role='status' className={cn('pt-1 text-[13px] leading-snug',
             blocked || directFallback || fallback || stale || waiting ? 'text-warning' : 'text-muted-foreground')}>

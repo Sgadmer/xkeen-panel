@@ -143,10 +143,42 @@ type AutoScope struct {
 	Kind              string `json:"kind"`
 	Country           string `json:"country,omitempty"`
 	MemberCount       int    `json:"member_count"`
+	ServerIDs         []int  `json:"server_ids"`
 	EligibleCount     int    `json:"eligible_count"`
 	Limit             int    `json:"limit,omitempty"`
 	CatalogCount      *int   `json:"catalog_count,omitempty"`
 	UnavailableReason string `json:"unavailable_reason,omitempty"`
+}
+
+// Preserve the same ranking, filters, deduplication and limit as the route.
+func (pool *MultiPool) memberIDs(nodes []poolNode) []int {
+	members := pool.members(nodes)
+	ids := make([]int, len(members))
+	for i, server := range members {
+		ids[i] = server.ID
+	}
+	return ids
+}
+
+func (pool *MultiPool) scope(kind string, nodes []poolNode) AutoScope {
+	ids := pool.memberIDs(nodes)
+	return AutoScope{ID: pool.ID, Name: pool.Name, Kind: kind, ServerIDs: ids, MemberCount: len(ids), EligibleCount: pool.EligibleCount, Limit: pool.limit}
+}
+
+// ProbePoolIDs resolves one pool against the catalogue snapshot the job will
+// actually measure. It never changes the active scope or starts the job.
+func (c *Controller) ProbePoolIDs(id string, servers []models.Server) ([]int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p, err := c.read()
+	if err != nil {
+		return nil, err
+	}
+	pool := p.pool(id)
+	if pool == nil {
+		return nil, errors.New("пул не найден")
+	}
+	return pool.memberIDs(c.poolNodes(servers)), nil
 }
 
 func scopes(p profile, nodes []poolNode) []AutoScope {
@@ -173,26 +205,22 @@ func scopes(p profile, nodes []poolNode) []AutoScope {
 		}
 	}
 	sort.Strings(countries)
-	all := p.pool(allPoolID)
-	all.members(nodes)
-	result := []AutoScope{{ID: all.ID, Name: all.Name, Kind: "all", MemberCount: all.MemberCount, EligibleCount: all.EligibleCount, Limit: all.limit}}
+	result := []AutoScope{p.pool(allPoolID).scope("all", nodes)}
 	for _, code := range countries {
 		result = append(result, countryScope(code, byCountry[code]))
 	}
 	for _, pool := range p.sourcePools {
-		pool.members(nodes)
-		result = append(result, AutoScope{ID: pool.ID, Name: pool.Name, Kind: "source", MemberCount: pool.MemberCount, EligibleCount: pool.EligibleCount})
+		result = append(result, pool.scope("source", nodes))
 	}
-	for _, pool := range p.pools {
-		pool.members(nodes)
-		result = append(result, AutoScope{ID: pool.ID, Name: pool.Name, Kind: "custom", MemberCount: pool.MemberCount, EligibleCount: pool.EligibleCount})
+	for i := range p.pools {
+		result = append(result, p.pools[i].scope("custom", nodes))
 	}
 	return result
 }
 
 func countryScope(code string, nodes []poolNode) AutoScope {
 	pool := builtinPool(scopeHash("country:" + code))
-	pool.members(nodes)
+	scope := pool.scope("country", nodes)
 	configs := make(map[string]bool)
 	unsupported := 0
 	for _, node := range nodes {
@@ -203,8 +231,7 @@ func countryScope(code string, nodes []poolNode) AutoScope {
 		}
 	}
 	count := len(configs) + unsupported
-	scope := AutoScope{ID: pool.ID, Name: pool.Name, Kind: "country", Country: code,
-		MemberCount: pool.MemberCount, EligibleCount: pool.EligibleCount, CatalogCount: &count}
+	scope.Country, scope.CatalogCount = code, &count
 	if scope.MemberCount == 0 {
 		switch {
 		case len(configs) > 0:
@@ -237,10 +264,9 @@ func (c *Controller) PoolCatalog() ([]MultiPool, []AutoScope, error) {
 		return nil, nil, err
 	}
 	nodes := c.poolNodes(c.catalog())
-	for i := range p.pools {
-		p.pools[i].members(nodes)
-	}
-	return p.pools, scopes(p, nodes), nil
+	// Computing the scopes also fills in the counts on p.pools.
+	views := scopes(p, nodes)
+	return p.pools, views, nil
 }
 
 func (c *Controller) SetScope(ctx context.Context, id string) error {

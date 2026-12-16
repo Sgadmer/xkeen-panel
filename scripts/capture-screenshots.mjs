@@ -30,7 +30,7 @@ const shots = [
     { file: 'sources', core: 'mihomo', path: '/servers?sources=1', size: wide },
     { file: 'multipools', core: 'mihomo', path: '/servers', size: wide, steps: [{ click: 'Все серверы ·' }, { click: 'Мультипулы' }] },
     { file: 'services', core: 'mihomo', path: '/services', size: tall },
-    { file: 'service-picker', core: 'mihomo', path: '/services', size: wide, steps: [{ scroll: 'YouTube' }, { click: 'Маршрут · YouTube' }, { click: 'Северный ветер' }] },
+    { file: 'service-picker', core: 'mihomo', path: '/services', size: [1280, 900], steps: [{ scroll: 'YouTube' }, { click: 'Маршрут · YouTube' }, { click: 'Пулы подписок' }] },
     { file: 'ai-route-warning', core: 'mihomo', path: '/services', size: tall, steps: [{ click: 'Маршрут · Claude' }, { click: 'Северный ветер' }, { click: 'Франкфурт' }], settle: 1200 },
     { file: 'custom-service', core: 'mihomo', path: '/services', size: wide, steps: [{ click: 'Свой сервис' }] },
     { file: 'devices', core: 'mihomo', path: '/devices', size: wide },
@@ -99,7 +99,10 @@ const clicker = text => `(() => {
     const scope = dialogs.length ? dialogs[dialogs.length - 1] : document
     const all = [...scope.querySelectorAll('button, a, summary, [role=button], [role=option], li')]
     const found = all.filter(el => (el.getAttribute('aria-label') || el.textContent || '').includes(wanted) && el.offsetParent !== null)
-        .sort((a, b) => a.textContent.length - b.textContent.length)[0]
+        // A probe's accessible name includes the server or subscription it checks.
+        // Prefer the route button over its neighboring gauge for the same name.
+        .sort((a, b) => Number(b.hasAttribute('data-route-choice')) - Number(a.hasAttribute('data-route-choice'))
+            || a.textContent.length - b.textContent.length)[0]
     if (!found) return false
     found.scrollIntoView({ block: 'center' })
     found.click()

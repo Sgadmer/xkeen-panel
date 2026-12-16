@@ -3,6 +3,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
 import { Group, Row } from '@/components/ios'
 import { ServerSourceForm } from '@/components/serverSourceForm'
+import { GroupPing, ServerPing, type ServerProbes } from '@/components/serverProbe'
+import { poolGroup, sourceGroups, type ProbeGroup } from '@/lib/probeGroups'
 import { Sheet } from '@/components/sheet'
 import { useMultiPools, usePanelSettings, usePool, useServers, useServerSources } from '@/hooks/usePanelData'
 import { invalidateServerData } from '@/hooks/useServerActions'
@@ -25,14 +27,32 @@ function ErrorNotice({ error }: { error: Error | null }) {
     return error && <p role='alert' className='text-sm text-destructive'>{safeNotice(error.message, 'Не удалось выполнить запрос.')}</p>
 }
 
-export function SourcesSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+// Keep the gauge and the editor as independent keyboard and touch targets.
+export function CatalogProbeRow({ name, hint, group, probes, onEdit, disabled }: {
+    name: string
+    hint: string
+    group?: ProbeGroup
+    probes: ServerProbes
+    onEdit: () => void
+    disabled?: boolean
+}) {
+    return <div className='flex items-center gap-2'>
+        <div className='min-w-0 flex-1 [overflow-wrap:anywhere]'>
+            <Row label={name} hint={hint} onClick={onEdit} trailing={arrow} />
+        </div>
+        <GroupPing group={group} name={name} probes={probes} disabled={disabled} />
+    </div>
+}
+
+export function SourcesSheet({ open, onClose, probes }: { open: boolean; onClose: () => void; probes: ServerProbes }) {
     return <Sheet open={open} onClose={onClose} title='Подписки и источники'>
-        {open && <SourceList />}
+        {open && <SourceList probes={probes} />}
     </Sheet>
 }
 
-function SourceList() {
+function SourceList({ probes }: { probes: ServerProbes }) {
     const sources = useServerSources()
+    const groups = sourceGroups([...probes.byId.values()])
     const [edit, setEdit] = useState<string | null>(null)
     const [notice, setNotice] = useState('')
     const current = sources.data?.find(item => item.id === edit)
@@ -48,13 +68,14 @@ function SourceList() {
     return <>
         {notice && <p role='status' className='text-sm text-muted-foreground'>{notice}</p>}
         <ErrorNotice error={sources.error} />
+        {probes.error && <p role='alert' className='text-sm text-destructive'>{probes.error}</p>}
         <Group>
             {sources.isLoading && <Row label='Загружаем источники…' />}
-            {sources.data?.map(item => <Row key={item.id} label={<span className='break-words'>{item.name}</span>}
+            {sources.data?.map(item => <CatalogProbeRow key={item.id} name={item.name} group={groups.get(item.id)} probes={probes}
                 hint={[kinds[item.kind], item.host !== item.name && item.host, 'Записей: ' + item.server_count, item.imported_profiles && `Режимов провайдера: ${item.imported_profiles}`,
                     item.skipped_composite && `Пропущено режимов провайдера: ${item.skipped_composite}`,
                     item.native_provider && 'Используется профилем Mihomo', usageText(item.usage)].filter(Boolean).join(' · ')}
-                onClick={() => select(item.id)} trailing={arrow} />)}
+                onEdit={() => select(item.id)} />)}
             <Row label='Добавить источник' tone='tint' onClick={() => select('add')} />
         </Group>
     </>
@@ -128,13 +149,13 @@ function SourceEditor({ source, onBack, onDone }: { source: ServerSource; onBack
     </>
 }
 
-export function MultiPoolsSheet({ open, onClose, initialId }: { open: boolean; onClose: () => void; initialId: string | null }) {
+export function MultiPoolsSheet({ open, onClose, initialId, probes }: { open: boolean; onClose: () => void; initialId: string | null; probes: ServerProbes }) {
     return <Sheet open={open} onClose={onClose} title='Мультипулы'>
-        {open && <MultiPoolList initialId={initialId} />}
+        {open && <MultiPoolList initialId={initialId} probes={probes} />}
     </Sheet>
 }
 
-function MultiPoolList({ initialId }: { initialId: string | null }) {
+function MultiPoolList({ initialId, probes }: { initialId: string | null; probes: ServerProbes }) {
     const pools = useMultiPools()
     const sources = useServerSources()
     const routing = usePool()
@@ -142,28 +163,31 @@ function MultiPoolList({ initialId }: { initialId: string | null }) {
     const [notice, setNotice] = useState('')
     const current = pools.data?.pools?.find(item => item.id === edit)
     const active = routing.data?.selection_kind === 'auto' ? routing.data.auto_scope_id : routing.data?.pinned_tag
-    if (edit === 'add' || current) return <MultiPoolEditor key={edit} pool={current} sources={sources.data || []} active={!!current && current.id === active}
+    if (edit === 'add' || current) return <MultiPoolEditor key={edit} pool={current} sources={sources.data || []} active={!!current && current.id === active} probes={probes}
         onBack={() => setEdit(null)} onDone={message => { setNotice(message); setEdit(null) }} />
     return <>
         {notice && <p role='status' className='text-sm text-muted-foreground'>{notice}</p>}
         <ErrorNotice error={pools.error || sources.error} />
+        {probes.error && <p role='alert' className='text-sm text-destructive'>{probes.error}</p>}
         <Group footer='Мультипул выбирает доступный VPN-сервер с наименьшей задержкой. Назначить пул отдельному сервису можно в разделе «Сервисы».'>
             {pools.isLoading && <Row label='Загружаем пулы…' />}
             {pools.data?.pools?.map(item => {
                 const selected = item.source_ids?.map(id => sources.data?.find(source => source.id === id)?.name || 'Удалённый источник')
                 const countryText = item.countries?.length ? item.countries.map(countryLabel).join(', ') : 'Все разрешённые страны'
-                return <Row key={item.id} label={<span className='break-words'>{item.name}</span>}
+                return <CatalogProbeRow key={item.id} name={item.name} probes={probes}
+                    group={poolGroup(pools.data?.scopes?.find(scope => scope.id === item.id))}
                     hint={[active === item.id && 'Для остальных сайтов', item.include_filtered !== false && (selected?.length ? selected.join(', ') : 'Все источники'), item.include_filtered !== false && countryText,
                         !!item.members?.length && `Конфигов вручную: ${item.members.length}`,
                         memberSummary(item)].filter(Boolean).join(' · ')}
-                    onClick={() => { setNotice(''); setEdit(item.id) }} trailing={arrow} />
+                    onEdit={() => { setNotice(''); setEdit(item.id) }} />
             })}
             <Row label='Создать мультипул' tone='tint' disabled={!sources.data || !pools.data} onClick={() => { setNotice(''); setEdit('add') }} />
         </Group>
     </>
 }
 
-function MultiPoolEditor({ pool, sources, active, onBack, onDone }: {
+function MultiPoolEditor({ pool, sources, active, onBack, onDone, probes }: {
+    probes: ServerProbes
     pool?: MultiPool; sources: ServerSource[]; active: boolean; onBack: () => void; onDone: (notice: string) => void
 }) {
     const qc = useQueryClient()
@@ -288,6 +312,7 @@ function MultiPoolEditor({ pool, sources, active, onBack, onDone }: {
                 </label>}
                 <Choice checked={selectedOnly} disabled={false} label='Показать только выбранные' onChange={() => setSelectedOnly(!selectedOnly)} />
             </div>
+            {probes.error && <p role='alert' className='py-2 text-sm text-destructive'>{probes.error}</p>}
             <div className='max-h-72 overflow-auto overscroll-contain divide-y divide-white/10'>
                 {matches.map(([key, server]) => {
                     const code = serverCountry(server)
@@ -295,10 +320,15 @@ function MultiPoolEditor({ pool, sources, active, onBack, onDone }: {
                     // Already in the pool through the conditions: nothing to tick by hand.
                     const matched = !selected && byRules(server)
                     const off = locationExcluded(excluded, code)
-                    return <Choice key={key} checked={selected || matched} disabled={action.isPending || matched || off && !selected}
-                        label={server.name} hint={[server.description, server.source_name, countryLabel(code), server.protocol, off && 'Исключённая локация', matched && 'Уже в пуле по условиям'].filter(Boolean).join(' · ')}
-                        onChange={() => setMembers(prev => selected ? prev.filter(item => memberKey(item) !== key) :
-                            [...prev, { source_id: server.source_id || 'legacy', target_id: server.target_id! }])} />
+                    return <div key={key} className='flex items-center gap-2'>
+                        <div className='min-w-0 flex-1'>
+                            <Choice checked={selected || matched} disabled={action.isPending || matched || off && !selected}
+                                label={server.name} hint={[server.description, server.source_name, countryLabel(code), server.protocol, off && 'Исключённая локация', matched && 'Уже в пуле по условиям'].filter(Boolean).join(' · ')}
+                                onChange={() => setMembers(prev => selected ? prev.filter(item => memberKey(item) !== key) :
+                                    [...prev, { source_id: server.source_id || 'legacy', target_id: server.target_id! }])} />
+                        </div>
+                        <ServerPing server={server} probes={probes} disabled={action.isPending} />
+                    </div>
                 })}
                 {!servers.isLoading && missing.map(member => <Choice key={memberKey(member)} checked disabled={action.isPending}
                     label='Конфиг отсутствует в подписке' hint={sources.find(item => item.id === member.source_id)?.name}

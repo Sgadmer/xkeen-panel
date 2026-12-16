@@ -23,10 +23,11 @@ import {
     useUpdate,
 } from '@/hooks/usePanelData'
 import { useServerActions } from '@/hooks/useServerActions'
+import { ServerPing } from '@/components/serverProbe'
+import { useStreamLatency } from '@/hooks/useStreamLatency'
 import {
     countryName,
     countryFlag,
-    latencyTone,
     panelEvents,
     routesDownText,
     serverCountry,
@@ -84,9 +85,8 @@ export function HomePage() {
     const place = countryName(code)
     // Without a country the title is the server's name already.
     const sameName = !place || !!endpoint && endpoint.replace(/[^\p{L}\p{N} ]/gu, '').trim().toLowerCase() === place.toLowerCase()
-    // The server's one number, the same as in the server list and coloured alike.
-    const shownMs = direct || blocked || awaitingMember || current?.probe_kind !== 'https' ? 0 : Math.max(current.latency_ms, 0)
-    const latency = shownMs > 0 && <span className={toneText[latencyTone(shownMs)]}>{shownMs} мс</span>
+    const probes = useStreamLatency(servers)
+    const probeServer = !direct && !blocked && !awaitingMember ? current : undefined
 
     const inVpn = devices?.devices.filter(d => d.vpn).length ?? 0
     const online = devices?.devices.filter(d => d.active).length ?? 0
@@ -131,24 +131,24 @@ export function HomePage() {
             <div className='grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start'>
                 <div className='flex flex-col gap-4'>
                     <section className='flex flex-col gap-3.5 rounded-card bg-card p-[18px]'>
-                        <div className='flex items-center gap-3.5'>
+                        <div className='flex flex-wrap items-center gap-x-3.5 gap-y-1'>
                             <div className='flex size-14 shrink-0 items-center justify-center rounded-2xl bg-white/8 text-[22px] font-bold tracking-[-0.5px]'>
                                 {countryFlag(code) || code || '—'}
                             </div>
-                            <div className='min-w-0'>
+                            <div className='min-w-0 flex-[1_0_8rem]'>
                                 <div className='truncate text-[22px] font-bold tracking-[-0.26px]'>
                                     {countryName(code) ||
                                         endpoint ||
                                         'Сервер не выбран'}
                                 </div>
-                                <div className='truncate text-[15px] tracking-[-0.24px] text-muted-foreground'>
-                                    {!sameName && endpoint}
-                                    {!sameName && endpoint && latency && ' · '}
-                                    {latency}
-                                </div>
+                                {!sameName && endpoint && <div className='truncate text-[15px] tracking-[-0.24px] text-muted-foreground'>{endpoint}</div>}
                                 {current?.description && <div className='truncate text-[13px] text-muted-foreground'>{current.description}</div>}
                             </div>
+                            {probeServer && <div className='ms-auto'>
+                                <ServerPing server={probeServer} probes={probes} disabled={pin.isPending || auto.isPending} />
+                            </div>}
                         </div>
+                        {probeServer && probes.error && <p role='alert' className='text-sm text-destructive'>{probes.error}</p>}
                         {(info.detail || routesDown) && <div className='grid gap-1 border-t border-white/10 pt-2.5 text-[14px]'>
                             {info.detail && <p className={toneText[info.tone]}>{info.label}. {info.detail}</p>}
                             {routesDown && <p className='text-destructive'>{routesDown}</p>}

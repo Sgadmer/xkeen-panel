@@ -13,6 +13,7 @@ import { ServiceOrderControl, useServiceOrder } from '@/components/serviceOrder'
 import { PageTitle } from '@/components/ios'
 import { ServiceKillSwitch, serviceKillSwitch, useKillSwitch } from '@/components/killSwitch'
 import { ServiceRoutePicker } from '@/components/serviceRoutePicker'
+import { useStreamLatency } from '@/hooks/useStreamLatency'
 import { useMultiPools, usePanelSettings, useServers, useStatus } from '@/hooks/usePanelData'
 import { api } from '@/lib/api'
 import { countryLabel, withCountryFlag } from '@/lib/format'
@@ -85,7 +86,8 @@ function routeSummary(service: Service) {
     if (current?.kind === 'server') {
         // A server without a country is named instead.
         const location = countryLabel(current.country) || current.name || 'Локация неизвестна'
-        return current.source ? current.source + ' → ' + location : location
+        const source = current.source?.trim()
+        return source ? `${source} (${location})` : location
     }
     if (!service.target && service.inherited_route) {
         if (current?.kind === 'unknown') return 'Локация неизвестна'
@@ -298,8 +300,8 @@ export function ServiceRoutesPage() {
     const targets = view?.targets
     const defaultServiceTarget = mihomo ? view.default_service_target : undefined
     const servers = useServers().data
-    const notes = useMemo(() => new Map((servers ?? []).flatMap(s => s.target_id && s.description ? [[s.target_id, s.description] as const] : [])), [servers])
-    const options = useMemo(() => serviceRouteOptions(targets ?? [], scopes, avoidCountries, defaultServiceTarget, notes), [targets, scopes, avoidCountries, defaultServiceTarget, notes])
+    const probes = useStreamLatency(servers)
+    const options = useMemo(() => serviceRouteOptions(targets ?? [], scopes, avoidCountries, defaultServiceTarget, servers), [targets, scopes, avoidCountries, defaultServiceTarget, servers])
 
     const renderService = (service: Service) => {
         if (!view) return null
@@ -329,6 +331,7 @@ export function ServiceRoutesPage() {
                     id={'vpn-' + service.id}
                     serviceName={service.name}
                     groups={options}
+                    probes={probes}
                     value={(busy && pendingService ? pendingService.target_id : service.target) || ''}
                     inheritedLabel={isClaude || (mihomo && !needsMigration) ? 'Выберите VPN' : 'По правилам роутера'}
                     allowInherited={!isClaude && !mihomo}
@@ -346,7 +349,7 @@ export function ServiceRoutesPage() {
                 />
                 <p className='mt-1 flex min-h-5 flex-wrap items-baseline gap-x-1 text-sm leading-5 text-muted-foreground'>
                     {busy ? 'Меняем маршрут…' : <>
-                        <span className='min-w-0 max-w-full truncate' title={summary || undefined}>{summary}</span>
+                        <span className='min-w-0 max-w-full text-pretty [overflow-wrap:anywhere]'>{summary}</span>
                         {proxy && <ProxyLabel label={proxy} inRoute />}
                     </>}
                 </p>
@@ -372,6 +375,7 @@ export function ServiceRoutesPage() {
             </div>
             {query.isPending && <p role='status'>Загружаем маршруты…</p>}
             {error && <p role='alert' className='rounded-xl bg-card p-4 text-destructive'>{error.message}</p>}
+            {probes.error && <p role='alert' className='px-1 text-sm text-destructive'>{probes.error}</p>}
             {notice.text && !notice.service && <p role='status' className='px-1 text-sm text-success'>{notice.text}</p>}
             {warning && <AiRouteWarning key={warning.serviceId + ':' + warning.targetId}
                 serviceName={warning.serviceName} targetLabel={warning.targetLabel} targetKind={warning.targetKind}
