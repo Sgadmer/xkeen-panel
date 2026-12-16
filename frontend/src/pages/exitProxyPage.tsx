@@ -240,7 +240,7 @@ export function ExitProxyPage() {
                 confirmLabel={canRestore ? 'Вернуть прежние настройки' : waiting ? 'Проверить и подключить' : 'Применить прокси'}
                 secondaryAction={canRestore ? { label: 'Настроить заново', onConfirm: () => void activate(choice.card, 'fresh') } : undefined}
                 cancelLabel={choice.added ? 'Оставить без активации' : 'Отмена'}
-                busy={applying} error={error?.id === choice.card.id ? error.text : undefined} delay={replaces || canRestore ? 5 : 0}
+                busy={applying} error={error?.id === choice.card.id ? error.text : undefined}
                 onConfirm={() => void activate(choice.card, canRestore ? 'restore' : 'keep')} onCancel={closeDialogs}>
                 <p className='break-all font-mono font-semibold'>{proxyAddress(choice.card)}</p>
                 {canRestore ? <>
@@ -256,7 +256,7 @@ export function ExitProxyPage() {
                 <p className='text-muted-foreground'>Прямые подключения не изменятся.</p>
             </ProtectionWarning>}
             {removal?.state === 'saved' && <ProtectionWarning title='Удалить сохранённый прокси?'
-                confirmLabel='Удалить прокси' destructive busy={deleting} delay={0} error={error?.text}
+                confirmLabel='Удалить прокси' destructive busy={deleting} error={error?.text}
                 onCancel={closeDialogs} onConfirm={() => void remove()}>
                 <p className='break-all font-mono font-semibold'>{proxyAddress(removal.card)}</p>
                 <p>Удалятся карточка и её данные для подключения. Текущие соединения продолжат работать.</p>

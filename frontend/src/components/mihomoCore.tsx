@@ -82,7 +82,7 @@ export function MihomoCore() {
             <p>Панель скачает выпуск, проверит его и заменит файл ядра на диске. <strong className='text-foreground'>Работающее ядро не прерывается</strong>: новая версия начнёт работать после перезапуска XKeen или роутера.</p>
             <p className='rounded-xl bg-warning/10 p-3 text-warning'>Ядро — то, через что идёт весь VPN. Если новая версия после перезапуска поведёт себя иначе, верните прежнюю кнопкой «Вернуть» здесь же и перезапустите XKeen ещё раз.</p>
         </ProtectionWarning>}
-        {returning && core.previous && <ProtectionWarning title={'Вернуть Mihomo ' + core.previous + '?'} confirmLabel='Вернуть' delay={0} busy={rollback.isPending} error={rollback.error?.message}
+        {returning && core.previous && <ProtectionWarning title={'Вернуть Mihomo ' + core.previous + '?'} confirmLabel='Вернуть' busy={rollback.isPending} error={rollback.error?.message}
             onCancel={() => { if (!rollback.isPending) setReturning(false) }} onConfirm={() => rollback.mutate()}>
             <p>Прежняя версия вернётся на диск после той же проверки. Она начнёт работать после перезапуска XKeen или роутера.</p>
         </ProtectionWarning>}

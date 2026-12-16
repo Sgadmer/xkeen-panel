@@ -1,23 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { IconAlertTriangle, IconX } from '@tabler/icons-react'
 
-// The wait before a choice that lowers protection can be confirmed. Mounted
-// with each new choice, so the countdown always starts from the beginning.
-export function useConfirmDelay(seconds = 5) {
-    const deadline = useRef(performance.now() + seconds * 1000)
-    const [remaining, setRemaining] = useState(seconds)
-    useEffect(() => {
-        if (seconds <= 0) return
-        const timer = window.setInterval(() => setRemaining(Math.max(0, Math.ceil((deadline.current - performance.now()) / 1000))), 100)
-        return () => window.clearInterval(timer)
-    }, [seconds])
-    return { remaining, ready: () => performance.now() >= deadline.current }
-}
-
-// One window for every action that lowers protection: what will change, a few
-// seconds to read it, then the confirming button. Cancelling never waits.
-export function ProtectionWarning({ title, children, confirmLabel, cancelLabel = 'Отмена', secondaryAction, busy = false, destructive = false, error, delay = 5, onConfirm, onCancel }: {
+export function ProtectionWarning({ title, children, confirmLabel, cancelLabel = 'Отмена', secondaryAction, busy = false, destructive = false, error, onConfirm, onCancel }: {
     title: string
     children: ReactNode
     confirmLabel: string
@@ -26,17 +11,15 @@ export function ProtectionWarning({ title, children, confirmLabel, cancelLabel =
     busy?: boolean
     destructive?: boolean
     error?: string
-    delay?: number
     onConfirm: () => void
     onCancel: () => void
 }) {
-    const wait = useConfirmDelay(delay)
     const cancelButton = useRef<HTMLButtonElement>(null)
     const cancel = () => {
         if (!busy) onCancel()
     }
     const confirm = (action: () => void) => {
-        if (!busy && wait.ready()) action()
+        if (!busy) action()
     }
     return <Dialog.Root open onOpenChange={next => { if (!next) cancel() }}>
         <Dialog.Portal>
@@ -52,9 +35,9 @@ export function ProtectionWarning({ title, children, confirmLabel, cancelLabel =
                     {error && <p role='alert' className='text-destructive'>{error}</p>}
                 </Dialog.Description>
                 <footer className='shrink-0 space-y-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]'>
-                    <p role='status' aria-live='polite' className='min-h-5 text-center text-sm tabular-nums text-muted-foreground'>{busy ? (destructive ? 'Удаляем…' : 'Применяем…') : wait.remaining > 0 ? `Прочитайте предупреждение · ${wait.remaining} с` : ''}</p>
-                    <button type='button' disabled={busy || wait.remaining > 0} onClick={() => confirm(onConfirm)} className={'min-h-11 w-full rounded-xl px-3 py-2 font-semibold disabled:opacity-40 ' + (destructive ? 'bg-destructive text-white' : 'bg-primary text-primary-foreground')}>{confirmLabel}</button>
-                    {secondaryAction && <button type='button' disabled={busy || wait.remaining > 0} onClick={() => confirm(secondaryAction.onConfirm)} className='min-h-11 w-full rounded-xl border px-3 py-2 text-muted-foreground disabled:opacity-40'>{secondaryAction.label}</button>}
+                    {busy && <p role='status' className='text-center text-sm text-muted-foreground'>{destructive ? 'Удаляем…' : 'Применяем…'}</p>}
+                    <button type='button' disabled={busy} onClick={() => confirm(onConfirm)} className={'min-h-11 w-full rounded-xl px-3 py-2 font-semibold disabled:opacity-40 ' + (destructive ? 'bg-destructive text-white' : 'bg-primary text-primary-foreground')}>{confirmLabel}</button>
+                    {secondaryAction && <button type='button' disabled={busy} onClick={() => confirm(secondaryAction.onConfirm)} className='min-h-11 w-full rounded-xl border px-3 py-2 text-muted-foreground disabled:opacity-40'>{secondaryAction.label}</button>}
                     <button ref={cancelButton} type='button' disabled={busy} onClick={cancel} className='min-h-11 w-full text-muted-foreground disabled:opacity-40'>{cancelLabel}</button>
                 </footer>
             </Dialog.Popup>

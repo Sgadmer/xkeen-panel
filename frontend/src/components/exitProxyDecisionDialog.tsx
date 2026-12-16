@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { IconServer, IconTrash, IconX } from '@tabler/icons-react'
-import { useConfirmDelay } from '@/components/protectionWarning'
 import { proxyAddress, proxyProtocol } from '@/components/savedExitProxyCard'
 import type { ExitProxyCard } from '@/hooks/useExitProxy'
 
@@ -29,11 +28,10 @@ export function ExitProxyDecisionDialog({ removal, alternatives, busy, error, on
     const replacement = alternatives.length === 1 ? alternatives[0] : alternatives.find(card => card.id === picked)
     const swapping = action === 'swap'
     const ready = !swapping || !!replacement
-    const delay = useConfirmDelay(removal ? 5 : 0)
     const cancelButton = useRef<HTMLButtonElement>(null)
     const cancel = () => { if (!busy) onCancel() }
     const confirm = () => {
-        if (busy || !delay.ready()) return
+        if (busy || !ready) return
         if (action === 'swap') {
             if (replacement) onConfirm({ action, replacement })
         } else if (removal) onConfirm({ action })
@@ -91,11 +89,10 @@ export function ExitProxyDecisionDialog({ removal, alternatives, busy, error, on
                     {error && <p role='alert' className='text-destructive'>{error}</p>}
                 </div>
                 <footer className='shrink-0 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]'>
-                    {delay.remaining > 0 && <p role='status' className='mb-2 text-center text-sm tabular-nums text-muted-foreground'>Прочитайте предупреждение · {delay.remaining} с</p>}
                     <div className='flex flex-col-reverse gap-2 text-sm sm:flex-row sm:justify-end'>
                         <button type='button' ref={cancelButton} disabled={busy} onClick={cancel}
                             className='min-h-11 rounded-xl bg-fill px-4 font-medium disabled:opacity-40'>Отмена</button>
-                        <button type='button' disabled={busy || !ready || delay.remaining > 0} onClick={confirm}
+                        <button type='button' disabled={busy || !ready} onClick={confirm}
                             className={'min-h-11 rounded-xl px-4 font-semibold disabled:opacity-40 ' + (swapping ? 'bg-primary text-primary-foreground' : 'bg-destructive text-white')}>
                             {busy ? (swapping ? 'Проверяем…' : 'Удаляем…') : confirmLabel}
                         </button>

@@ -81,7 +81,7 @@ export function DeleteCustomService({ service, onClose, onDeleted }: { service: 
         },
     })
     if (!service) return null
-    return <ProtectionWarning title='Удалить свой сервис?' confirmLabel='Удалить сервис' delay={0}
+    return <ProtectionWarning title='Удалить свой сервис?' confirmLabel='Удалить сервис'
         busy={remove.isPending} error={remove.error?.message}
         onCancel={() => { if (!remove.isPending) { remove.reset(); onClose() } }} onConfirm={() => remove.mutate(service.id)}>
         <p>Карточка <strong className='text-foreground'>{service.name}</strong> исчезнет. Её адреса пойдут по общим правилам: в защищённом режиме — через основной VPN, в режиме «по списку блокировок» — напрямую, если их нет в списке.</p>

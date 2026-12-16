@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { IconAlertTriangle, IconX } from '@tabler/icons-react'
 import type { ServiceTarget } from '@/lib/serviceRouteOptions'
@@ -16,20 +15,7 @@ interface Props {
     onCancel: () => void
 }
 
-// Mount for each new choice, before writing any route. The delay applies to the
-// buttons that change a route; cancelling (button, close, Escape, backdrop) is
-// available at once and is refused only while a route is being applied.
 export function AiRouteWarning({ serviceName, targetLabel, targetKind, aiExitCount, canApplyGroup, busy, error, onGroup, onSingle, onCancel }: Props) {
-    const deadline = useRef(performance.now() + 5000)
-    const [remaining, setRemaining] = useState(5)
-    useEffect(() => {
-        const timer = window.setInterval(() => setRemaining(Math.max(0, Math.ceil((deadline.current - performance.now()) / 1000))), 100)
-        return () => window.clearInterval(timer)
-    }, [])
-    const locked = remaining > 0 || busy
-    const act = (action: () => void) => {
-        if (!busy && performance.now() >= deadline.current) action()
-    }
     const cancel = () => {
         if (!busy) onCancel()
     }
@@ -55,9 +41,9 @@ export function AiRouteWarning({ serviceName, targetLabel, targetKind, aiExitCou
                     {error && <p role='alert' className='text-destructive'>{error}</p>}
                 </div>
                 <footer className='shrink-0 space-y-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]'>
-                    <p role='status' aria-live='polite' className='min-h-5 text-center text-sm tabular-nums text-muted-foreground'>{busy ? 'Применяем маршрут…' : remaining > 0 ? `Прочитайте предупреждение · ${remaining} с` : 'Выберите, какие карточки изменить'}</p>
-                    <button type='button' disabled={locked || !canApplyGroup} onClick={() => act(onGroup)} className='min-h-11 w-full rounded-xl bg-primary px-3 py-2 font-semibold text-primary-foreground disabled:opacity-40'>Применить ко всем четырём</button>
-                    <button type='button' disabled={locked} onClick={() => act(onSingle)} className='min-h-11 w-full rounded-xl border px-3 py-2 text-tint disabled:opacity-40'>Только для {serviceName}</button>
+                    <p role='status' className='min-h-5 text-center text-sm text-muted-foreground'>{busy ? 'Применяем маршрут…' : 'Выберите, какие карточки изменить'}</p>
+                    <button type='button' disabled={busy || !canApplyGroup} onClick={onGroup} className='min-h-11 w-full rounded-xl bg-primary px-3 py-2 font-semibold text-primary-foreground disabled:opacity-40'>Применить ко всем четырём</button>
+                    <button type='button' disabled={busy} onClick={onSingle} className='min-h-11 w-full rounded-xl border px-3 py-2 text-tint disabled:opacity-40'>Только для {serviceName}</button>
                     <button type='button' disabled={busy} onClick={cancel} className='min-h-11 w-full text-muted-foreground disabled:opacity-40'>Отмена</button>
                 </footer>
             </Dialog.Popup>

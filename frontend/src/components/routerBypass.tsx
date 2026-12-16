@@ -187,7 +187,7 @@ function ListEditor({
         },
     })
 
-    // The server's refusals come before the warning, not after its five seconds.
+    // Check the server's policy before asking the owner to confirm.
     const check = useMutation({
         mutationFn: () => api.put(`/api/xkeen/lists/${name}`, { content: text, check: true }),
     })

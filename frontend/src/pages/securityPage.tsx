@@ -189,12 +189,12 @@ export function SecurityPage() {
             </div>}
         </Sheet>
 
-        {ending && <ProtectionWarning title='Выйти на остальных устройствах?' confirmLabel='Завершить входы' delay={0}
+        {ending && <ProtectionWarning title='Выйти на остальных устройствах?' confirmLabel='Завершить входы'
             busy={endSessions.isPending} error={endSessions.error?.message}
             onCancel={() => setEnding(false)} onConfirm={() => endSessions.mutate()}>
             <p>На всех телефонах и компьютерах, кроме этого, панель попросит войти заново.</p>
         </ProtectionWarning>}
-        {removing && <ProtectionWarning title='Удалить ключ доступа?' confirmLabel='Удалить ключ' delay={0}
+        {removing && <ProtectionWarning title='Удалить ключ доступа?' confirmLabel='Удалить ключ'
             busy={removePasskey.isPending} error={removePasskey.error?.message}
             onCancel={() => { setRemoving(null); removePasskey.reset() }} onConfirm={() => removePasskey.mutate(removing)}>
             <p>{keys.length > 1
