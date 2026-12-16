@@ -226,3 +226,95 @@ func TestHistoryManagerCoalescesShortRetriesWithoutExtendingOldRows(t *testing.T
 		t.Fatal("retry aggregation moved an old row forward or lost its count")
 	}
 }
+
+func TestPoolSwitchJournalAndPresets(t *testing.T) {
+	m, volume, _ := managerFixture(t)
+	if trafficlog.Supported() {
+		enabled := true
+		if _, err := m.Apply(t.Context(), Patch{Enabled: &enabled, StorageID: &volume.ID, Path: &volume.SuggestedPath}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Now().UTC().Truncate(time.Second)
+	conn := flow("192.0.2.20", "app.example.com", "example", "server", at.Add(-time.Second))
+	m.Record(conn)
+	change := trafficlog.PoolSwitch{Pool: "Север", From: "Рига", To: "Осло"}
+	e := trafficlog.Entry{At: at, Kind: "pool_switch", Reason: "faster", PoolSwitch: &change, Count: 1}
+	m.Record(e)
+	// A repeated transition is a second event even within the same second.
+	m.Record(e)
+	change.To = "Позже"
+	for _, reason := range []string{"unavailable", "auto_select", "pool_update"} {
+		e.Reason = reason
+		m.Record(e)
+	}
+	e.Reason = "PRIVATE_MESSAGE"
+	m.Record(e)
+	if len(m.repeats) != 0 {
+		t.Fatal("pool changes entered the connection retry cache")
+	}
+	if sites := m.Sites(trafficlog.Query{}); len(sites) != 1 || sites[0].Host != conn.Host || sites[0].Count != 1 || sites[0].VPN != 1 {
+		t.Fatalf("switches changed site or connection totals: %+v", sites)
+	}
+	if len(m.Sites(trafficlog.Query{Kind: "pool_switch"})) != 0 {
+		t.Fatal("pool switch appeared as a site")
+	}
+	verify := func(query func(trafficlog.Query) (trafficlog.Page, []trafficlog.Device)) {
+		t.Helper()
+		page, devices := query(trafficlog.Query{})
+		if len(page.Events) != 6 || len(devices) != 1 || devices[0].IP != conn.Device || !devices[0].LastSeen.Equal(conn.At) {
+			t.Fatalf("unexpected journal size or device data: %d %+v", len(page.Events), devices)
+		}
+		page, _ = query(trafficlog.Query{Kind: "pool_switch"})
+		if len(page.Events) != 5 {
+			t.Fatalf("unexpected switches: %+v", page.Events)
+		}
+		seen := map[string]bool{}
+		for i, reason := range []string{"pool_update", "auto_select", "unavailable", "faster", "faster"} {
+			event := page.Events[i]
+			if event.ID == "" || seen[event.ID] || !event.At.Equal(at) || event.Count != 1 || event.Reason != reason ||
+				event.PoolSwitch == nil || event.PoolSwitch.Pool != "Север" || event.DeviceID != "" || event.Device != "" ||
+				event.Network != "" || event.Host != "" || event.Exit != nil || event.Route == nil || len(event.Route) != 0 {
+				t.Fatalf("invalid switch: %+v", event)
+			}
+			seen[event.ID] = true
+		}
+		page.Events[3].PoolSwitch.To = "Changed by reader"
+		for q, want := range map[trafficlog.Query]int{
+			{Kind: "connection"}:                   1,
+			{Device: conn.Device}:                  1,
+			{Service: conn.ServiceID}:              1,
+			{Kind: "pool_switch", Search: "севЕР"}: 5,
+			{Search: "РИГА"}:                       5,
+			{Search: "осло"}:                       2,
+			{Search: "позже"}:                      3,
+			{Kind: "pool_switch", Before: at}:      0,
+		} {
+			if p, _ := query(q); len(p.Events) != want {
+				t.Errorf("query %+v: got %d events, want %d", q, len(p.Events), want)
+			}
+		}
+	}
+	verify(m.QueryRecent)
+	if store := m.store.Load(); store != nil {
+		if err := store.Flush(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		verify(func(q trafficlog.Query) (trafficlog.Page, []trafficlog.Device) {
+			p, devices, err := m.Query(t.Context(), q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return p, devices
+		})
+	}
+
+	dir := t.TempDir()
+	preset := Preset{ID: "switches", Name: "Смена сервера", Source: "recent", View: "list", Kind: "pool_switch"}
+	if _, err := NewPresets(dir).Replace([]Preset{preset}); err != nil {
+		t.Fatal(err)
+	}
+	if saved := NewPresets(dir).List(); len(saved) != 1 || saved[0] != preset {
+		t.Fatalf("switch filter lost after restart: %+v", saved)
+	}
+}

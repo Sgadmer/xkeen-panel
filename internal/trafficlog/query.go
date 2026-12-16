@@ -39,7 +39,7 @@ func (s *Store) Query(parent context.Context, q Query) (Page, error) {
 	if len(q.Device) > 128 || len(q.Service) > 32 || len(q.Search) > 128 || len(q.Cursor) > 512 {
 		return page, errors.New("слишком длинный фильтр истории")
 	}
-	if q.Kind != "" && q.Kind != "connection" && q.Kind != "kill_switch" && q.Kind != "quic" && q.Kind != "error" {
+	if q.Kind != "" && !ValidKind(q.Kind) {
 		return page, errors.New("неизвестный тип события истории")
 	}
 	if q.Limit == 0 {
@@ -113,7 +113,7 @@ func (s *Store) Query(parent context.Context, q Query) (Page, error) {
 			return page, errors.New("повреждена запись истории")
 		}
 		// Rows written before outcome codes existed keep their original metadata.
-		if entry.Reason != "" || entry.Exit != nil && entry.Exit.ViaProxy {
+		if entry.Reason != "" || entry.PoolSwitch != nil || entry.Exit != nil && entry.Exit.ViaProxy {
 			entry.NormalizeOutcome()
 		}
 		entry.At = time.Unix(0, at).UTC()

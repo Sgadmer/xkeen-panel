@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"xkeen-panel/internal/trafficlog"
 )
 
 // Preset is a saved set of journal filters: a name and what to show. It is
@@ -32,7 +34,6 @@ var (
 	presetID      = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
 	presetSources = map[string]bool{"live": true, "recent": true, "history": true}
 	presetViews   = map[string]bool{"list": true, "sites": true}
-	presetKinds   = map[string]bool{"": true, "connection": true, "kill_switch": true, "quic": true, "error": true}
 )
 
 type Presets struct {
@@ -91,7 +92,7 @@ func normalizePresets(items []Preset) ([]Preset, error) {
 		device, okDevice := plain(item.Device, 80)
 		service, okService := plain(item.Service, 40)
 		search, okSearch := plain(item.Search, 128)
-		if !okDevice || !okService || !okSearch || !presetSources[item.Source] || !presetViews[item.View] || !presetKinds[item.Kind] {
+		if !okDevice || !okService || !okSearch || !presetSources[item.Source] || !presetViews[item.View] || item.Kind != "" && !trafficlog.ValidKind(item.Kind) {
 			return nil, errors.New("В шаблоне недопустимые фильтры.")
 		}
 		id := item.ID

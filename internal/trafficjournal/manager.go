@@ -190,12 +190,18 @@ func (m *Manager) Record(entry trafficlog.Entry) {
 		return
 	}
 	entry.NormalizeOutcome()
-	if identity, ok := m.identities.Load().(map[string]DeviceIdentity)[entry.Device]; ok {
+	if entry.Kind == "pool_switch" {
+		if entry.PoolSwitch == nil {
+			return
+		}
+		// Unlike packet retries, even identical switches are distinct rows.
+		entry.ID = ""
+	} else if identity, ok := m.identities.Load().(map[string]DeviceIdentity)[entry.Device]; ok {
 		entry.DeviceID, entry.DeviceName = "mac:"+identity.MAC, identity.Name
 	} else {
 		entry.DeviceID = "ip:" + entry.Device
 	}
-	if entry.Kind != "connection" {
+	if entry.Kind != "connection" && entry.Kind != "pool_switch" {
 		// A short window folds packet retries without extending an old row's
 		// retention time indefinitely. A changed reason or route starts a different row.
 		key := entry.DeviceID + "\x00" + entry.Device + "\x00" + entry.Kind + "\x00" + entry.Reason + "\x00" + entry.ServiceID + "\x00" + entry.Host + "\x00" + entry.Port + "\x00" + entry.Network + "\x00" + strings.Join(entry.Route, "\x00")

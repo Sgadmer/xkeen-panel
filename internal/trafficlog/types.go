@@ -5,7 +5,10 @@ package trafficlog
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -42,28 +45,84 @@ type Exit struct {
 	ViaPool  bool   `json:"via_pool,omitempty"`
 }
 
+// PoolSwitch records a change of the selected server, independent of a flow.
+type PoolSwitch struct {
+	Pool string `json:"pool"`
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
+}
+
 type Entry struct {
-	ID         string    `json:"id"`
-	At         time.Time `json:"at"`
-	Kind       string    `json:"kind"`
-	Reason     string    `json:"reason,omitempty"`
-	DeviceID   string    `json:"device_id"`
-	Device     string    `json:"device"`
-	DeviceName string    `json:"device_name,omitempty"`
-	ServiceID  string    `json:"service_id,omitempty"`
-	Host       string    `json:"host,omitempty"`
-	Port       string    `json:"port,omitempty"`
-	Network    string    `json:"network,omitempty"`
-	Route      []string  `json:"route"`
-	Rule       string    `json:"rule,omitempty"`
-	Exit       *Exit     `json:"exit,omitempty"`
-	Count      int       `json:"count"`
+	ID         string      `json:"id"`
+	At         time.Time   `json:"at"`
+	Kind       string      `json:"kind"`
+	Reason     string      `json:"reason,omitempty"`
+	DeviceID   string      `json:"device_id"`
+	Device     string      `json:"device"`
+	DeviceName string      `json:"device_name,omitempty"`
+	ServiceID  string      `json:"service_id,omitempty"`
+	Host       string      `json:"host,omitempty"`
+	Port       string      `json:"port,omitempty"`
+	Network    string      `json:"network,omitempty"`
+	Route      []string    `json:"route"`
+	Rule       string      `json:"rule,omitempty"`
+	Exit       *Exit       `json:"exit,omitempty"`
+	PoolSwitch *PoolSwitch `json:"pool_switch,omitempty"`
+	Count      int         `json:"count"`
+}
+
+// ValidKind accepts a concrete event kind. An empty filter selects all kinds.
+func ValidKind(kind string) bool {
+	switch kind {
+	case "connection", "kill_switch", "quic", "error", "pool_switch":
+		return true
+	}
+	return false
+}
+
+func clean(v string, n int) string {
+	if !utf8.ValidString(v) || strings.Contains(v, "://") {
+		return ""
+	}
+	v = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, v)
+	if len(v) > n {
+		v = v[:n]
+		for !utf8.ValidString(v) {
+			v = v[:len(v)-1]
+		}
+	}
+	return strings.Clone(strings.TrimSpace(v))
 }
 
 // NormalizeOutcome is shared by the in-memory journal and the disk writer.
 // Keep only known codes for this event kind, never a diagnostic message.
 func (e *Entry) NormalizeOutcome() {
+	if e.Kind != "pool_switch" {
+		e.PoolSwitch = nil
+	}
 	switch e.Kind {
+	case "pool_switch":
+		// Keep a snapshot of the labels only. Never assign the switch to a
+		// device, destination, service or network connection.
+		change := e.PoolSwitch
+		*e = Entry{ID: e.ID, At: e.At, Kind: e.Kind, Reason: e.Reason, Count: 1, Route: []string{}}
+		switch e.Reason {
+		case "faster", "unavailable", "pool_update", "auto_select":
+		default:
+			e.Reason = ""
+			return
+		}
+		if change != nil {
+			if name := clean(change.Pool, 160); name != "" {
+				e.PoolSwitch = &PoolSwitch{Pool: name, From: clean(change.From, 160), To: clean(change.To, 160)}
+			}
+		}
+		return
 	case "error":
 		switch e.Reason {
 		case "timeout", "refused", "vpn_error", "proxy_error", "connection_error":

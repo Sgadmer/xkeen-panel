@@ -655,7 +655,7 @@ func (h *Handlers) HandleSetCountry(w http.ResponseWriter, r *http.Request) {
 			if err := h.subscription.SetCountryOverride(req.ID, req.Country); err != nil {
 				return nil, err
 			}
-			return nil, h.Cards.Reconcile(r.Context())
+			return nil, h.Cards.ReconcilePolicy(r.Context())
 		})
 	} else {
 		err = h.subscription.SetCountryOverride(req.ID, req.Country)

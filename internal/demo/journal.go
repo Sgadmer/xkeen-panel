@@ -10,10 +10,10 @@ var demoServices = []object{{"id": "claude", "name": "Claude / Anthropic"}, {"id
 func demoJournalSettings() object {
 	return object{"supported": true, "enabled": false, "running": false, "path": "", "storage_id": "", "storage_available": false, "retention_hours": 24,
 		"max_events": 200000, "max_device_events": 50000, "max_bytes": 256 << 20, "events": 0, "bytes": 0, "dropped": 0, "queued": 0, "storages": []object{},
-		"recent_enabled": true, "recent_events": 5000, "recent_count": 9, "recent_minutes": 60}
+		"recent_enabled": true, "recent_events": 5000, "recent_count": 10, "recent_minutes": 60}
 }
 
-// A few records of two devices: through the VPN, direct, and one blocked.
+// A pool switch belongs to the router, independent of the two example devices.
 func demoJournal(device, service, kind, search string) []object {
 	now := time.Now().UTC()
 	at := func(seconds int) string { return now.Add(-time.Duration(seconds) * time.Second).Format(time.RFC3339) }
@@ -36,6 +36,8 @@ func demoJournal(device, service, kind, search string) []object {
 		row("d1", pc, 4, "claude.ai", "claude", "connection", proxy, "Claude / Anthropic"),
 		row("d2", pc, 9, "api.anthropic.com", "claude", "connection", proxy, "Claude / Anthropic"),
 		row("d3", phone, 15, "www.youtube.com", "youtube", "connection", vpn, "YouTube"),
+		{"id": "pool-change", "at": at(24), "kind": "pool_switch", "reason": "faster", "route": []string{},
+			"pool_switch": object{"pool": "Все локации", "from": "Хельсинки", "to": "Стокгольм"}},
 		row("d4", pc, 31, "bank.example.com", "", "connection", object{"kind": "direct"}, "Напрямую"),
 		block,
 		row("d6", pc, 70, "fonts.gstatic.com", "google", "connection", vpn, "Google"),
@@ -46,8 +48,14 @@ func demoJournal(device, service, kind, search string) []object {
 		if device != "" && entry["device_id"] != device || service != "" && entry["service_id"] != service || kind != "" && entry["kind"] != kind {
 			continue
 		}
-		if search != "" && !strings.Contains(entry["host"].(string), strings.ToLower(search)) {
-			continue
+		if search != "" {
+			text, _ := entry["host"].(string)
+			if change, ok := entry["pool_switch"].(object); ok {
+				text = strings.Join([]string{change["pool"].(string), change["from"].(string), change["to"].(string)}, " ")
+			}
+			if !strings.Contains(strings.ToLower(text), strings.ToLower(search)) {
+				continue
+			}
 		}
 		result = append(result, entry)
 	}

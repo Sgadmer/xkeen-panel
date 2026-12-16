@@ -2,6 +2,7 @@ package cardcontroller
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -14,10 +15,9 @@ import (
 // of a pool, while the owner's choice stays the same. The route then gets a
 // new worker. Connections that are already open still run through the previous
 // worker and leave through the same provider, so they are left alone: closing
-// them would interrupt every download and call each time a provider reissues
-// its keys. The previous worker is kept until those connections finish, or
-// until retireFor passes; a worker can only reach its own VPN servers, so a
-// connection whose keys were revoked simply ends.
+// them would interrupt every download and call. A busy pool worker lives as
+// long as its connections do. A single reissued server keeps its old grace
+// period. Neither kind can reach a direct exit.
 //
 // Anything the owner changes — another server, another pool, a country
 // excluded — is not a reissue and closes the affected connections as before.
@@ -29,8 +29,21 @@ const (
 )
 
 type retiredWorker struct {
-	endpoints map[string]bool // a shared worker can serve both ISP and ordinary VPN cards
+	endpoints map[string]bool   // a shared worker can serve both ISP and ordinary VPN cards
+	wrappers  map[string]string // old fallback -> its verified VPN or ISP primary
+	deps      []string          // provider profiles reached through this pool
 	until     time.Time
+}
+
+var errBusyPools = errors.New("обновление пула отложено до завершения открытых соединений")
+
+func (p profile) hasPoolEndpoint(key string) bool {
+	for _, raw := range list(p.doc["proxies"]) {
+		if id, ok := strings.CutPrefix(str(object(raw)["name"]), nodePrefix+key+"-"); ok && validHash(id) {
+			return true
+		}
+	}
+	return false
 }
 
 // replacedWorker names the worker behind a route whose endpoint changed only
@@ -48,7 +61,7 @@ func replacedWorker(before, after, previous, want string, pool bool) string {
 	if pool {
 		prefix := nodePrefix + after + "-"
 		worker, found := strings.CutPrefix(previous, prefix)
-		if before != after || !found || !strings.HasPrefix(want, prefix) || !validHash(worker) {
+		if before != after || !found || !validHash(worker) || !strings.HasPrefix(want, prefix) || !validHash(strings.TrimPrefix(want, prefix)) {
 			return ""
 		}
 		return worker
@@ -65,9 +78,120 @@ func (p profile) reissuedRoute(prior profile, before, after, previous, want stri
 		if !strings.HasPrefix(previous, ispNodePrefix) || !strings.HasPrefix(want, ispNodePrefix) || prior.isp.Generation != p.isp.Generation {
 			return ""
 		}
-		previous, want = prior.firstHop(previous), p.firstHop(want)
+		prev, next := prior.firstHop(previous), p.firstHop(want)
+		if previous != ispTag(ispNodePrefix, prior.isp.Generation, prev) || want != ispTag(ispNodePrefix, p.isp.Generation, next) {
+			return ""
+		}
+		previous, want = prev, next
 	}
 	return replacedWorker(before, after, previous, want, p.pool(after) != nil)
+}
+
+// Only the protected primary of a known fallback can carry over. An old
+// DIRECT socket or a bypass of the ISP is never grandfathered in.
+func (p profile) routePrimary(service, tag string) string {
+	if !strings.HasPrefix(tag, failoverPrefix) && !strings.HasPrefix(tag, ispFallbackPrefix) {
+		return tag
+	}
+	for _, raw := range list(p.doc["proxy-groups"]) {
+		g := object(raw)
+		if str(g["name"]) != tag || str(g["type"]) != "fallback" {
+			continue
+		}
+		nodes := namesOf(g["proxies"])
+		if len(nodes) == 2 && (nodes[1] == "DIRECT" && failoverName(service, nodes[0]) == tag ||
+			strings.HasPrefix(nodes[0], ispNodePrefix) && nodes[1] == p.firstHop(nodes[0]) && ispTag(ispFallbackPrefix, nodes[0], nodes[1]) == tag) {
+			return nodes[0]
+		}
+	}
+	return ""
+}
+
+func (p profile) swap(prior profile, chosen map[string]string, service, previous, want string) (worker, primary string) {
+	if previous == want || p.switching != nil || p.isp.Vacant {
+		return "", ""
+	}
+	for _, prefix := range []string{failoverPrefix, ispFallbackPrefix} {
+		if strings.HasPrefix(previous, prefix) != strings.HasPrefix(want, prefix) {
+			return "", ""
+		}
+	}
+	before, after := chosen[service], p.assigned[service]
+	if before == "" && after == "" {
+		before, after = chosen[defaultID], p.assigned[defaultID]
+	}
+	primary = prior.routePrimary(service, previous)
+	return p.reissuedRoute(prior, before, after, primary, p.routePrimary(service, want)), primary
+}
+
+func (c *Controller) retainRoute(p, prior profile, chosen map[string]string, service, previous, want string) bool {
+	id, primary := p.swap(prior, chosen, service, previous, want)
+	if id == "" {
+		return false
+	}
+	c.retire(id, primary)
+	item := c.retired[id]
+	if primary != previous {
+		if item.wrappers == nil {
+			item.wrappers = map[string]string{}
+		}
+		item.wrappers[previous] = primary
+	}
+	if key := p.assigned[service]; p.pool(key) != nil || key == "" && p.pool(p.assigned[defaultID]) != nil {
+		item.until = time.Time{}
+		item.deps = c.poolDeps[id]
+	}
+	c.retired[id] = item
+	return true
+}
+
+// Under memory pressure defer the next automatic reload instead of evicting
+// a worker carrying a call. Shared routes count once, idle workers don't count.
+func (c *Controller) roomForSwap(ctx context.Context, p, prior profile, chosen, expected map[string]string, live map[string]selector) bool {
+	proposed := map[string]retiredWorker{}
+	for name, want := range expected {
+		service, ok := strings.CutPrefix(name, cardPrefix)
+		if !ok || live[name].Now == "" || live[name].Now == want {
+			continue
+		}
+		id, primary := p.swap(prior, chosen, strings.TrimSuffix(service, "-inherited"), live[name].Now, want)
+		if id != "" {
+			addEndpoint(proposed, id, primary)
+		}
+	}
+	if len(proposed) == 0 || len(proposed)+len(c.retired) <= maxRetired {
+		return true
+	}
+	chains, known := c.openChains(ctx, p.api)
+	keep := map[string]bool{}
+	for _, id := range c.stillUsed(chains, known, time.Now()) {
+		keep[id] = true
+	}
+	busy := len(c.retired)
+	for id, item := range proposed {
+		if _, exists := c.retired[id]; !exists && (!known || item.used(chains)) {
+			busy++
+		}
+	}
+	if busy <= maxRetired {
+		return true
+	}
+	if c.liveWorkers != nil && len(c.pending) == 0 {
+		for id := range c.liveWorkers {
+			keep[id] = true
+		}
+		_ = xkeen.PruneCardProxies(c.rt, keep)
+	}
+	return false
+}
+
+func addEndpoint(workers map[string]retiredWorker, worker, endpoint string) {
+	item := workers[worker]
+	if item.endpoints == nil {
+		item.endpoints = map[string]bool{}
+	}
+	item.endpoints[endpoint] = true
+	workers[worker] = item
 }
 
 // retire keeps a replaced worker for the connections still using it.
@@ -76,27 +200,32 @@ func (c *Controller) retire(worker, endpoint string) {
 	if c.retired == nil {
 		c.retired = map[string]retiredWorker{}
 	}
-	item := c.retired[worker]
-	if item.endpoints == nil {
-		item.endpoints = map[string]bool{}
+	if _, exists := c.retired[worker]; !exists {
+		c.retired[worker] = retiredWorker{until: time.Now().Add(retireFor)}
 	}
-	item.endpoints[endpoint] = true
-	item.until = time.Now().Add(retireFor)
-	c.retired[worker] = item
-	// A router with little memory must not collect idle workers: the oldest go first.
-	for len(c.retired) > maxRetired {
-		oldest := ""
-		for id, item := range c.retired {
-			if oldest == "" || item.until.Before(c.retired[oldest].until) {
-				oldest = id
-			}
-		}
-		delete(c.retired, oldest)
-	}
+	addEndpoint(c.retired, worker, endpoint)
 	if !c.retireSweep {
 		c.retireSweep = true
 		time.AfterFunc(retireStep, c.sweepRetired)
 	}
+}
+
+func (item retiredWorker) used(chains [][]string) bool {
+	for _, chain := range chains {
+		if slices.ContainsFunc(chain, func(hop string) bool { return item.endpoints[hop] }) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Controller) retainedPrimary(chain []string, wrapper string) bool {
+	for _, item := range c.retired {
+		if primary := item.wrappers[wrapper]; primary != "" && slices.Contains(chain, primary) && !slices.Contains(chain, "DIRECT") {
+			return true
+		}
+	}
+	return false
 }
 
 // stillUsed drops the retired workers that no open connection needs any more
@@ -104,18 +233,12 @@ func (c *Controller) retire(worker, endpoint string) {
 func (c *Controller) stillUsed(chains [][]string, known bool, now time.Time) []string {
 	var kept []string
 	for id, item := range c.retired {
-		used := !known // without the list of connections nothing is given up early
-		for _, chain := range chains {
-			if slices.ContainsFunc(chain, func(hop string) bool { return item.endpoints[hop] }) {
-				used = true
-				break
-			}
-		}
-		if !used || !now.Before(item.until) {
+		if known && !item.used(chains) || !item.until.IsZero() && !now.Before(item.until) {
 			delete(c.retired, id)
 			continue
 		}
 		kept = append(kept, id)
+		kept = append(kept, item.deps...)
 	}
 	sort.Strings(kept)
 	return kept
@@ -149,7 +272,7 @@ func (c *Controller) sweepRetired() {
 		kept := c.stillUsed(chains, known, time.Now())
 		// The live set is known only after a completed reload; until then
 		// nothing is stopped.
-		if len(kept) != before && c.liveWorkers != nil && len(c.pending) == 0 {
+		if len(c.retired) != before && c.liveWorkers != nil && len(c.pending) == 0 {
 			keep := map[string]bool{}
 			for id := range c.liveWorkers {
 				keep[id] = true

@@ -37,8 +37,13 @@ export type JournalSite = {
 export const defaultFilters: JournalFilters = { source: 'recent', view: 'list', device: '', service: '', kind: '', search: '' }
 
 const sources: JournalSource[] = ['live', 'recent', 'history']
-const kinds: (JournalKind | '')[] = ['', 'connection', 'kill_switch', 'quic', 'error']
+const kinds: (JournalKind | '')[] = ['', 'connection', 'kill_switch', 'quic', 'error', 'pool_switch']
 const STORE = 'xkeen.journal.filters.v1'
+
+// An automatic switch belongs to a pool, with no individual device or site.
+export function canShowPoolSwitch(filters: JournalFilters) {
+    return filters.source !== 'live' && filters.view === 'list' && !filters.device && !filters.service
+}
 
 export function filtersFromParams(params: URLSearchParams): JournalFilters {
     const source = params.get('src') as JournalSource
@@ -53,6 +58,7 @@ export function filtersFromParams(params: URLSearchParams): JournalFilters {
     }
     // The grouped view exists for the short journal only.
     if (filters.view === 'sites') filters.source = 'recent'
+    if (filters.kind === 'pool_switch' && !canShowPoolSwitch(filters)) filters.kind = ''
     return filters
 }
 

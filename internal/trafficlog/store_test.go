@@ -475,3 +475,69 @@ func TestHistoryIdleCleanupNeedsNoNewEvents(t *testing.T) {
 		t.Fatalf("idle expiry did not run: %+v", s.Status())
 	}
 }
+
+func TestPoolSwitchHistoryUsesOnlyGlobalQuota(t *testing.T) {
+	c := newClock()
+	limits := DefaultLimits()
+	limits.MaxEvents, limits.MaxDeviceEvents = 3, 1
+	s := fixture(t, limits, c, nil)
+	for _, invalid := range []Entry{
+		{Kind: "pool_switch", Reason: "faster"},
+		{Kind: "pool_switch", Reason: "timeout", PoolSwitch: &PoolSwitch{Pool: "A"}},
+		{Kind: "pool_switch", Reason: "pool_update", PoolSwitch: &PoolSwitch{Pool: "https://private.example.com"}},
+		{Kind: "connection", PoolSwitch: &PoolSwitch{Pool: "A"}},
+	} {
+		if s.Submit(invalid) {
+			t.Fatal("accepted a malformed event")
+		}
+	}
+	// Query the same database across a reopen, starting with a normal row
+	// whose payload predates the optional pool_switch field.
+	if !s.Submit(entry(c.Now().Add(-time.Minute), "old")) {
+		t.Fatal("connection refused")
+	}
+	flush(t, s)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(t.Context(), s.path, s.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	e := entry(c.Now(), "ignored")
+	e.ID, e.Kind, e.Reason, e.Count = "reused", "pool_switch", "auto_select", 42
+	e.PoolSwitch = &PoolSwitch{Pool: "Example pool", To: "First"}
+	for range 2 {
+		if !reopened.Submit(e) {
+			t.Fatal("valid switch dropped")
+		}
+	}
+	e.PoolSwitch.To = "Later"
+	flush(t, reopened)
+	p := all(t, reopened)
+	if p.Status.Events != 3 || p.Status.Evicted != 0 || len(p.Events) != 3 || p.Events[2].PoolSwitch != nil || p.Events[2].Host != "api.example.com" {
+		t.Fatalf("unexpected mixed history: %+v", p)
+	}
+	for _, row := range p.Events[:2] {
+		if row.PoolSwitch == nil || row.PoolSwitch.To != "First" || row.DeviceID != "" || row.ServiceID != "" || row.Host != "" || row.Exit != nil || row.Count != 1 {
+			t.Fatalf("unexpected event payload: %+v", row)
+		}
+	}
+	for range 2 {
+		reopened.Submit(e)
+	}
+	flush(t, reopened)
+	p = all(t, reopened)
+	if p.Status.Events != 3 || p.Status.Evicted != 2 || len(p.Events) != 3 || p.Events[2].ID == p.Events[1].ID {
+		t.Fatalf("global FIFO limit ignored or switches merged: %+v", p)
+	}
+	if devices, err := reopened.Devices(t.Context()); err != nil || len(devices) != 0 {
+		t.Fatalf("switches created devices: %+v, %v", devices, err)
+	}
+	c.at.Add(int64(25 * time.Hour))
+	flush(t, reopened)
+	if st := reopened.Status(); st.Events != 0 || st.Expired != 3 || st.OldestAt != nil {
+		t.Fatalf("switches did not expire: %+v", st)
+	}
+}

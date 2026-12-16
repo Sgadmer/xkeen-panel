@@ -232,7 +232,7 @@ func main() {
 	if cards != nil {
 		cards.SetCountryPolicy(cfg.AvoidCountries, watchdog.AutomaticServerAllowed)
 		cards.SetAutoPoolLimit(cfg.PoolMaxNodes)
-		panelSettings.BindCountryPolicy(watchdog.LockChanges, watchdog.UnlockChanges, cards.Reconcile)
+		panelSettings.BindCountryPolicy(watchdog.LockChanges, watchdog.UnlockChanges, cards.ReconcilePolicy)
 	}
 
 	// Autostart the watchdog for unattended operation

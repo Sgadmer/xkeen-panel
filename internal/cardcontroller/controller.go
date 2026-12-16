@@ -68,18 +68,21 @@ type Controller struct {
 	silent silentMembers
 	// Where the router's measurements are stored (see SetPingRecorder) and
 	// what the pool loop already took and decided: see pool_health.go.
-	recordPings func(samples []models.Server, full bool)
-	poolTried   map[string]time.Time
-	poolPinned  map[string]poolPin
-	pinUpgrade  bool
+	recordPings  func(samples []models.Server, full bool)
+	poolTried    map[string]time.Time
+	poolPinned   map[string]poolPin
+	poolLast     map[string]poolSelection // last confirmed selection by logical pool
+	poolRevision uint64                   // invalidates observations made during a reload
+	pinUpgrade   bool
 	// Tests replace the pool workers' report and API; nil uses the real ones.
 	observePool func(ctx context.Context, rt xkeen.Runtime, id string, port int) (string, map[string]xkeen.PoolObservation)
 	pinMember   func(ctx context.Context, rt xkeen.Runtime, id string, port int, member string) error
-	// Set while a subscription refresh is applied: see soft_swap.go.
+	// Automatic refresh only. An explicit policy or route edit stays strict.
 	soft        bool
 	retired     map[string]retiredWorker
 	retireSweep bool
-	liveWorkers map[string]bool // workers of the last completed reload
+	liveWorkers map[string]bool     // workers of the last completed reload
+	poolDeps    map[string][]string // profile workers behind each live pool
 }
 
 // SetAutoPoolLimit uses the panel's existing router-wide capacity setting.
@@ -195,6 +198,7 @@ type profile struct {
 	autoLimit   int
 	probeURL    string
 	api         coreAPI
+	carried     map[string]string // old primary per card for this reconciliation only
 }
 
 func (c *Controller) read() (profile, error) {
@@ -521,6 +525,13 @@ func (c *Controller) EnableServiceAutoDefault(ctx context.Context) (View, error)
 	})
 }
 func (c *Controller) Reconcile(ctx context.Context) error {
+	_, err := c.ReconcileMoves(ctx, nil)
+	return err
+}
+
+// ReconcilePolicy applies an explicit country restriction immediately.
+// An unchanged pool ID does not make an excluded member safe to retain.
+func (c *Controller) ReconcilePolicy(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.reconcile(ctx, nil)
@@ -579,7 +590,7 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 		return View{}, err
 	}
 	chosen := maps.Clone(p.assigned) // the saved choices before a refresh re-points them
-	previousRoutes := profile{isp: p.isp, doc: map[string]interface{}{"proxies": p.doc["proxies"]}}
+	previousRoutes := profile{isp: p.isp, doc: map[string]interface{}{"proxies": p.doc["proxies"], "proxy-groups": p.doc["proxy-groups"]}}
 	if withListener != nil {
 		if err = withListener(&p); err != nil {
 			return View{}, err
@@ -634,6 +645,7 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	peers := map[string]cardEndpoint{}
 	workers := map[string]xkeen.CardProxy{}
 	memberWorkers := map[string]bool{} // provider modes running for a pool
+	deps := map[string][]string{}
 	keys := []string{}
 	for service, key := range p.assigned {
 		if service == defaultID && !defaultSourceAvailable {
@@ -688,6 +700,9 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 			}
 			workerID = xkeen.ServiceTargetID(s)
 			endpoint += "-" + workerID
+			for child := range profiles {
+				deps[workerID] = append(deps[workerID], child)
+			}
 			ok = true
 		}
 		if !ok {
@@ -697,7 +712,9 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 		if !started {
 			peer, err = c.prepare(c.rt, workerID, s)
 			if err != nil {
-				if target == key {
+				// A failed preparation must not convert a working automatic
+				// pool route into a block (or its optional direct fallback).
+				if target == key || c.soft && p.pool(key) != nil && previousRoutes.hasPoolEndpoint(key) {
 					return View{}, errors.New("не удалось запустить выбранный защищённый маршрут")
 				}
 				continue
@@ -739,9 +756,17 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	_ = yaml.Unmarshal(p.raw, &original)
 	var candidate map[string]interface{}
 	_ = yaml.Unmarshal(body, &candidate)
+	if c.soft && !c.roomForSwap(ctx, p, previousRoutes, chosen, expected, selections) {
+		return View{}, errBusyPools
+	}
 	if !reflect.DeepEqual(original, candidate) || !groupsReady(selections, expected) || !countryGroups.ready(selections, nil) || !p.api.rulesReady(ctx, candidate) {
 		if err = c.install(ctx, p, body, candidate, selections, expected, countryGroups); err != nil {
 			return View{}, err
+		}
+		c.poolRevision++
+		if !c.soft {
+			// A manual edit is not an automatic selection.
+			clear(c.poolLast)
 		}
 	}
 	result, err := c.view(ctx)
@@ -749,6 +774,7 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 		return View{}, err
 	}
 	changed := map[string]string{}
+	p.carried = make(map[string]string)
 	for _, service := range view.Services {
 		name := cardPrefix + service.ID
 		want := expected[name]
@@ -760,12 +786,12 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 		// The new defaults can change which card owns a destination even
 		// when both cards keep their pinned targets. Resume after a restart.
 		recheckAuto := p.doc[serviceAutoKey] == true && !c.autoFlowsChecked
-		if c.soft && !recheckAuto && !c.pending[service.ID] && service.ID != id {
-			key := p.assigned[service.ID]
-			if worker := p.reissuedRoute(previousRoutes, chosen[service.ID], key, previous.Now, want); worker != "" {
-				c.retire(worker, previous.Now)
+		if c.soft && !c.pending[service.ID] && service.ID != id &&
+			c.retainRoute(p, previousRoutes, chosen, service.ID, previous.Now, want) {
+			if !recheckAuto {
 				continue
 			}
+			p.carried[service.ID] = previousRoutes.routePrimary(service.ID, previous.Now)
 		}
 		if recheckAuto || c.pending[service.ID] || (want != "" || exists) && (previous.Now != want || service.ID == id) {
 			changed[service.ID] = want
@@ -774,14 +800,9 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	c.autoFlowsChecked = p.doc[serviceAutoKey] == true
 	want := expected[cardPrefix+defaultID]
 	before := selections[cardPrefix+defaultID].Now
-	reissued := ""
-	if c.soft && !c.pending[defaultID] && id != defaultID {
-		key := p.assigned[defaultID]
-		reissued = p.reissuedRoute(previousRoutes, chosen[defaultID], key, before, want)
-	}
-	if reissued != "" {
-		c.retire(reissued, before)
-	} else if c.pending[defaultID] || before != want || id == defaultID {
+	reissued := c.soft && !c.pending[defaultID] && id != defaultID &&
+		c.retainRoute(p, previousRoutes, chosen, defaultID, before, want)
+	if !reissued && (c.pending[defaultID] || before != want || id == defaultID) {
 		changed[defaultID] = want
 	}
 	failed := c.drainChanged(ctx, p, changed, view.Services)
@@ -811,6 +832,7 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 			keep[key] = true
 		}
 		c.liveWorkers = maps.Clone(keep)
+		c.poolDeps = deps
 		// A worker replaced by a reissue serves its open connections to the end.
 		if len(c.retired) > 0 {
 			chains, known := c.openChains(ctx, p.api)

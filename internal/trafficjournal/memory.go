@@ -113,6 +113,9 @@ func recentMatches(e trafficlog.Entry, q trafficlog.Query, search string) bool {
 	if search == "" {
 		return true
 	}
+	if change := e.PoolSwitch; change != nil {
+		return strings.Contains(strings.ToLower(strings.Join([]string{change.Pool, change.From, change.To}, " ")), search)
+	}
 	// The same fields the disk journal indexes for its search.
 	for _, field := range []string{e.DeviceName, e.Device, e.Host, e.ServiceID, e.Rule} {
 		if strings.Contains(strings.ToLower(field), search) {
@@ -161,6 +164,10 @@ func (r *recentLog) query(q trafficlog.Query) trafficlog.Page {
 			break
 		}
 		entry.Route = append([]string{}, entry.Route...)
+		if entry.PoolSwitch != nil {
+			change := *entry.PoolSwitch
+			entry.PoolSwitch = &change
+		}
 		page.Events = append(page.Events, entry)
 		last = seq
 	}
@@ -219,7 +226,7 @@ func (r *recentLog) sites(q trafficlog.Query) []Site {
 		if !entry.At.After(cutoff) {
 			break
 		}
-		if entry.Host == "" || !recentMatches(entry, q, search) {
+		if entry.Kind == "pool_switch" || entry.Host == "" || !recentMatches(entry, q, search) {
 			continue
 		}
 		site := index[entry.Host]

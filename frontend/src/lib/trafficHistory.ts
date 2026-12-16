@@ -1,4 +1,4 @@
-export type JournalKind = 'connection' | 'kill_switch' | 'quic' | 'error'
+export type JournalKind = 'connection' | 'kill_switch' | 'quic' | 'error' | 'pool_switch'
 
 export type JournalLocation = {
     kind: 'server' | 'direct' | 'reject' | 'unresolved' | 'unknown'
@@ -14,6 +14,7 @@ export type JournalEntry = {
     at: string
     kind: JournalKind
     reason?: string
+    pool_switch?: { pool: string; from?: string; to?: string }
     device_id?: string
     device: string
     device_name?: string

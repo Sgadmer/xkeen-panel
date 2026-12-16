@@ -18,8 +18,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 )
@@ -27,6 +25,10 @@ import (
 const applicationID = 0x584b504c
 const batchSize = 128
 const deleteChunk = 1000
+
+// Switches consume the global journal quota without creating a synthetic
+// device. The existing events_kind_at index covers the extra count.
+const eventCountSQL = `SELECT COALESCE(SUM(records),0) + (SELECT COUNT(*) FROM events WHERE kind='pool_switch') FROM devices`
 
 var errDisk = errors.New("диск истории недоступен; запись журнала приостановлена")
 var errWrite = errors.New("не удалось записать историю; работа VPN не изменена")
@@ -244,9 +246,7 @@ func (s *Store) Submit(entry Entry) bool {
 }
 
 func (s *Store) normalize(e Entry) (Entry, bool) {
-	switch e.Kind {
-	case "connection", "kill_switch", "quic", "error":
-	default:
+	if !ValidKind(e.Kind) {
 		return Entry{}, false
 	}
 	if e.At.IsZero() {
@@ -256,8 +256,15 @@ func (s *Store) normalize(e Entry) (Entry, bool) {
 	if !e.At.After(s.options.Now().Add(-s.options.Limits.Retention)) || e.At.After(s.options.Now().Add(time.Minute)) {
 		return Entry{}, false
 	}
-	if e.ID == "" {
+	if e.ID == "" || e.Kind == "pool_switch" {
 		e.ID = fmt.Sprintf("%s-%d", s.session, s.sequence.Add(1))
+	}
+	if e.Kind == "pool_switch" {
+		e.NormalizeOutcome()
+		if e.PoolSwitch == nil {
+			return Entry{}, false
+		}
+		return boundedEntry(e)
 	}
 	e.ID = clean(e.ID, 128)
 	e.DeviceID = clean(e.DeviceID, 128)
@@ -299,30 +306,15 @@ func (s *Store) normalize(e Entry) (Entry, bool) {
 		e.Exit = &v
 	}
 	e.NormalizeOutcome()
+	return boundedEntry(e)
+}
+
+func boundedEntry(e Entry) (Entry, bool) {
 	b, err := json.Marshal(e)
 	if err != nil || len(b) > MaxEntryBytes {
 		return Entry{}, false
 	}
 	return e, true
-}
-
-func clean(v string, n int) string {
-	if !utf8.ValidString(v) || strings.Contains(v, "://") {
-		return ""
-	}
-	v = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, v)
-	if len(v) > n {
-		v = v[:n]
-		for !utf8.ValidString(v) {
-			v = v[:len(v)-1]
-		}
-	}
-	return strings.Clone(strings.TrimSpace(v))
 }
 
 func (s *Store) Status() Status {
@@ -537,9 +529,15 @@ func (s *Store) insert(ctx context.Context, entries []Entry) error {
 			return err
 		}
 		search := strings.ToLower(strings.Join([]string{e.DeviceName, e.Device, e.Host, e.ServiceID, e.Rule, strings.Join(e.Route, " ")}, " "))
+		if change := e.PoolSwitch; change != nil {
+			search = strings.ToLower(strings.Join([]string{change.Pool, change.From, change.To}, " "))
+		}
 		result, err := insert.ExecContext(ctx, e.ID, e.At.UnixNano(), e.DeviceID, e.Device, e.ServiceID, e.Kind, search, payload, e.Count)
 		if err != nil {
 			return err
+		}
+		if e.Kind == "pool_switch" {
+			continue
 		}
 		n, _ := result.RowsAffected()
 		if n == 0 {
@@ -647,7 +645,7 @@ func (s *Store) enforceWithin(ctx context.Context, tx *sql.Tx) (int, error) {
 		}
 	}
 	var count int64
-	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(records),0) FROM devices`).Scan(&count); err != nil {
+	if err = tx.QueryRowContext(ctx, eventCountSQL).Scan(&count); err != nil {
 		return 0, err
 	}
 	for over := count - int64(s.options.Limits.MaxEvents); over > 0; {
@@ -698,7 +696,9 @@ func deleteWithin(ctx context.Context, tx *sql.Tx, where string, args ...any) (i
 			rows.Close()
 			return 0, err
 		}
-		counts[id]++
+		if id != "" {
+			counts[id]++
+		}
 		n++
 	}
 	err = rows.Err()
@@ -795,7 +795,7 @@ func (s *Store) checkpoint(ctx context.Context) error {
 func (s *Store) publish(ctx context.Context) error {
 	var n int64
 	var oldest, latest sql.NullInt64
-	if err := s.writer.QueryRowContext(ctx, `SELECT COALESCE(SUM(records),0) FROM devices`).Scan(&n); err != nil {
+	if err := s.writer.QueryRowContext(ctx, eventCountSQL).Scan(&n); err != nil {
 		return err
 	}
 	if err := s.writer.QueryRowContext(ctx, `SELECT (SELECT at FROM events ORDER BY at,seq LIMIT 1),(SELECT at FROM events ORDER BY at DESC,seq DESC LIMIT 1)`).Scan(&oldest, &latest); err != nil {

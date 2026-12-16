@@ -11,7 +11,7 @@ import { useDevices } from '@/hooks/usePanelData'
 import { api } from '@/lib/api'
 import { countryName, plural } from '@/lib/format'
 import {
-    defaultFilters, filtersFromParams, historyQuery, paramsFromFilters, rememberFilters, rememberedFilters, sameFilters, saveTextFile,
+    canShowPoolSwitch, defaultFilters, filtersFromParams, historyQuery, paramsFromFilters, rememberFilters, rememberedFilters, sameFilters, saveTextFile,
     type JournalFilters, type JournalPreset, type JournalSite, type JournalSource,
 } from '@/lib/journal'
 import { historySettingsKey, historySettingsPath, type HistoryPage, type HistorySettings, type JournalKind, type JournalLocation } from '@/lib/trafficHistory'
@@ -77,6 +77,7 @@ export function JournalPage() {
         const next = { ...filters, ...patch }
         if (patch.view === 'sites') next.source = 'recent'
         if (patch.source && patch.source !== 'recent') next.view = 'list'
+        if (next.kind === 'pool_switch' && !canShowPoolSwitch(next)) next.kind = ''
         rememberFilters(next)
         setParams(paramsFromFilters(next), { replace: true })
         setPaused(false)
@@ -113,7 +114,9 @@ export function JournalPage() {
     }, [searchDraft])
 
     // A recording narrows the short journal to one device and a time window.
-    const active: JournalFilters = capture ? { ...filters, source: 'recent', device: capture.device } : filters
+    const active: JournalFilters = capture ? {
+        ...filters, source: 'recent', device: capture.device, kind: filters.kind === 'pool_switch' ? '' : filters.kind,
+    } : filters
     const window_ = capture ? { since: capture.since, before: capture.until } : undefined
     const frozen = paused || !!capture?.until
 
@@ -208,10 +211,15 @@ export function JournalPage() {
     const total = active.view === 'sites' ? siteRows.length : rows.length
 
     const activePreset = (presets.data ?? []).find(item => sameFilters(filters, item))
-    const entryFields = (entry: ViewEntry) => [
-        timeLabel(entry.at, true), [entry.device_name, entry.device].filter(Boolean).join(' '), destination(entry),
-        outcome(entry).label, routeText(entry, entry.service_id && services.get(entry.service_id)), journalRule(entry.rule),
-    ]
+    const entryFields = (entry: ViewEntry) => {
+        const at = timeLabel(entry.at, true)
+        const status = outcome(entry)
+        if (entry.kind === 'pool_switch') {
+            return [at, '', '', status.label + ' · ' + status.explanation, destination(entry) + ' · ' + routeText(entry), '']
+        }
+        return [at, [entry.device_name, entry.device].filter(Boolean).join(' '), destination(entry),
+            status.label, routeText(entry, entry.service_id && services.get(entry.service_id)), journalRule(entry.rule)]
+    }
     const exportRows = () => {
         const head = active.view === 'sites'
             ? ['Адрес', 'Сервис', 'Всего', 'VPN', 'Напрямую', 'Блокировок', 'Ошибок', 'Последний раз']
@@ -227,7 +235,7 @@ export function JournalPage() {
     }
 
     return <>
-        <PageTitle title='Журнал' subtitle='Куда обращаются устройства и каким путём идёт трафик'
+        <PageTitle title='Журнал' subtitle='Соединения устройств, маршруты и смена серверов в пулах'
             action={<button type='button' onClick={() => setSettingsOpen(true)} aria-label='Настройки журнала' className='glass glass-tint flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-full px-4 text-[15px]'><IconSettings aria-hidden className='size-5' /><span className='max-sm:hidden'>Настройки</span></button>} />
 
         <div className='flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] empty:hidden' aria-label='Шаблоны журнала'>
@@ -264,9 +272,10 @@ export function JournalPage() {
             <select aria-label='События' className={field} value={active.kind} onChange={event => update({ kind: event.target.value as JournalKind | '' })}>
                 <option value=''>Все события</option>
                 <option value='connection'>Соединения</option><option value='kill_switch'>Kill switch</option><option value='quic'>QUIC</option><option value='error'>Ошибки</option>
+                {canShowPoolSwitch(active) && <option value='pool_switch'>Смена сервера</option>}
             </select>
             <div className='relative'>
-                <input type='search' aria-label='Поиск' placeholder='Домен, IP или сервер' value={searchDraft} onChange={event => setSearchDraft(event.target.value)} className={field} />
+                <input type='search' aria-label='Поиск' placeholder={active.kind === 'pool_switch' ? 'Пул или сервер' : 'Домен, IP или сервер'} value={searchDraft} onChange={event => setSearchDraft(event.target.value)} className={field} />
             </div>
         </div>
 
@@ -319,10 +328,10 @@ export function JournalPage() {
 
         <LogDetails entry={details} service={details?.service_id && services.get(details.service_id)} onClose={() => setDetails(null)}
             actions={details ? [
-                ...(details.host ? [{ label: 'Только этот адрес', onClick: () => { update({ search: details.host }); setDetails(null) } }] : []),
-                ...(details.device_id && !capture ? [{ label: 'Только это устройство', onClick: () => { update({ device: details.device_id! }); setDetails(null) } }] : []),
+                ...(details.kind !== 'pool_switch' && details.host ? [{ label: 'Только этот адрес', onClick: () => { update({ search: details.host }); setDetails(null) } }] : []),
+                ...(details.kind !== 'pool_switch' && details.device_id && !capture ? [{ label: 'Только это устройство', onClick: () => { update({ device: details.device_id! }); setDetails(null) } }] : []),
                 { label: copied ? 'Скопировано' : 'Скопировать запись', onClick: () => copyEntry(details) },
-                ...(details.host && !/^[0-9.]+$|:/.test(details.host) ? [{ label: 'Добавить адрес в исключения', onClick: () => navigate('/exclusions?add=' + encodeURIComponent(details.host)) }] : []),
+                ...(details.kind !== 'pool_switch' && details.host && !/^[0-9.]+$|:/.test(details.host) ? [{ label: 'Добавить адрес в исключения', onClick: () => navigate('/exclusions?add=' + encodeURIComponent(details.host)) }] : []),
             ] : undefined} />
 
         <Sheet open={presetSheet === 'save'} onClose={() => setPresetSheet(null)} title='Новый шаблон'

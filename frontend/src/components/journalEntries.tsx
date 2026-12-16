@@ -1,4 +1,4 @@
-import { IconWorld } from '@tabler/icons-react'
+import { IconArrowsExchange, IconWorld } from '@tabler/icons-react'
 import { Group, Row } from '@/components/ios'
 import { Sheet } from '@/components/sheet'
 import { ServiceLogo } from '@/components/serviceLogo'
@@ -20,6 +20,7 @@ export function timeLabel(value: string, withDate = false) {
     return at ? (withDate ? stamp : clock).format(at) : '—'
 }
 export function destination(entry: ViewEntry) {
+    if (entry.kind === 'pool_switch') return entry.pool_switch?.pool ? 'Пул «' + entry.pool_switch.pool + '»' : 'Пул VPN'
     const host = entry.host.includes(':') && entry.port ? '[' + entry.host + ']' : entry.host
     return host ? host + (entry.port ? ':' + entry.port : '') : 'Адрес не указан'
 }
@@ -33,8 +34,21 @@ const warning = 'bg-warning/10 text-warning'
 const failure = 'bg-destructive/10 text-destructive'
 type Outcome = { label: string; className: string; explanation?: string }
 
+function switchReason(reason?: string) {
+    switch (reason) {
+        case 'faster': return 'У нового сервера меньше задержка'
+        case 'unavailable': return 'Прежний сервер недоступен'
+        case 'pool_update': return 'Изменился состав пула'
+        case 'auto_select': return 'Сервер выбран автоматически'
+        default: return 'Причина смены неизвестна'
+    }
+}
+
 // Use the same verdict in the list, the detail sheet and copied or exported text.
 export function outcome(entry: ViewEntry): Outcome {
+    if (entry.kind === 'pool_switch') {
+        return { label: 'Смена сервера', className: 'bg-tint/10 text-tint', explanation: switchReason(entry.reason) }
+    }
     if (entry.kind === 'error') {
         switch (entry.reason) {
             case 'timeout':
@@ -94,6 +108,13 @@ function routeParts(flow: ViewEntry, service?: string) {
 }
 
 export function routeText(flow: ViewEntry, service?: string) {
+    if (flow.kind === 'pool_switch') {
+        const { from, to } = flow.pool_switch ?? {}
+        if (from && to) return from + ' → ' + to
+        if (to) return 'Новый сервер · ' + to
+        if (from) return 'Прежний сервер · ' + from
+        return 'Названия серверов неизвестны'
+    }
     const { hops, node } = routeParts(flow, service)
     return [...hops, node].filter(Boolean).join(' → ')
 }
@@ -123,6 +144,23 @@ export function LogCard({ entry, service, withDate, onOpen, onDevice, onService 
 }) {
     const status = outcome(entry)
     const target = destination(entry)
+    if (entry.kind === 'pool_switch') {
+        return <article className='min-w-0 border-b border-white/10 last:border-b-0' data-log-kind={entry.kind}>
+            <button type='button' onClick={onOpen} aria-haspopup='dialog'
+                className='grid w-full min-w-0 cursor-pointer gap-1 rounded-lg py-2.5 text-left hover:bg-fill focus-visible:outline-2 focus-visible:outline-tint'>
+                <span className='flex min-w-0 items-center gap-2'>
+                    <IconArrowsExchange aria-hidden className='size-4 shrink-0 text-tint' />
+                    <span className='min-w-0 flex-1 truncate text-sm font-semibold' title={target}>{target}</span>
+                    <time dateTime={entry.at} className='shrink-0 text-[11px] tabular-nums text-muted-foreground'>{timeLabel(entry.at, withDate)}</time>
+                </span>
+                <span className='text-[13px] leading-[18px] [overflow-wrap:anywhere]'>{routeText(entry)}</span>
+                <span className='flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground'>
+                    <span className={'rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-4 ' + status.className}>{status.label}</span>
+                    {status.explanation}
+                </span>
+            </button>
+        </article>
+    }
     const device = (entry.device_name && entry.device_name !== entry.device ? entry.device_name + ' · ' : '') + (entry.device || 'Устройство')
     return <article className='@container/log min-w-0 border-b border-white/10 py-2 last:border-b-0' data-log-kind={entry.kind}>
         <div className='grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 leading-5'>
@@ -154,9 +192,16 @@ export function LogDetails({ entry, service, onClose, actions }: {
     actions?: { label: string; onClick: () => void; tone?: 'tint' | 'destructive' }[]
 }) {
     const status = entry && outcome(entry)
-    return <Sheet open={entry !== null} onClose={onClose} title='Запись журнала' closeLabel='Закрыть'>
+    const switching = entry?.kind === 'pool_switch'
+    return <Sheet open={entry !== null} onClose={onClose} title={switching ? 'Автоматическая смена сервера' : 'Запись журнала'} closeLabel='Закрыть'>
         {entry && status && <>
-            <Group>
+            {switching ? <Group>
+                <Row label='Время' detail={timeLabel(entry.at, true)} />
+                <Row label='Пул' hint={<span className='[overflow-wrap:anywhere]'>{entry.pool_switch?.pool || 'Название неизвестно'}</span>} />
+                <Row label='Прежний сервер' hint={<span className='[overflow-wrap:anywhere]'>{entry.pool_switch?.from || 'Название неизвестно'}</span>} />
+                <Row label='Новый сервер' hint={<span className='[overflow-wrap:anywhere]'>{entry.pool_switch?.to || 'Название неизвестно'}</span>} />
+                <Row label='Причина' hint={status.explanation} />
+            </Group> : <Group>
                 <Row label='Адрес' hint={<span className='break-all'>{destination(entry)}</span>} />
                 <Row label='Время' detail={timeLabel(entry.at, true)} />
                 <Row label='Устройство' hint={[entry.device_name, entry.device].filter(Boolean).join(' · ')} />
@@ -164,11 +209,11 @@ export function LogDetails({ entry, service, onClose, actions }: {
                 <Row label='Событие' detail={<span className={'inline-block rounded-xl px-2 py-1 text-sm font-medium ' + status.className}>{status.label}</span>} />
                 {entry.network && <Row label='Протокол' detail={entry.network.toUpperCase()} />}
                 {(entry.count ?? 1) > 1 && <Row label='Всего попыток' detail={count.format(entry.count!)} />}
-            </Group>
-            {status.explanation && <p className='px-3 text-sm text-muted-foreground'>{status.explanation}</p>}
-            <Group title={entry.kind === 'error' ? 'Маршрут попытки' : 'Маршрут'}>
+            </Group>}
+            {!switching && status.explanation && <p className='px-3 text-sm text-muted-foreground'>{status.explanation}</p>}
+            {!switching && <Group title={entry.kind === 'error' ? 'Маршрут попытки' : 'Маршрут'}>
                 <div className='py-3'><FlowRoute flow={entry} service={service} /></div>
-            </Group>
+            </Group>}
             {actions && actions.length > 0 && <Group>
                 {actions.map(action => <Row key={action.label} label={action.label} tone={action.tone ?? 'tint'} onClick={action.onClick} />)}
             </Group>}

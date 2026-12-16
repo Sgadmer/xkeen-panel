@@ -70,6 +70,8 @@ func (s *silentMembers) forget(ids []string) {
 type poolWorker struct {
 	pool, id string
 	port     int
+	name     string
+	revision uint64
 }
 
 func (w poolWorker) key() string { return w.id + "/" + strconv.Itoa(w.port) }
@@ -101,6 +103,7 @@ func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	members := map[poolWorker][]string{}
+	current := map[poolWorker]string{}
 	tried := map[string]time.Time{}
 	observe, pin := c.observePool, c.pinMember
 	if observe == nil {
@@ -112,7 +115,12 @@ func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 	// Identities are computed once per round: on a router they cost.
 	targets := c.targetServers()
 	for _, w := range workers {
-		_, observed := observe(ctx, c.rt, w.id, w.port)
+		member, observed := observe(ctx, c.rt, w.id, w.port)
+		current[w] = member
+		if last := c.poolPinned[w.key()]; last.member != "" && member != "" && member != last.member {
+			// A restarted worker may have lost its pin.
+			delete(c.poolPinned, w.key())
+		}
 		members[w] = c.storePoolPings(w, observed, tried, targets.lookup(c.catalog()))
 	}
 	c.poolTried = tried
@@ -120,7 +128,15 @@ func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 	lookup := targets.lookup(c.catalog())
 	replaced, err := c.replaceSilentMembers(ctx, workers, members, lookup)
 	if replaced == 0 && err == nil {
-		c.pinBestMembers(ctx, workers, members, lookup, pin)
+		previous := c.poolPinned
+		selected := c.pinBestMembers(ctx, workers, members, lookup, pin)
+		for w, id := range selected {
+			if old, ok := previous[w.key()]; ok && old.member == "" && id == "" {
+				// The worker already managed its own choice when observed.
+				selected[w] = current[w]
+			}
+		}
+		c.recordPoolChoices(workers, current, selected, lookup)
 	}
 	return replaced, err
 }
@@ -164,20 +180,25 @@ func (c *Controller) runningPoolWorkers(ctx context.Context) ([]poolWorker, erro
 	}
 	// A manually pinned server can have a proxy reserve without any pool.
 	c.drainRecoveredISP(ctx, p)
-	used := map[string]bool{}
+	used := map[string]string{}
 	for _, id := range p.assigned {
-		if p.pool(id) != nil {
-			used[id] = true
+		if pool := p.pool(id); pool != nil {
+			used[id] = pool.Name
+		}
+	}
+	for id := range c.poolLast {
+		if _, active := used[id]; !active {
+			delete(c.poolLast, id)
 		}
 	}
 	var workers []poolWorker
 	for _, raw := range list(p.doc["proxies"]) {
 		proxy := object(raw)
 		name := str(proxy["name"])
-		for pool := range used {
+		for pool, label := range used {
 			if prefix := nodePrefix + pool + "-"; strings.HasPrefix(name, prefix) {
 				port, _ := proxy["port"].(int)
-				workers = append(workers, poolWorker{pool: pool, id: strings.TrimPrefix(name, prefix), port: port})
+				workers = append(workers, poolWorker{pool: pool, id: strings.TrimPrefix(name, prefix), port: port, name: label, revision: c.poolRevision})
 			}
 		}
 	}
@@ -281,11 +302,20 @@ func (c *Controller) replaceSilentMembers(ctx context.Context, workers []poolWor
 // pinBestMembers points every pool at its member with the best number: the
 // number every screen shows. A member whose last check failed has no number
 // and is skipped; without any, the worker chooses by itself again.
-func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, members map[poolWorker][]string, lookup func(string) []models.Server, pin func(context.Context, xkeen.Runtime, string, int, string) error) {
+func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, members map[poolWorker][]string, lookup func(string) []models.Server, pin func(context.Context, xkeen.Runtime, string, int, string) error) map[poolWorker]string {
 	pinned := map[string]poolPin{}
+	selected := map[poolWorker]string{}
 	for _, w := range workers {
 		key := w.key()
+		if done, shared := pinned[key]; shared {
+			selected[w] = done.member
+			continue
+		}
 		previous := c.poolPinned[key]
+		if len(members[w]) == 0 {
+			// An unreadable status socket is not a request to unpin the worker.
+			continue
+		}
 		best, bestMs := "", 0
 		for _, id := range members[w] {
 			ms := shownLatency(lookup(id))
@@ -295,20 +325,24 @@ func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, m
 		}
 		if !previous.at.IsZero() && best == previous.member && time.Since(previous.at) < pinRefresh {
 			pinned[key] = previous
+			selected[w] = best
 			continue
 		}
 		err := pin(ctx, c.rt, w.id, w.port, best)
 		switch {
 		case errors.Is(err, xkeen.ErrPoolNoAPI):
 			c.upgradePoolWorkers(ctx)
+			continue
 		case err != nil:
 			log.Printf("Не удалось выбрать сервер пула: %v", err)
+			continue
 		}
-		// A failed attempt waits like a successful one: the worker's API is
-		// asked again in pinRefresh or when the best member changes.
+		// Only an acknowledged pin may be reused or reported as a switch.
 		pinned[key] = poolPin{member: best, at: time.Now()}
+		selected[w] = best
 	}
 	c.poolPinned = pinned
+	return selected
 }
 
 // upgradePoolWorkers rebuilds the pools once, softly, when their workers were

@@ -914,6 +914,14 @@ func (c *Controller) drainChanged(ctx context.Context, p profile, changes map[st
 		if !changed || slices.Contains(flow.Chains, want) && (!hadISP || wantsISP) {
 			continue
 		}
+		// On the first reconciliation the policy classifier is checked again.
+		// Spare only flows that still belong to this exact card and crossed
+		// its verified old VPN endpoint. Never exempt DIRECT or a pending close.
+		if previous := p.carried[id]; previous != "" && !slices.Contains(flow.Chains, "DIRECT") &&
+			(slices.Contains(flow.Chains, cardPrefix+id) || slices.Contains(flow.Chains, dedicatedGroup(id)) ||
+				slices.Contains(flow.Chains, cardPrefix+id+"-inherited")) && slices.Contains(flow.Chains, previous) {
+			continue
+		}
 		if want == "" && flow.Metadata.InboundName != serviceInbound(id) &&
 			!slices.Contains(flow.Chains, cardPrefix+id) && !slices.Contains(flow.Chains, cardPrefix+id+"-inherited") && !slices.Contains(flow.Chains, dedicatedGroup(id)) {
 			continue
@@ -1050,10 +1058,10 @@ func (c *Controller) drainObsoleteFallback(ctx context.Context, api coreAPI, exp
 				(xkeen.ServiceForHost(flow.Metadata.Host) == "youtube" || xkeen.ServiceForHost(flow.Metadata.SniffHost) == "youtube") {
 				stale = true
 			}
-			if strings.HasPrefix(chain, failoverPrefix) && expected[chain] == "" || chain == cardPrefix+"direct" && expected[chain] == "" {
+			if strings.HasPrefix(chain, failoverPrefix) && expected[chain] == "" && !c.retainedPrimary(flow.Chains, chain) || chain == cardPrefix+"direct" && expected[chain] == "" {
 				stale = true
 			}
-			if (strings.HasPrefix(chain, ispFallbackPrefix) || strings.HasPrefix(chain, ispNativePrefix)) && expected[chain] == "" {
+			if (strings.HasPrefix(chain, ispFallbackPrefix) || strings.HasPrefix(chain, ispNativePrefix)) && expected[chain] == "" && !c.retainedPrimary(flow.Chains, chain) {
 				stale = true
 			}
 			if wrapper := wrappedNative[chain]; wrapper != "" && !slices.Contains(flow.Chains, wrapper) {

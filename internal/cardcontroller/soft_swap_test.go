@@ -1,6 +1,11 @@
 package cardcontroller
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -59,14 +64,66 @@ func TestRetiredWorkerLivesWhileItsConnectionsDo(t *testing.T) {
 
 func TestRetiredWorkersAreCapped(t *testing.T) {
 	c := &Controller{retireSweep: true}
-	for i := 0; i < maxRetired+3; i++ {
+	for i := 0; i < maxRetired; i++ {
 		c.retire(strings.Repeat(string(rune('a'+i)), 4), "endpoint")
-		time.Sleep(time.Millisecond)
 	}
-	if len(c.retired) != maxRetired {
-		t.Fatalf("%d retired workers kept, the limit is %d", len(c.retired), maxRetired)
+	prefix := nodePrefix + allPoolID + "-"
+	prev, next := prefix+strings.Repeat("1", 64), prefix+strings.Repeat("2", 64)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"connections":[{"chains":["endpoint"]},{"chains":[%q]}]}`, prev)
+	}))
+	defer api.Close()
+	assign := map[string]string{defaultID: allPoolID}
+	p := profile{assigned: assign, api: coreAPI{base: api.URL, client: api.Client()}}
+	room := func() bool {
+		return c.roomForSwap(context.Background(), p, p, assign, map[string]string{cardPrefix + defaultID: next}, map[string]selector{cardPrefix + defaultID: {Now: prev}})
 	}
-	if _, kept := c.retired["aaaa"]; kept {
-		t.Fatal("the oldest worker was not the one given up")
+	if room() || len(c.retired) != maxRetired || !c.retired["aaaa"].endpoints["endpoint"] {
+		t.Fatal("a fifth busy pool must wait, not evict the oldest stream")
+	}
+	delete(c.retired, "aaaa")
+	if !room() {
+		t.Fatal("a released slot did not let the automatic refresh proceed")
+	}
+}
+
+func TestRetiredPoolKeepsProxyAndDependenciesUntilLastConnection(t *testing.T) {
+	w1, w2 := strings.Repeat("1", 64), strings.Repeat("2", 64)
+	prefix := nodePrefix + allPoolID + "-"
+	c := &Controller{retireSweep: true, poolDeps: map[string][]string{w1: {"provider-profile"}}}
+	build := func(worker, generation string) (profile, string, string) {
+		p := profile{assigned: map[string]string{"openai": allPoolID}, isp: ISPSettings{Generation: generation}}
+		hop := prefix + worker
+		node := p.ispAdapter(hop)
+		primary := str(node["name"])
+		group := ispTag(ispFallbackPrefix, primary, hop)
+		p.doc = map[string]interface{}{"proxies": []interface{}{node}, "proxy-groups": []interface{}{
+			map[string]interface{}{"name": group, "type": "fallback", "proxies": []string{primary, hop}},
+		}}
+		return p, primary, group
+	}
+	old, before, group := build(w1, "one")
+	next, after, replacement := build(w2, "one")
+	other, wrong, _ := build(w2, "other")
+	if c.retainRoute(other, old, old.assigned, "openai", before, wrong) ||
+		c.retainRoute(next, old, old.assigned, "openai", before, prefix+w2) ||
+		c.retainRoute(next, old, old.assigned, "openai", before, "REJECT") ||
+		c.retainRoute(next, old, old.assigned, "openai", group, after) {
+		t.Fatal("a changed exit, reserve policy or block was retained")
+	}
+	if !c.retainRoute(next, old, old.assigned, "openai", before, after) ||
+		!c.retainRoute(next, old, old.assigned, "openai", group, replacement) {
+		t.Fatal("a verified pool behind the same ISP should drain")
+	}
+	chain := []string{before, group, cardPrefix + "openai"}
+	if !c.retainedPrimary(chain, group) || c.retainedPrimary([]string{"DIRECT", group}, group) || c.retainedPrimary([]string{prefix + w1, group}, group) {
+		t.Fatal("only the old protected primary should be exempt from fallback cleanup")
+	}
+	later := time.Now().Add(24 * time.Hour)
+	if ids := c.stillUsed([][]string{chain}, true, later); !slices.Contains(ids, w1) || !slices.Contains(ids, "provider-profile") {
+		t.Fatalf("ongoing stream lost its pool or profile after 30 minutes: %v", ids)
+	}
+	if len(c.stillUsed(nil, true, later)) != 0 || len(c.retired) != 0 {
+		t.Fatal("unused pool still running")
 	}
 }
