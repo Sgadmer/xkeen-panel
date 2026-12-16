@@ -40,6 +40,7 @@ type View struct {
 }
 
 type Controller struct {
+	lanDNS               lanDNSRuntime
 	traffic              *trafficRecorder
 	mu                   sync.Mutex
 	path                 string

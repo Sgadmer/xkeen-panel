@@ -6,6 +6,7 @@ import { ApiError, api } from '@/lib/api'
 
 type Preset = { id: string; name: string; servers: string[] }
 type Dns = {
+    lan?: { listening: boolean; encrypted: number; local: number; failed: number }
     mode: 'router' | 'secure'
     preset?: string
     servers?: string[]
@@ -50,10 +51,19 @@ export function MihomoDns() {
         },
     })
     if (!data) return <Group title='DNS ядра Mihomo'><Row label={query.isPending ? 'Читаем настройки…' : 'Не удалось прочитать настройки DNS'} hint={query.error?.message} /></Group>
+    const lan = data.lan && <Group title='DNS домашней сети'
+        footer='Показаны запросы, полученные службой с запуска панели. Приложения со своим зашифрованным DNS могут обращаться к другим серверам.'>
+        <Row label='Служба DNS' detail={data.lan.listening ? 'Слушает сеть' : 'Недоступна'}
+            hint='Для внешних имён используется DNS через HTTPS по маршруту VPN. Локальные имена и прямые доменные исключения обрабатывает роутер.' />
+        <Row label='Ответы через VPN' detail={String(data.lan.encrypted)} />
+        <Row label='Ответы роутера' detail={String(data.lan.local)} />
+        <Row label='Ошибки пересылки' detail={String(data.lan.failed)} hint='Если защищённый маршрут недоступен, запрос не повторяется напрямую.' />
+        <Row label='Обновить счётчики' disabled={query.isFetching} onClick={() => void query.refetch()} tone='tint' />
+    </Group>
     if (data.foreign) {
-        return <Group title='DNS ядра Mihomo' footer='Эти настройки пришли вместе с профилем Mihomo. Панель их показывает, но не меняет.'>
+        return <>{lan}<Group title='DNS ядра Mihomo' footer='Эти настройки пришли вместе с профилем Mihomo. Панель их показывает, но не меняет.'>
             <Row label='Свои настройки профиля' hint={(data.foreign_servers ?? []).join(', ') || 'Серверы DNS заданы в профиле.'} />
-        </Group>
+        </Group></>
     }
 
     const wanted: Wanted = !secure ? { mode: 'router' }
@@ -69,7 +79,7 @@ export function MihomoDns() {
         else save.mutate(wanted)
     }
 
-    return <Group title='DNS ядра Mihomo' footer='Это DNS самого ядра: им оно находит серверы профиля и сайты, которые у него спрашивают по имени. Устройства домашней сети по-прежнему спрашивают роутер — их DNS настраивается в веб-интерфейсе роутера.'>
+    return <>{lan}<Group title='DNS ядра Mihomo' footer='Эта настройка определяет, как само ядро находит серверы профиля и сайты. DNS устройств домашней сети настраивается отдельно.'>
         <fieldset disabled={save.isPending} className='divide-y divide-white/10' aria-label='DNS ядра'>
             <label className='flex min-h-16 cursor-pointer items-center gap-3 py-3'>
                 <input type='radio' name='core-dns' checked={!secure} onChange={() => setSecure(false)} className='size-5 shrink-0 accent-indigo-500' />
@@ -109,5 +119,5 @@ export function MihomoDns() {
             <p>Ядро начнёт искать адреса серверов через выбранную службу. Сразу после применения панель проверит, что ядро получает ответы.</p>
             <p className='rounded-xl bg-warning/10 p-3 text-warning'>Если служба с вашего роутера недоступна, панель сама вернёт прежние настройки. Открытые соединения при этом не рвутся.</p>
         </ProtectionWarning>}
-    </Group>
+    </Group></>
 }

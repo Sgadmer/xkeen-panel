@@ -56,6 +56,7 @@ var openAISharedDomains = []string{
 }
 
 type ServiceListsStatus struct {
+	AdaptiveQUIC       bool   `json:"adaptive_quic"`
 	Enabled            bool   `json:"enabled"`
 	Ready              bool   `json:"ready"`
 	Updating           bool   `json:"updating"`
@@ -225,6 +226,7 @@ func (c *Controller) ServiceListsStatus() (ServiceListsStatus, error) {
 	}
 	info, err := readServiceLists(p.doc)
 	status := c.serviceListStatus(info, c.serviceListsError)
+	status.AdaptiveQUIC = adaptiveQUIC(p.doc) && len(domainPolicyRules(p.doc)) != 0
 	return status, err
 }
 

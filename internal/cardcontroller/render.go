@@ -586,11 +586,15 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 	// over ordinary service cards. Claude has an explicit no-direct policy.
 	// A catch-all DIRECT remains at its original default boundary.
 	rules := make([]string, 0, len(priority)+len(original))
-	if domainRules := domainPolicyRules(p.doc); len(domainRules) > 0 {
+	domainRules := domainPolicyRules(p.doc)
+	if len(domainRules) > 0 {
 		name := serviceGuardName("quic")
 		groups = append(groups, map[string]interface{}{"name": name, "type": "select", "proxies": []string{"REJECT"}})
 		expected[name] = "REJECT"
-		rules = append(rules, domainRules...)
+		if !adaptiveQUIC(p.doc) {
+			rules = append(rules, domainRules...)
+			domainRules = nil
+		}
 	}
 	// An application explicitly using its own authenticated proxy retains the
 	// whole-application route. Shared collectors use the analytics card only
@@ -653,6 +657,9 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		for _, cidr := range []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "255.255.255.255/32", "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8"} {
 			rules = append(rules, "IP-CIDR,"+cidr+","+terminal(false)+",no-resolve")
 		}
+		// Explicit IP, country, service and direct rules retain precisely
+		// their TCP priority. Only a still-unclassified UDP flow is blocked.
+		rules = append(rules, domainRules...)
 		rules = append(rules, "MATCH,"+cardPrefix+defaultID, "MATCH,"+serviceTerminal(defaultID, policy.Enabled))
 		rules = append(rules, original[head:]...)
 		p.doc[stateKey] = p.assigned
@@ -700,7 +707,10 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		rules = append(rules, registryIPOverrides...)
 		rules = append(rules,
 			"RULE-SET,"+refilterIPs+","+route+",no-resolve", "RULE-SET,"+refilterIPs+","+serviceTerminal(defaultID, policy.Enabled)+",no-resolve",
-			"MATCH,"+direct)
+		)
+		rules = append(rules, domainRules...)
+		domainRules = nil
+		rules = append(rules, "MATCH,"+direct)
 	}
 	found := false
 	guard, err := prepareServiceGuard(p.doc, services, policy, p.assigned, !registry.Enabled && !policy.Enabled)
@@ -710,6 +720,10 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 	for _, r := range original[head:] {
 		parts, end := targetPart(r)
 		dst := parts[end]
+		if parts[0] == "MATCH" {
+			rules = append(rules, domainRules...)
+			domainRules = nil
+		}
 		selectedDefault := parts[0] == "MATCH" && defaultKey != ""
 		if !registry.Enabled && p.ispCovers("native") && !selectedDefault {
 			switch parts[0] {

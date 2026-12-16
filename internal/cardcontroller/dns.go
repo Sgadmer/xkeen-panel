@@ -61,7 +61,8 @@ type DNSSettings struct {
 
 type DNSView struct {
 	DNSSettings
-	Presets []dnsPreset `json:"presets"`
+	LAN     *lanDNSStatus `json:"lan,omitempty"`
+	Presets []dnsPreset   `json:"presets"`
 	// The profile carries DNS settings the panel did not write. They are shown
 	// and left alone.
 	Foreign        bool     `json:"foreign"`
@@ -215,7 +216,9 @@ func (c *Controller) DNS() (DNSView, error) {
 	if err != nil {
 		return DNSView{}, err
 	}
-	return readDNS(p.doc), nil
+	view := readDNS(p.doc)
+	view.LAN = c.lanDNS.status(p.doc)
+	return view, nil
 }
 
 func writeDNS(doc map[string]interface{}, settings DNSSettings, servers []string) {
@@ -345,6 +348,9 @@ func (c *Controller) MountDNS(r chi.Router) {
 		if err != nil {
 			answer(w, http.StatusBadRequest, map[string]interface{}{"error": err.Error(), "dns": view})
 			return
+		}
+		if updated, readErr := c.DNS(); readErr == nil {
+			view = updated
 		}
 		answer(w, http.StatusOK, view)
 	})

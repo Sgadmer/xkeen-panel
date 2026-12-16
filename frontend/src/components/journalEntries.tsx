@@ -72,7 +72,7 @@ export function outcome(entry: ViewEntry): Outcome {
             : 'Прежняя версия панели не сохраняла причину события. По этой записи нельзя подтвердить срабатывание Kill switch.' }
     }
     if (entry.kind === 'quic') {
-        return { label: 'QUIC', className: neutral, explanation: 'Роутер остановил QUIC по правилу протокола. Приложение может повторить запрос по TCP.' }
+        return { label: 'QUIC', className: neutral, explanation: 'Правило QUIC остановило UDP на порту 443 или 8443. Приложение может повторить запрос по TCP.' }
     }
     if (entry.exit?.kind === 'unresolved' && entry.exit.via_pool) {
         return { label: 'VPN', className: 'bg-tint/10 text-tint', explanation: 'Соединение прошло через VPN-пул. Какой сервер его обслужил, неизвестно.' }

@@ -9,6 +9,7 @@ import (
 
 const domainPolicyKey = "x-xkeen-panel-domain-policy"
 const quicGuardGroup = cardPrefix + "guard-quic"
+const adaptiveQUICKey = "x-xkeen-panel-adaptive-quic"
 
 // This policy preserves names available in HTTP/TLS/QUIC handshakes. It does
 // not claim ownership of the router's DNS listener or identify client apps.
@@ -167,10 +168,34 @@ func domainPolicyRules(doc map[string]interface{}) []string {
 	if err != nil || !state.Enabled {
 		return nil
 	}
+	if adaptiveQUIC(doc) {
+		// A terminal catch-all is safe only after the sniffer recovered a
+		// usable host. A bare IP (including IPv6) must not pass as SNI.
+		const missing = "(NOT,((DOMAIN-REGEX,^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*[.][a-zA-Z][a-zA-Z0-9-]+[.]?$)))"
+		return []string{
+			"AND,((NETWORK,udp),(DST-PORT,443)," + missing + ")," + quicGuardGroup,
+			"AND,((NETWORK,udp),(DST-PORT,8443)," + missing + ")," + quicGuardGroup,
+		}
+	}
 	return []string{
 		"AND,((NETWORK,udp),(DST-PORT,443))," + quicGuardGroup,
 		"AND,((NETWORK,udp),(DST-PORT,8443))," + quicGuardGroup,
 	}
+}
+
+func adaptiveQUIC(doc map[string]interface{}) bool {
+	sniffer := object(doc["sniffer"])
+	quic := object(object(sniffer["sniff"])["QUIC"])
+	if doc[adaptiveQUICKey] != true || validateSniffer(sniffer) != nil || sniffer["enable"] != true || sniffer["parse-pure-ip"] != true ||
+		sniffer["override-destination"] != false || quic["override-destination"] != false {
+		return false
+	}
+	var a, b bool
+	for _, port := range list(quic["ports"]) {
+		a = a || port == 443 || port == float64(443)
+		b = b || port == 8443 || port == float64(8443)
+	}
+	return a && b
 }
 
 func validDomainLogLevel(level string) bool {

@@ -279,6 +279,7 @@ func main() {
 		runSubscriptionRefresh(ctx, cfg, subManager, watchdog, detector, poolStore, eventBus, refreshReset, cards)
 	}()
 	if cards != nil {
+		go cards.RunLANDNS(ctx)
 		workers.Add(1)
 		go func() { defer workers.Done(); maintainCardRoutes(ctx, cards, watchdog) }()
 	}
