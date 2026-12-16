@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconChevronDown, IconPlus, IconSearch, IconShield } from '@tabler/icons-react'
 import { AiRouteWarning } from '@/components/aiRouteWarning'
 import { CardExitProxy, isDirectRoute } from '@/components/exitProxyControls'
-import { useExitProxy } from '@/hooks/useExitProxy'
+import { ProxyLabel } from '@/components/exitProxyLabel'
+import { useExitProxy, type ExitProxyLabel } from '@/hooks/useExitProxy'
 import { CustomServiceSheet, DeleteCustomService, customDraft, type CustomDraft } from '@/components/customServices'
 import { aiServiceIds, isAiService } from '@/lib/aiServiceGroup'
 import { ServiceLogo } from '@/components/serviceLogo'
@@ -48,6 +49,7 @@ interface Service {
 }
 
 interface ServiceRoutes {
+    active_exit?: ExitProxyLabel
     active_connections_pending?: boolean
     active: boolean
     guard_ready: boolean
@@ -307,6 +309,10 @@ export function ServiceRoutesPage() {
         const lost = !!service.target && service.target !== 'direct' && !selected
         const summary = query.isError ? 'Не удалось обновить маршрут' : lost ? 'Сервер пропал из подписок · выберите маршрут заново' : routeSummary(service)
         const busy = pendingService?.service_id === service.id || !!pendingService?.ai_group && isAiService(service.id)
+        const proxy = !query.isError && !lost && view.controller_ready && view.active_exit
+            && service.exit_proxy_mode === 'proxy' && !isDirectRoute(service) && !service.blocked
+            && service.current_route?.kind !== 'reject' && service.current_route?.kind !== 'direct'
+            ? view.active_exit : undefined
         const label = 'service-' + service.id
         return (
             <section key={service.id} className='min-w-0 rounded-card bg-card p-4' aria-labelledby={label}>
@@ -338,8 +344,11 @@ export function ServiceRoutesPage() {
                         } else change.mutate({ service_id: service.id, target_id: targetId })
                     }}
                 />
-                <p className='mt-1 min-h-5 truncate text-sm leading-5 text-muted-foreground' title={summary || undefined}>
-                    {busy ? 'Меняем маршрут…' : summary}
+                <p className='mt-1 flex min-h-5 flex-wrap items-baseline gap-x-1 text-sm leading-5 text-muted-foreground'>
+                    {busy ? 'Меняем маршрут…' : <>
+                        <span className='min-w-0 max-w-full truncate' title={summary || undefined}>{summary}</span>
+                        {proxy && <ProxyLabel label={proxy} inRoute />}
+                    </>}
                 </p>
                 {!busy && notice.text && notice.service === service.id && <p role='status' className='mt-1 text-sm text-success'>{notice.text}</p>}
                 {!busy && routesDown.includes(service.name) && <p role='status' className='mt-1 text-sm text-destructive'>

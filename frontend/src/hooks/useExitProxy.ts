@@ -46,8 +46,11 @@ export type ExitProxyCheck = {
     error?: string
 }
 
+export type ExitProxyLabel = { code: string; country_code?: string; city?: string }
+
 export type ExitProxyCard = {
     id: string
+    label?: ExitProxyLabel
     protocol: ProxyProtocol
     host: string
     port: number

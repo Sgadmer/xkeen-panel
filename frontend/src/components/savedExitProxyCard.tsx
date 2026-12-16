@@ -3,6 +3,7 @@ import { IconEye, IconEyeOff, IconTrash } from '@tabler/icons-react'
 import { type ExitProxyCard, type ExitProxyCheck, exitCardsPath } from '@/hooks/useExitProxy'
 import { api } from '@/lib/api'
 import { countryLabel } from '@/lib/format'
+import { ProxyLabel } from '@/components/exitProxyLabel'
 
 const udpStatus: Record<NonNullable<ExitProxyCheck['udp']>, string> = {
     verified: 'ответ получен',
@@ -77,7 +78,10 @@ export function SavedExitProxyCard({ card, pending, busy, testing, error, onTest
     const checkedAt = check?.checked_at && new Date(check.checked_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })
     return <article aria-label={'Прокси ' + proxyAddress(card)} className='min-w-0 space-y-3 py-4 text-sm'>
         <header className='flex flex-wrap items-center justify-between gap-x-3 gap-y-1'>
-            <h3 className='min-w-0 break-all font-mono text-base font-semibold'>{proxyAddress(card)}</h3>
+            <h3 className='min-w-0 max-w-full font-semibold'>
+                {card.label && <ProxyLabel label={card.label} />}
+                <span className={'block break-all font-mono ' + (card.label ? 'font-normal text-muted-foreground' : 'text-base')}>{proxyAddress(card)}</span>
+            </h3>
             {pending ? <span role='status' className='font-medium text-warning'>Ожидает подключения</span>
                 : card.active && <span className='font-medium text-success'>Активный прокси</span>}
         </header>

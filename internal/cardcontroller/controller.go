@@ -31,11 +31,12 @@ import (
 
 type View struct {
 	xkeen.ServiceRoutesView
-	Scope                    string `json:"scope"`
-	ControllerReady          bool   `json:"controller_ready"`
-	ActiveConnectionsPending bool   `json:"active_connections_pending,omitempty"`
-	ServiceAutoDefault       bool   `json:"service_auto_default"`
-	DefaultServiceTarget     string `json:"default_service_target"`
+	ActiveExit               *ExitProxyLabel `json:"active_exit,omitempty"`
+	Scope                    string          `json:"scope"`
+	ControllerReady          bool            `json:"controller_ready"`
+	ActiveConnectionsPending bool            `json:"active_connections_pending,omitempty"`
+	ServiceAutoDefault       bool            `json:"service_auto_default"`
+	DefaultServiceTarget     string          `json:"default_service_target"`
 }
 
 type Controller struct {
@@ -363,6 +364,7 @@ func (c *Controller) view(ctx context.Context) (View, error) {
 	}
 	policy, _ := readKillSwitch(p.doc)
 	registry, _ := readRefilter(p.doc)
+	hasExit, exitMatches := false, true
 	for i := range result.Services {
 		s := &result.Services[i]
 		s.Target = p.assigned[s.ID]
@@ -376,6 +378,12 @@ func (c *Controller) view(ctx context.Context) (View, error) {
 				group = live[cardPrefix+defaultID].Now
 			}
 			s.ExitProxyMode = ispLiveMode(group, live)
+			if s.ExitProxyMode == "proxy" {
+				hasExit = true
+				node := fallbackSelection(group, live)
+				hop := p.firstHop(node)
+				exitMatches = exitMatches && hop != "" && hop != node && node == ispTag(ispNodePrefix, p.isp.Generation, hop)
+			}
 			if p.isp.Vacant && !p.isp.waiting() && s.ExitProxyMode == "" && group != "" && group != "DIRECT" {
 				s.ExitProxyMode = "vpn_fallback"
 			}
@@ -456,6 +464,9 @@ func (c *Controller) view(ctx context.Context) (View, error) {
 				}
 			}
 		}
+	}
+	if hasExit && exitMatches {
+		result.ActiveExit = c.activeExitLabel(p)
 	}
 	return result, nil
 }

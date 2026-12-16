@@ -37,8 +37,26 @@ type savedExitCard struct {
 	Check    *exitCardCheck    `json:"last_check,omitempty"`
 }
 
+// A service route can identify the saved card without publishing the endpoint,
+// the observed IP, or the credentials. The code is for display only.
+type ExitProxyLabel struct {
+	Code        string `json:"code"`
+	CountryCode string `json:"country_code,omitempty"`
+	City        string `json:"city,omitempty"`
+}
+
+func (c savedExitCard) label() ExitProxyLabel {
+	label := ExitProxyLabel{Code: strings.ToUpper(c.ID[:min(6, len(c.ID))])}
+	if check := c.Check; check != nil && check.OK {
+		label.CountryCode = exitCountryCode(check.CountryCode)
+		label.City = exitNetworkLabel(check.City)
+	}
+	return label
+}
+
 type ExitProxyCard struct {
 	ID          string         `json:"id"`
+	Label       ExitProxyLabel `json:"label"`
 	Protocol    string         `json:"protocol"`
 	Host        string         `json:"host"`
 	Port        int            `json:"port"`
@@ -75,8 +93,28 @@ func (e ExitProxyEndpoint) on(s ISPSettings, id string) ISPSettings {
 }
 func (c savedExitCard) public(activeID string) ExitProxyCard {
 	e := c.Endpoint
-	return ExitProxyCard{ID: c.ID, Protocol: e.Protocol, Host: e.Host, Port: e.Port, Username: e.Username, HasPassword: e.Password != "", Active: c.ID == activeID, LastCheck: c.Check}
+	return ExitProxyCard{ID: c.ID, Label: c.label(), Protocol: e.Protocol, Host: e.Host, Port: e.Port, Username: e.Username, HasPassword: e.Password != "", Active: c.ID == activeID, LastCheck: c.Check}
 }
+
+// Read the location from the same selection as the live route. A missing
+// measurement must never trigger an external probe while rendering cards.
+func (c *Controller) activeExitLabel(p profile) *ExitProxyLabel {
+	id := p.activeExitCardID()
+	if id == "" || !p.isp.Configured() || p.isp.Vacant {
+		return nil
+	}
+	file, err := c.readExitCards(p.isp)
+	if err != nil {
+		return nil
+	}
+	card := file.find(id)
+	if card == nil {
+		return nil
+	}
+	label := card.label()
+	return &label
+}
+
 func (file exitCardsFile) find(id string) *savedExitCard {
 	for i := range file.Cards {
 		if file.Cards[i].ID == id {

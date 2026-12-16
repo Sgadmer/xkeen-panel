@@ -80,6 +80,7 @@ func demoMihomoSettings() []components.Setting {
 func demoMihomo(path string) (data interface{}, ok bool) {
 	now := time.Now().UTC()
 	server := object{"kind": "server", "name": "Амстердам", "country": "NL", "source": "Северный ветер"}
+	exitLabel := object{"code": "B72D14", "country_code": "FI", "city": "Хельсинки"}
 	card := func(id, name, target string, route object, domains ...string) object {
 		row := object{"id": id, "name": name, "domains": domains, "target": target, "blocked": false, "current_route": route}
 		if target != "direct" {
@@ -93,7 +94,7 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 			"all_traffic": false, "kill_switch": true, "default_services": true, "services": object{}}, true
 	case "/api/exit-proxy/cards":
 		return object{"active_id": "demo-exit", "cards": []object{{
-			"id": "demo-exit", "protocol": "socks5", "host": "192.0.2.40", "port": 1080, "username": "demo", "has_password": true, "active": true,
+			"id": "demo-exit", "label": exitLabel, "protocol": "socks5", "host": "192.0.2.40", "port": 1080, "username": "demo", "has_password": true, "active": true,
 			"last_check": object{"ok": true, "checked_at": now.Add(-2 * time.Minute).Format(time.RFC3339), "ip": "198.51.100.24",
 				"country_code": "FI", "city": "Хельсинки", "provider": "Example Network", "udp": "verified"},
 		}}}, true
@@ -120,6 +121,7 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 		return object{"policy_found": true, "policy": object{"name": "xkeen", "description": "Устройства VPN"}, "new_devices_vpn": true, "devices": demoDeviceRows()}, true
 	case "/api/service-routes":
 		return object{"active": true, "guard_ready": true, "controller_ready": true, "scope": "mihomo", "default_service_target": "pool-all", "service_auto_default": true,
+			"active_exit": exitLabel,
 			"targets": []object{{"id": "pool-all", "name": "Все локации", "kind": "pool"}, {"id": "country-NL", "name": "Нидерланды", "kind": "pool", "country": "NL"},
 				{"id": "country-DE", "name": "Германия", "kind": "pool", "country": "DE"}, {"id": "source-north", "name": "Северный ветер", "kind": "pool"},
 				{"id": "source-south", "name": "Южный мост", "kind": "pool"}, {"id": "pool-video", "name": "Видео", "kind": "pool"},

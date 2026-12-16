@@ -1,6 +1,7 @@
 package cardcontroller
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -12,6 +13,52 @@ import (
 	"gopkg.in/yaml.v3"
 	"xkeen-panel/internal/xkeen"
 )
+
+func TestServiceRouteExitLabel(t *testing.T) {
+	c, p, next := exitRemovalFixture(t, true)
+	obs := ExitProxyObservation{IP: "203.0.113.35", CountryCode: "FI", City: "Helsinki", Provider: "Example ISP"}
+	if err := c.recordExitObservationLocked(p.isp.Generation, obs); err != nil {
+		t.Fatal(err)
+	}
+	want := ExitProxyLabel{Code: "111111", CountryCode: "FI", City: "Helsinki"}
+	if got := c.activeExitLabel(p); got == nil || *got != want {
+		t.Fatalf("wrong exit label: %+v", got)
+	}
+	p.switching = &exitTransition{Target: next.ID}
+	if c.activeExitLabel(p) != nil {
+		t.Fatal("pending proxy shown as active")
+	}
+	p.switching = nil
+	mockRemovalCore(t, c)
+	c.probeSwitch = func(_ context.Context, _ profile, _ ISPSettings) (ExitProxyObservation, error) {
+		return ExitProxyObservation{IP: "198.51.100.73", CountryCode: "NL", City: "Amsterdam"}, nil
+	}
+	cards, err := c.DeleteExitProxyCardWithAction(t.Context(), p.isp.Generation, "active", true, false, "swap", next.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes, err := c.View(t.Context())
+	if err != nil || routes.ActiveExit == nil || *routes.ActiveExit != cards.Cards[0].Label {
+		t.Fatal("live exit does not match the new saved card", err)
+	}
+	raw, err := json.Marshal(routes.ActiveExit)
+	if err != nil || string(raw) != `{"code":"`+strings.ToUpper(next.ID[:6])+`","country_code":"NL","city":"Amsterdam"}` {
+		t.Fatal("the route should contain only the public label")
+	}
+	if err := c.recordExitObservationLocked(next.ID, ExitProxyObservation{}); err != nil {
+		t.Fatal(err)
+	}
+	routes, err = c.View(t.Context())
+	if err != nil || routes.ActiveExit == nil || *routes.ActiveExit != (ExitProxyLabel{Code: strings.ToUpper(next.ID[:6])}) {
+		t.Fatal("a failed check should leave the identifier without a location", err)
+	}
+	if err := os.WriteFile(filepath.Join(c.stateDir, exitCardsFilename), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if routes, err := c.View(t.Context()); err != nil || routes.ActiveExit != nil || !routes.ControllerReady {
+		t.Fatal("a broken proxy library should only hide the label", err)
+	}
+}
 
 func TestSavedProxyLibraryMigratesRemembersAndProtectsCredentials(t *testing.T) {
 	dir := t.TempDir()
