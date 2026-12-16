@@ -67,6 +67,7 @@ func TestAutoCardsKeepProviderOverridesAheadOfRegistry(t *testing.T) {
 	before("DOMAIN-SUFFIX,chatgpt.com,"+cardPrefix+"openai", "GEOSITE,category-ai-!cn,"+cardPrefix+"ai")
 	before("DOMAIN-SUFFIX,discord.com,"+cardPrefix+"discord", registry)
 	before("IP-CIDR,149.154.160.0/20,"+cardPrefix+"telegram,no-resolve", registry)
+	before("DOMAIN-SUFFIX,telegram.org,"+cardPrefix+"telegram", registry)
 	before(registry, "MATCH,"+cardPrefix+"direct")
 }
 

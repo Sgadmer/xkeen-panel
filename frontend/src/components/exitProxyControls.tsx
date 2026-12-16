@@ -110,7 +110,7 @@ export function CardExitProxy({ controls, service, disabled, fresh, group }: {
     }
     const choose = (next: ExitProxyMode) => {
         change.reset()
-        if (withProxy && !usesProxy(next, policy.all_traffic)) setWarning(next)
+        if (isAiService(id) && withProxy && !usesProxy(next, policy.all_traffic)) setWarning(next)
         else apply(next)
     }
 
@@ -146,17 +146,15 @@ export function CardExitProxy({ controls, service, disabled, fresh, group }: {
         </Link>}
         {warning && <ProtectionWarning title={'Изменить режим для ' + name + '?'}
             confirmLabel={'Выбрать «' + labels[warning] + '» для ' + name}
-            secondaryAction={isAiService(id) && group.length > 1
+            secondaryAction={group.length > 1
                 ? { label: 'Тот же режим для AI и аналитики', onConfirm: () => apply(warning, group) }
                 : undefined}
             busy={busy} error={change.error?.message} onConfirm={() => apply(warning)}
             onCancel={() => { setWarning(null); change.reset() }}>
             <p>После смены режима сервис увидит IP выбранного VPN. Открытые соединения могут прерваться.</p>
             {warning === 'auto' && <p>Общая настройка сейчас выключена. Если её включить, сервис снова будет использовать прокси.</p>}
-            {isAiService(id) && <>
-                <p>Если у приложения и аналитики разные режимы, их запросы могут приходить с разных IP.</p>
-                <p className='text-muted-foreground'>В группу входят Claude, ChatGPT, AI и «Аналитика и диагностика». Прямые маршруты сохранятся.</p>
-            </>}
+            <p>Если у приложения и аналитики разные режимы, их запросы могут приходить с разных IP.</p>
+            <p className='text-muted-foreground'>В группу входят Claude, ChatGPT, AI и «Аналитика и диагностика». Прямые маршруты сохранятся.</p>
         </ProtectionWarning>}
     </div>
 }
