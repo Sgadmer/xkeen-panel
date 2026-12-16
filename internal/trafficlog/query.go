@@ -112,6 +112,10 @@ func (s *Store) Query(parent context.Context, q Query) (Page, error) {
 		if len(payload) > MaxEntryBytes || json.Unmarshal(payload, &entry) != nil {
 			return page, errors.New("повреждена запись истории")
 		}
+		// Rows written before outcome codes existed keep their original metadata.
+		if entry.Reason != "" || entry.Exit != nil && entry.Exit.ViaProxy {
+			entry.NormalizeOutcome()
+		}
 		entry.At = time.Unix(0, at).UTC()
 		entry.Count = repeats
 		page.Events = append(page.Events, entry)

@@ -189,6 +189,7 @@ func (m *Manager) Record(entry trafficlog.Entry) {
 	if store == nil && recent == nil {
 		return
 	}
+	entry.NormalizeOutcome()
 	if identity, ok := m.identities.Load().(map[string]DeviceIdentity)[entry.Device]; ok {
 		entry.DeviceID, entry.DeviceName = "mac:"+identity.MAC, identity.Name
 	} else {
@@ -196,10 +197,13 @@ func (m *Manager) Record(entry trafficlog.Entry) {
 	}
 	if entry.Kind != "connection" {
 		// A short window folds packet retries without extending an old row's
-		// retention time indefinitely. A changed route starts a different row.
-		key := entry.DeviceID + "\x00" + entry.Device + "\x00" + entry.Kind + "\x00" + entry.ServiceID + "\x00" + entry.Host + "\x00" + entry.Port + "\x00" + entry.Network + "\x00" + strings.Join(entry.Route, "\x00")
+		// retention time indefinitely. A changed reason or route starts a different row.
+		key := entry.DeviceID + "\x00" + entry.Device + "\x00" + entry.Kind + "\x00" + entry.Reason + "\x00" + entry.ServiceID + "\x00" + entry.Host + "\x00" + entry.Port + "\x00" + entry.Network + "\x00" + strings.Join(entry.Route, "\x00")
 		if entry.Exit != nil {
 			key += "\x00" + entry.Exit.Kind + "\x00" + entry.Exit.Name + "\x00" + entry.Exit.Country + "\x00" + entry.Exit.Source
+			if entry.Exit.ViaProxy {
+				key += "\x00via_proxy"
+			}
 		}
 		key += entry.At.Truncate(15 * time.Second).Format(time.RFC3339)
 		hash := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))

@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { IconBookmark, IconDownload, IconPlayerRecord, IconPlayerStop, IconSettings, IconTrash, IconWorld, IconX } from '@tabler/icons-react'
 import { Group, PageTitle, Row, Segmented } from '@/components/ios'
-import { LogCard, LogDetails, destination, kindLabels, moment, routeText, timeLabel, type ViewEntry } from '@/components/journalEntries'
+import { LogCard, LogDetails, destination, journalRule, moment, outcome, routeText, timeLabel, type ViewEntry } from '@/components/journalEntries'
 import { ServiceLogo } from '@/components/serviceLogo'
 import { Sheet } from '@/components/sheet'
 import { TrafficHistorySettings } from '@/components/trafficHistorySettings'
@@ -22,12 +22,12 @@ type Flow = {
     exit?: JournalLocation
     pool_current?: { name?: string; country?: string; source?: string }
 }
-type GuardEvent = { id: string; at: string; service_id?: string; device?: string; host?: string; port?: string; network: string; reason: string; count: number }
+type GuardEvent = { id: string; at: string; service_id?: string; device?: string; host?: string; port?: string; network: string; reason?: string; count: number }
 type Live = {
     connections: Flow[]
     services?: { id: string; name: string }[]
     connections_error?: string
-    guard?: { running: boolean; complete: boolean; error?: string; events: GuardEvent[] }
+    guard?: { running: boolean; complete: boolean; error?: string; events: GuardEvent[]; errors?: GuardEvent[] }
 }
 type Capture = { device: string; since: string; until?: string }
 
@@ -156,20 +156,27 @@ export function JournalPage() {
     })
 
     const services = new Map((meta.data?.services ?? live.data?.services ?? []).map(item => [item.id, item.name]))
+    services.set('default', 'Остальные сайты')
     const sourceIP = new Map(known.filter(item => item.ip).map(item => [item.ip!, item]))
     const input = active.search.trim().toLowerCase()
+    function liveEvent(event: GuardEvent, isError: boolean): ViewEntry {
+        const ip = event.device || '', owner = sourceIP.get(ip)
+        // Older observers also put failed connection attempts in the protection feed.
+        const failed = isError || event.reason === 'vpn_unavailable' || event.reason === 'proxy_chain_unavailable'
+        return {
+            ...event, id: (isError ? 'error:' : 'guard:') + event.id, device: ip,
+            device_id: owner?.mac ? 'mac:' + owner.mac.toLowerCase() : 'ip:' + ip, device_name: owner?.name,
+            kind: failed ? 'error' : event.reason === 'protocol_guard' ? 'quic' : 'kill_switch',
+            host: event.host || '', route: [],
+        }
+    }
     const liveRows: ViewEntry[] = active.source !== 'live' ? [] : [
         ...(live.data?.connections ?? []).map<ViewEntry>(flow => {
             const owner = sourceIP.get(flow.device)
             return { ...flow, id: 'flow:' + flow.id, at: flow.start, kind: 'connection' as const, device_id: owner?.mac ? 'mac:' + owner.mac.toLowerCase() : 'ip:' + flow.device, device_name: owner?.name }
         }),
-        ...(live.data?.guard?.events ?? []).map<ViewEntry>(event => {
-            const ip = event.device || '', owner = sourceIP.get(ip)
-            return {
-                ...event, id: 'guard:' + event.id, device: ip, device_id: owner?.mac ? 'mac:' + owner.mac.toLowerCase() : 'ip:' + ip, device_name: owner?.name,
-                kind: event.reason === 'protocol_guard' ? 'quic' as const : 'kill_switch' as const, host: event.host || '', route: [],
-            }
-        }),
+        ...(live.data?.guard?.events ?? []).map(event => liveEvent(event, false)),
+        ...(live.data?.guard?.errors ?? []).map(event => liveEvent(event, true)),
     ].filter(entry => {
         if (active.device && entry.device !== active.device && entry.device_id !== active.device) return false
         if (active.service && entry.service_id !== active.service || active.kind && entry.kind !== active.kind) return false
@@ -201,17 +208,21 @@ export function JournalPage() {
     const total = active.view === 'sites' ? siteRows.length : rows.length
 
     const activePreset = (presets.data ?? []).find(item => sameFilters(filters, item))
+    const entryFields = (entry: ViewEntry) => [
+        timeLabel(entry.at, true), [entry.device_name, entry.device].filter(Boolean).join(' '), destination(entry),
+        outcome(entry).label, routeText(entry, entry.service_id && services.get(entry.service_id)), journalRule(entry.rule),
+    ]
     const exportRows = () => {
         const head = active.view === 'sites'
             ? ['Адрес', 'Сервис', 'Всего', 'VPN', 'Напрямую', 'Блокировок', 'Ошибок', 'Последний раз']
             : ['Время', 'Устройство', 'Адрес', 'Событие', 'Маршрут', 'Правило']
         const body = active.view === 'sites'
             ? siteRows.map(site => [site.host, site.service_id ? services.get(site.service_id) ?? site.service_id : '', site.count, site.vpn, site.direct, site.blocked, site.errors, timeLabel(site.last_at, true)])
-            : rows.map(entry => [timeLabel(entry.at, true), [entry.device_name, entry.device].filter(Boolean).join(' '), destination(entry), kindLabels[entry.kind], routeText(entry, entry.service_id && services.get(entry.service_id)), entry.rule ?? ''])
+            : rows.map(entryFields)
         saveTextFile(`xkeen-journal-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tsv`, [head, ...body].map(line => line.join('\t')).join('\n'))
     }
     const copyEntry = (entry: ViewEntry) => {
-        const text = [timeLabel(entry.at, true), [entry.device_name, entry.device].filter(Boolean).join(' '), destination(entry), kindLabels[entry.kind], routeText(entry, entry.service_id && services.get(entry.service_id))].join(' · ')
+        const text = entryFields(entry).filter(Boolean).join(' · ')
         void navigator.clipboard?.writeText(text).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 2000) }, () => {})
     }
 
@@ -267,7 +278,7 @@ export function JournalPage() {
             </span>
         </div>}
 
-        <Group footer={active.source === 'live' ? 'Открытые сейчас соединения и недавние срабатывания защиты.'
+        <Group footer={active.source === 'live' ? 'Открытые соединения, недавние ошибки и события защиты.'
             : active.source === 'recent' ? `Последние записи из памяти роутера: до ${count.format(settings.data?.recent_events ?? 5000)} штук, не старше ${settings.data?.recent_minutes ?? 60} минут. После перезапуска панели журнал начинается заново.`
                 : 'Записи с внешнего диска за последние 24 часа.'}>
             <div className='flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1 text-sm'>

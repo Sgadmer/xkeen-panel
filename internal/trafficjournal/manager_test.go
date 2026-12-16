@@ -140,6 +140,65 @@ func TestHistoryManagerPersistsSelectionAndStableIdentity(t *testing.T) {
 	}
 }
 
+func TestHistoryManagerSeparatesReasonsAndProxyRetries(t *testing.T) {
+	m, volume, _ := managerFixture(t)
+	if trafficlog.Supported() {
+		enabled := true
+		if _, err := m.Apply(t.Context(), Patch{Enabled: &enabled, StorageID: &volume.ID, Path: &volume.SuggestedPath}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := flow("192.0.2.20", "example.org", "default", "server", time.Now().UTC().Truncate(15*time.Second))
+	e.Kind, e.Reason = "error", "timeout"
+	m.Record(e)
+	e.Reason = "refused"
+	m.Record(e)
+	e.Reason = "timeout"
+	m.Record(e)
+	e.Exit.ViaProxy = true
+	m.Record(e)
+	e.Exit = &trafficlog.Exit{Kind: "reject", ViaProxy: true}
+	e.Reason = "PRIVATE_MESSAGE"
+	m.Record(e)
+	e.Kind, e.Reason = "kill_switch", "guard_reject"
+	m.Record(e)
+	check := func(page trafficlog.Page) {
+		t.Helper()
+		if len(page.Events) != 5 {
+			t.Fatalf("unexpected retry groups: %+v", page.Events)
+		}
+		counts := map[string]int{}
+		for _, row := range page.Events {
+			if row.Kind == "error" && row.Exit != nil && row.Exit.Kind == "reject" {
+				t.Fatal("error was shown as a rejection")
+			}
+			key := row.Reason
+			if row.Exit != nil && row.Exit.ViaProxy {
+				key += "-proxy"
+			}
+			counts[key] += row.Count
+		}
+		if counts["timeout"] != 2 || counts["refused"] != 1 || counts["timeout-proxy"] != 1 || counts[""] != 1 || counts["guard_reject"] != 1 {
+			t.Fatalf("mixed retry counts: %+v", counts)
+		}
+	}
+	recent, _ := m.QueryRecent(trafficlog.Query{})
+	check(recent)
+	if sites := m.Sites(trafficlog.Query{}); len(sites) != 1 || sites[0].Errors != 5 || sites[0].Blocked != 1 {
+		t.Fatalf("site totals: %+v", sites)
+	}
+	if store := m.store.Load(); store != nil {
+		if err := store.Flush(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		page, _, err := m.Query(t.Context(), trafficlog.Query{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(page)
+	}
+}
+
 func TestHistoryManagerCoalescesShortRetriesWithoutExtendingOldRows(t *testing.T) {
 	if !trafficlog.Supported() {
 		t.Skip(trafficlog.SupportReason())

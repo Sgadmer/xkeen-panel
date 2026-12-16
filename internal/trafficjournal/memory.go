@@ -66,6 +66,11 @@ func (r *recentLog) add(entry trafficlog.Entry) {
 	if entry.Count < 1 {
 		entry.Count = 1
 	}
+	// A caller may reuse the exit for a later attempt on a different route.
+	if entry.Exit != nil {
+		exit := *entry.Exit
+		entry.Exit = &exit
+	}
 	slot := r.at(r.count)
 	if r.count == len(r.entries) {
 		slot = r.head
@@ -232,7 +237,7 @@ func (r *recentLog) sites(q trafficlog.Query) []Site {
 			site.Blocked += times
 		case entry.Exit != nil && entry.Exit.Kind == "direct":
 			site.Direct += times
-		case entry.Exit != nil && entry.Exit.Kind == "server":
+		case entry.Exit != nil && (entry.Exit.Kind == "server" || entry.Exit.Kind == "unresolved" && entry.Exit.ViaPool):
 			site.VPN += times
 			if site.Exit == "" {
 				site.Exit = entry.Exit.Name

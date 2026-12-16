@@ -88,7 +88,7 @@ type GuardNotice = { id: string; at: string; reason: string }
 export function observeTabGuard(events: GuardNotice[]) {
     const prefs = tabPreferences()
     if (!prefs?.kill_switch || !('Notification' in window) || Notification.permission !== 'granted') return
-    const event = events.find(event => event.reason !== 'protocol_guard')
+    const event = events.find(event => event.reason === 'guard_reject')
     if (!event || Date.now() - Date.parse(event.at) > 120000) return
     const last = baseline()
     if (last.guard === event.id) return
@@ -96,8 +96,8 @@ export function observeTabGuard(events: GuardNotice[]) {
     const send = !last.guard_notice_at || Date.now() - last.guard_notice_at >= 60000
     if (send) last.guard_notice_at = Date.now()
     localStorage.setItem(baselineKey, JSON.stringify(last))
-    if (send) void tabNotice('Запрос остановлен защитой VPN',
-        'Не удалось использовать выбранный VPN. Прямой выход запрещён. Подробности — в журнале.',
+    if (send) void tabNotice('Сработал Kill switch',
+        'Правило защиты остановило подключение. Подробности в журнале.',
         '/journal?kind=kill_switch', 'kill_switch').catch(() => {})
 }
 

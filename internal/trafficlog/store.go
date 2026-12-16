@@ -298,6 +298,7 @@ func (s *Store) normalize(e Entry) (Entry, bool) {
 		v.Country = clean(v.Country, 8)
 		e.Exit = &v
 	}
+	e.NormalizeOutcome()
 	b, err := json.Marshal(e)
 	if err != nil || len(b) > MaxEntryBytes {
 		return Entry{}, false

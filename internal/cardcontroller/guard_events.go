@@ -41,6 +41,7 @@ type GuardObservation struct {
 	Running  bool         `json:"running"`
 	Complete bool         `json:"complete"`
 	Events   []GuardEvent `json:"events"`
+	Errors   []GuardEvent `json:"errors,omitempty"`
 	Error    string       `json:"error,omitempty"`
 }
 
@@ -49,6 +50,7 @@ type guardJournal struct {
 	running, complete bool
 	err               string
 	events            []GuardEvent
+	errors            []GuardEvent
 	session           string
 	next              uint64
 
@@ -59,15 +61,22 @@ type guardJournal struct {
 }
 
 func (g *guardJournal) trim(now time.Time) {
-	g.events = slices.DeleteFunc(g.events, func(e GuardEvent) bool { return now.Sub(e.At) > guardEventTTL })
+	expired := func(e GuardEvent) bool { return now.Sub(e.At) > guardEventTTL }
+	g.events = slices.DeleteFunc(g.events, expired)
+	g.errors = slices.DeleteFunc(g.errors, expired)
 }
 
 func (g *guardJournal) add(event GuardEvent) {
 	g.Lock()
 	defer g.Unlock()
 	g.trim(event.At)
-	for i := len(g.events) - 1; i >= 0; i-- {
-		prior := &g.events[i]
+	// Repeated failed dials must not evict confirmed blocks or trigger alerts.
+	rows := &g.events
+	if event.Reason != "guard_reject" && event.Reason != "protocol_guard" {
+		rows = &g.errors
+	}
+	for i := len(*rows) - 1; i >= 0; i-- {
+		prior := &(*rows)[i]
 		if event.At.Sub(prior.At) > 15*time.Second {
 			break
 		}
@@ -84,9 +93,9 @@ func (g *guardJournal) add(event GuardEvent) {
 	g.next++
 	event.ID = fmt.Sprintf("%s-%d", g.session, g.next)
 	event.Count = 1
-	g.events = append(g.events, event)
-	if len(g.events) > 128 {
-		g.events = g.events[len(g.events)-128:]
+	*rows = append(*rows, event)
+	if len(*rows) > 128 {
+		*rows = (*rows)[len(*rows)-128:]
 	}
 }
 
@@ -116,13 +125,28 @@ func (c *Controller) logsComplete() bool {
 }
 
 func (c *Controller) GuardEvents() GuardObservation {
+	return c.observations(false)
+}
+
+// JournalEvents adds failed attempts only to the live traffic view. The
+// kill-switch endpoint and notification consumers see actual rejections.
+func (c *Controller) JournalEvents() GuardObservation {
+	return c.observations(true)
+}
+
+func (c *Controller) observations(includeErrors bool) GuardObservation {
 	complete := c.logsComplete()
 	c.guard.Lock()
 	defer c.guard.Unlock()
 	c.guard.trim(time.Now())
 	events := append([]GuardEvent{}, c.guard.events...)
 	slices.Reverse(events)
-	return GuardObservation{Running: c.guard.running, Complete: complete, Error: c.guard.err, Events: events}
+	result := GuardObservation{Running: c.guard.running, Complete: complete, Error: c.guard.err, Events: events}
+	if includeErrors {
+		result.Errors = slices.Clone(c.guard.errors)
+		slices.Reverse(result.Errors)
+	}
+	return result
 }
 
 func (c *Controller) LatestGuardEvent() (string, time.Time) {
@@ -136,7 +160,7 @@ func (c *Controller) LatestGuardEvent() (string, time.Time) {
 		if time.Since(e.At) > 2*time.Minute {
 			break
 		}
-		if e.Reason != "protocol_guard" {
+		if e.Reason == "guard_reject" {
 			return e.ID, e.At
 		}
 	}
@@ -230,9 +254,9 @@ func (c *Controller) readGuardStream(ctx context.Context, p profile) {
 	}
 }
 
-var guardRejectTag = regexp.MustCompile(`(?:^|[\s,\[])XKP-card-guard-([a-z]+)(?:\[|[\s,\]]|$)`)
-var guardCardTag = regexp.MustCompile(`(?:^|[\s,\[])XKP-card-([a-z]+)(?:\[|[\s,\]]|$)`)
-var guardDialLog = regexp.MustCompile(`^\[(TCP|UDP)\] dial (XKP-card-[a-z-]+) \(match [^\r\n]*\) ([^ ]+) --> ([^ ]+) error: `)
+var guardRejectTag = regexp.MustCompile(`(?:^|[\s,\[])XKP-card-guard-([a-z]+|custom-[0-9a-f]{8})(?:\[|[\s,\]]|$)`)
+var guardCardTag = regexp.MustCompile(`(?:^|[\s,\[])XKP-card-([a-z]+|custom-[0-9a-f]{8})(?:\[|[\s,\]]|$)`)
+var guardDialLog = regexp.MustCompile(`^\[(TCP|UDP)\] dial (XKP-card-[a-z0-9-]+) \(match [^\r\n]*\) ([^ ]+) --> ([^ ]+) error: `)
 var guardFlowLog = regexp.MustCompile(`^\[(TCP|UDP)\] ([^ ]+) --> ([^ ]+) (?:match .* )?using (.+)$`)
 
 func guardService(p profile, tag, id string) bool {
@@ -349,10 +373,8 @@ func parseGuardLog(level, payload string, p profile) (GuardEvent, bool) {
 		if id == "" || !guardService(p, tag, id) {
 			return event, false
 		}
-		event.Network, event.ServiceID, event.Reason = parts[1], id, "vpn_unavailable"
-		if p.ispCovers(id) {
-			event.Reason = "proxy_chain_unavailable"
-		}
+		event.Network, event.ServiceID = parts[1], id
+		event.Reason = protectedDialReason(payload[len(parts[0]):], tag, p)
 		source, dest = parts[3], parts[4]
 	} else if level == "info" {
 		parts := guardFlowLog.FindStringSubmatch(payload)

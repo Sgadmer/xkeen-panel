@@ -130,7 +130,7 @@ func (r *trafficRecorder) project(c *Controller, p profile) {
 		tag := str(proxy["name"])
 		exit := nativeConnectionExit(tag, str(proxy["type"]))
 		if strings.HasPrefix(tag, ispNodePrefix) {
-			exit = ConnectionExit{Kind: "server", Name: "Выходной прокси"}
+			exit = ConnectionExit{Kind: "server", Name: "Выходной прокси", ViaProxy: true}
 		} else if strings.HasPrefix(tag, nodePrefix) {
 			key := strings.TrimPrefix(tag, nodePrefix)
 			if len(key) >= 64 {
@@ -138,7 +138,7 @@ func (r *trafficRecorder) project(c *Controller, p profile) {
 				if value, ok := catalog[key]; ok {
 					exit = value
 				} else if pool := p.pool(key); pool != nil {
-					exit = ConnectionExit{Kind: "unresolved", Name: publicRouteName(pool.Name, nil)}
+					exit = ConnectionExit{Kind: "unresolved", Name: publicRouteName(pool.Name, nil), ViaPool: true}
 				}
 			}
 		}
@@ -159,11 +159,17 @@ func (r *trafficRecorder) parse(level, payload string, guard *GuardEvent) (traff
 	if guard != nil {
 		entry.Device, entry.Host, entry.Port, entry.Network, entry.ServiceID = guard.Device, guard.Host, guard.Port, guard.Network, guard.ServiceID
 		entry.At = guard.At
-		entry.Kind = "kill_switch"
-		if guard.Reason == "protocol_guard" {
+		entry.Reason = guard.Reason
+		switch guard.Reason {
+		case "guard_reject":
+			entry.Kind = "kill_switch"
+			entry.Exit = &trafficlog.Exit{Kind: "reject"}
+		case "protocol_guard":
 			entry.Kind = "quic"
+			entry.Exit = &trafficlog.Exit{Kind: "reject"}
+		default:
+			entry.Kind = "error"
 		}
-		entry.Exit = &trafficlog.Exit{Kind: "reject"}
 	} else if level == "info" {
 		parts := guardFlowLog.FindStringSubmatch(payload)
 		if len(parts) == 0 {
@@ -176,6 +182,7 @@ func (r *trafficRecorder) parse(level, payload string, guard *GuardEvent) (traff
 			return entry, false
 		}
 		entry.Kind, entry.Network, used, entry.Rule, source, destination = "error", parts[1], parts[2], parts[3], parts[4], parts[5]
+		entry.Reason = dialReason(payload[len(parts[0]):])
 	} else {
 		return entry, false
 	}
@@ -221,9 +228,10 @@ func (r *trafficRecorder) parse(level, payload string, guard *GuardEvent) (traff
 			entry.Route = append(entry.Route, name)
 		}
 	}
-	if entry.Exit == nil {
+	// A failed dial has an attempted route but no observed exit.
+	if entry.Exit == nil && entry.Kind == "connection" {
 		if exit, ok := r.exits[leaf]; ok {
-			entry.Exit = &trafficlog.Exit{Kind: exit.Kind, Name: exit.Name, Country: exit.Country, Source: exit.Source}
+			entry.Exit = &trafficlog.Exit{Kind: exit.Kind, Name: exit.Name, Country: exit.Country, Source: exit.Source, ViaProxy: exit.ViaProxy, ViaPool: exit.ViaPool}
 		} else {
 			entry.Exit = &trafficlog.Exit{Kind: "unresolved"}
 		}

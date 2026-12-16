@@ -10,7 +10,7 @@ var demoServices = []object{{"id": "claude", "name": "Claude / Anthropic"}, {"id
 func demoJournalSettings() object {
 	return object{"supported": true, "enabled": false, "running": false, "path": "", "storage_id": "", "storage_available": false, "retention_hours": 24,
 		"max_events": 200000, "max_device_events": 50000, "max_bytes": 256 << 20, "events": 0, "bytes": 0, "dropped": 0, "queued": 0, "storages": []object{},
-		"recent_enabled": true, "recent_events": 5000, "recent_count": 6, "recent_minutes": 60}
+		"recent_enabled": true, "recent_events": 5000, "recent_count": 9, "recent_minutes": 60}
 }
 
 // A few records of two devices: through the VPN, direct, and one blocked.
@@ -23,13 +23,23 @@ func demoJournal(device, service, kind, search string) []object {
 		return object{"id": id, "at": at(ago), "kind": recordKind, "device_id": owner["id"], "device": owner["ip"], "device_name": owner["name"],
 			"service_id": serviceID, "host": host, "port": "443", "network": "TCP", "route": route, "exit": exit, "count": 1}
 	}
+	proxy := object{"kind": "server", "name": "Выходной прокси", "via_proxy": true}
+	block := row("d5", phone, 48, "api.telegram.org", "telegram", "kill_switch", object{"kind": "reject"})
+	block["reason"] = "guard_reject"
+	timeout := row("d7", pc, 85, "192.0.2.45", "", "error", nil, "Остальные сайты")
+	timeout["reason"], timeout["port"], timeout["rule"] = "timeout", "7680", "Match/"
+	refused := row("d8", pc, 92, "updates.example.com", "", "error", nil, "Остальные сайты")
+	refused["reason"] = "refused"
+	quic := row("d9", phone, 126, "video.example.com", "", "quic", object{"kind": "reject"})
+	quic["network"], quic["reason"] = "UDP", "protocol_guard"
 	all := []object{
-		row("d1", pc, 4, "claude.ai", "claude", "connection", vpn, "Claude / Anthropic"),
-		row("d2", pc, 9, "api.anthropic.com", "claude", "connection", vpn, "Claude / Anthropic"),
+		row("d1", pc, 4, "claude.ai", "claude", "connection", proxy, "Claude / Anthropic"),
+		row("d2", pc, 9, "api.anthropic.com", "claude", "connection", proxy, "Claude / Anthropic"),
 		row("d3", phone, 15, "www.youtube.com", "youtube", "connection", vpn, "YouTube"),
 		row("d4", pc, 31, "bank.example.com", "", "connection", object{"kind": "direct"}, "Напрямую"),
-		row("d5", phone, 48, "api.telegram.org", "telegram", "kill_switch", object{"kind": "reject"}),
+		block,
 		row("d6", pc, 70, "fonts.gstatic.com", "google", "connection", vpn, "Google"),
+		timeout, refused, quic,
 	}
 	result := []object{}
 	for _, entry := range all {

@@ -7,7 +7,7 @@ const notices = {
     update: ['Обновление панели', 'Доступна новая версия XKeen.', '/settings/update'],
     offline: ['VPN не работает', 'VPN не отвечает больше 2 минут.', '/'],
     online: ['VPN снова работает', 'Связь через VPN восстановилась.', '/'],
-    kill_switch: ['Запрос остановлен защитой VPN', 'Не удалось использовать выбранный VPN. Прямой выход запрещён. Подробности — в журнале.', '/journal?kind=kill_switch'],
+    kill_switch: ['Сработал Kill switch', 'Правило защиты остановило подключение. Подробности в журнале.', '/journal?kind=kill_switch'],
     test: ['Проверка уведомлений', 'XKeen может присылать события на это устройство.', '/settings/notifications'],
 }
 self.addEventListener('push', event => {

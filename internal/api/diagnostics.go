@@ -198,7 +198,7 @@ func (d *diagnosticsHandler) serve(w http.ResponseWriter, r *http.Request) {
 	if d.cards == nil {
 		result.Error = "Для просмотра соединений нужен контроллер Mihomo."
 	} else {
-		guard := d.cards.GuardEvents()
+		guard := d.cards.JournalEvents()
 		result.Guard = &guard
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 		defer cancel()

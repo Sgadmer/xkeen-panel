@@ -34,16 +34,19 @@ func (l Limits) Validate() error {
 }
 
 type Exit struct {
-	Kind    string `json:"kind"`
-	Name    string `json:"name,omitempty"`
-	Country string `json:"country,omitempty"`
-	Source  string `json:"source,omitempty"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name,omitempty"`
+	Country  string `json:"country,omitempty"`
+	Source   string `json:"source,omitempty"`
+	ViaProxy bool   `json:"via_proxy,omitempty"`
+	ViaPool  bool   `json:"via_pool,omitempty"`
 }
 
 type Entry struct {
 	ID         string    `json:"id"`
 	At         time.Time `json:"at"`
 	Kind       string    `json:"kind"`
+	Reason     string    `json:"reason,omitempty"`
 	DeviceID   string    `json:"device_id"`
 	Device     string    `json:"device"`
 	DeviceName string    `json:"device_name,omitempty"`
@@ -55,6 +58,41 @@ type Entry struct {
 	Rule       string    `json:"rule,omitempty"`
 	Exit       *Exit     `json:"exit,omitempty"`
 	Count      int       `json:"count"`
+}
+
+// NormalizeOutcome is shared by the in-memory journal and the disk writer.
+// Keep only known codes for this event kind, never a diagnostic message.
+func (e *Entry) NormalizeOutcome() {
+	switch e.Kind {
+	case "error":
+		switch e.Reason {
+		case "timeout", "refused", "vpn_error", "proxy_error", "connection_error":
+		default:
+			e.Reason = ""
+		}
+		// A failed dial is not an explicit rejection by a routing rule.
+		if e.Exit != nil && e.Exit.Kind == "reject" {
+			e.Exit = nil
+			if n := len(e.Route); n > 0 && e.Route[n-1] == "Блокировка" {
+				e.Route = e.Route[:n-1]
+			}
+		}
+	case "kill_switch":
+		if e.Reason != "guard_reject" {
+			e.Reason = ""
+		}
+	case "quic":
+		if e.Reason != "protocol_guard" {
+			e.Reason = ""
+		}
+	default:
+		e.Reason = ""
+	}
+	if e.Exit != nil && e.Exit.Kind != "server" && e.Exit.ViaProxy {
+		exit := *e.Exit
+		exit.ViaProxy = false
+		e.Exit = &exit
+	}
 }
 
 type Options struct {

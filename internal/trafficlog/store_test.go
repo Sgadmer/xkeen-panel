@@ -307,6 +307,71 @@ func TestHistoryConcurrentReadersAndShutdown(t *testing.T) {
 	}
 }
 
+func TestHistoryOutcomeCodesPersist(t *testing.T) {
+	c := newClock()
+	s := fixture(t, DefaultLimits(), c, nil)
+	cases := []struct {
+		kind, reason, exit, wantReason string
+	}{
+		{"error", "timeout", "server", "timeout"},
+		{"error", "refused", "server", "refused"},
+		{"error", "vpn_error", "server", "vpn_error"},
+		{"error", "proxy_error", "server", "proxy_error"},
+		{"error", "connection_error", "reject", "connection_error"},
+		{"kill_switch", "guard_reject", "reject", "guard_reject"},
+		{"quic", "protocol_guard", "reject", "protocol_guard"},
+		{"error", "timeout: PRIVATE_MESSAGE", "server", ""},
+		{"error", "guard_reject", "server", ""},
+		{"kill_switch", "timeout", "reject", ""},
+		{"quic", "guard_reject", "reject", ""},
+		{"connection", "refused", "direct", ""},
+		{"connection", "", "server", ""},
+		{"kill_switch", "", "reject", ""}, // Earlier archives have neither new field.
+	}
+	for i, tc := range cases {
+		e := entry(c.Now().Add(-time.Duration(i)*time.Second), "test")
+		e.Kind, e.Reason = tc.kind, tc.reason
+		e.Exit = &Exit{Kind: tc.exit, ViaProxy: tc.reason != ""}
+		if tc.exit == "reject" {
+			e.Route = []string{"Остальные сайты", "Блокировка"}
+		}
+		if !s.Submit(e) {
+			t.Fatalf("fixture %d was dropped", i)
+		}
+	}
+	flush(t, s)
+	// Check the stored payload itself, not just the sanitised query result.
+	var unsafe int
+	if err := s.reader.QueryRow(`SELECT count(*) FROM events WHERE instr(CAST(payload AS TEXT),'PRIVATE_MESSAGE') > 0`).Scan(&unsafe); err != nil || unsafe != 0 {
+		t.Fatalf("unsafe reason on disk: %d, %v", unsafe, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(context.Background(), s.path, Options{Validate: func(string) error { return nil }, Now: c.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	rows := all(t, reopened).Events
+	if len(rows) != len(cases) {
+		t.Fatalf("got %d rows, want %d", len(rows), len(cases))
+	}
+	for i, tc := range cases {
+		e := rows[i]
+		if e.Kind != tc.kind || e.Reason != tc.wantReason {
+			t.Fatalf("unexpected stored outcome %d: %+v", i, e)
+		}
+		if tc.kind == "error" && tc.exit == "reject" {
+			if e.Exit != nil || len(e.Route) != 1 || e.Route[0] != "Остальные сайты" {
+				t.Fatalf("dial error reported as a rejection: %+v", e)
+			}
+		} else if e.Exit == nil || e.Exit.Kind != tc.exit || e.Exit.ViaProxy != (tc.exit == "server" && tc.reason != "") {
+			t.Fatalf("unexpected exit for %d: %+v", i, e.Exit)
+		}
+	}
+}
+
 func TestHistorySanitizesMetadata(t *testing.T) {
 	c := newClock()
 	s := fixture(t, DefaultLimits(), c, nil)

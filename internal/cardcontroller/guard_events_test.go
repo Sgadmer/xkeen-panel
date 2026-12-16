@@ -39,7 +39,7 @@ func TestGuardEventsRequireOwnedProtectedAttempt(t *testing.T) {
 		name, level, line, want string
 		change                  func(*profile)
 	}{
-		{name: "failed protected dial", level: "warning", line: warning, want: "vpn_unavailable"},
+		{name: "failed protected dial", level: "warning", line: warning, want: "connection_error"},
 		{name: "managed terminal stop", level: "info", line: rejection, want: "guard_reject"},
 		{name: "protocol stop remains distinct", level: "info", line: strings.ReplaceAll(rejection, "guard-openai", "guard-quic"), want: "protocol_guard"},
 		{name: "ad block is not kill switch", level: "info", line: strings.ReplaceAll(rejection, "XKP-card-guard-openai", "AdBlock")},
@@ -92,7 +92,7 @@ func TestGuardEventsRequireOwnedProtectedAttempt(t *testing.T) {
 func TestGuardJournalBoundsDedupAndNotificationIdentity(t *testing.T) {
 	c := &Controller{}
 	now := time.Now()
-	event := GuardEvent{At: now, ServiceID: "openai", Device: "192.0.2.10", Host: "chatgpt.com", Network: "TCP", Reason: "vpn_unavailable"}
+	event := GuardEvent{At: now, ServiceID: "openai", Device: "192.0.2.10", Host: "chatgpt.com", Network: "TCP", Reason: "guard_reject"}
 	c.guard.add(event)
 	first := c.guard.events[0].ID
 	c.guard.add(event)
@@ -100,8 +100,17 @@ func TestGuardJournalBoundsDedupAndNotificationIdentity(t *testing.T) {
 		t.Fatal("repeated packet not merged")
 	}
 	c.guard.add(GuardEvent{At: now, Reason: "protocol_guard", Network: "UDP"})
+	failure := event
+	failure.Reason = "timeout"
+	c.guard.add(failure)
+	c.guard.add(failure)
+	failure.Reason = "refused"
+	c.guard.add(failure)
+	if len(c.guard.errors) != 2 || c.guard.errors[0].Count != 2 || len(c.guard.events) != 2 {
+		t.Fatal("failed dials mixed with rejections or with another reason")
+	}
 	if id, _ := c.LatestGuardEvent(); id != first {
-		t.Fatal("QUIC policy generated a kill-switch notification")
+		t.Fatal("QUIC or a failed dial generated a kill-switch notification")
 	}
 	for i := 0; i < 200; i++ {
 		event.Host = fmt.Sprintf("n%d.example", i)
@@ -111,7 +120,7 @@ func TestGuardJournalBoundsDedupAndNotificationIdentity(t *testing.T) {
 		t.Fatalf("unbounded ring: %d", len(c.guard.events))
 	}
 	c.guard.trim(now.Add(guardEventTTL + time.Second))
-	if len(c.guard.events) != 0 {
+	if len(c.guard.events) != 0 || len(c.guard.errors) != 0 {
 		t.Fatal("expired diagnostic addresses retained")
 	}
 }
@@ -169,10 +178,13 @@ func TestGuardStreamKeepsOnlyValidatedSanitizedEvents(t *testing.T) {
 	}
 	deadline := time.Now().Add(time.Second)
 	for {
-		status := c.GuardEvents()
-		if len(status.Events) == 1 {
-			if status.Events[0].Host != "chatgpt.com" || !status.Complete {
+		status := c.JournalEvents()
+		if len(status.Errors) == 1 {
+			if status.Errors[0].Host != "chatgpt.com" || status.Errors[0].Reason != "connection_error" || !status.Complete {
 				t.Fatalf("wrong stream event %+v", status)
+			}
+			if id, _ := c.LatestGuardEvent(); id != "" || len(c.GuardEvents().Events) != 0 || len(c.GuardEvents().Errors) != 0 {
+				t.Fatal("dial failure reached the kill-switch feed")
 			}
 			break
 		}
@@ -186,6 +198,16 @@ func TestGuardStreamKeepsOnlyValidatedSanitizedEvents(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("stream did not stop when panel stopped")
+	}
+	close(archived)
+	found := false
+	for entry := range archived {
+		if entry.Host == "chatgpt.com" {
+			found = entry.Kind == "error" && entry.Reason == "connection_error" && entry.Exit == nil
+		}
+	}
+	if !found {
+		t.Fatal("protected dial failure was not recorded as an error")
 	}
 }
 

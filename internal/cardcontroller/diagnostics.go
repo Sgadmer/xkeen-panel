@@ -12,10 +12,12 @@ import (
 )
 
 type ConnectionExit struct {
-	Kind    string `json:"kind,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Country string `json:"country,omitempty"`
-	Source  string `json:"source,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	ViaProxy bool   `json:"via_proxy,omitempty"`
+	ViaPool  bool   `json:"via_pool,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Country  string `json:"country,omitempty"`
+	Source   string `json:"source,omitempty"`
 }
 
 // Connection contains only the metadata needed by the local diagnostics view.
@@ -152,7 +154,7 @@ func (c *Controller) connectionRows(ctx context.Context, p profile, flows []conn
 	for tag := range leaves {
 		if strings.HasPrefix(tag, ispNodePrefix) {
 			names[tag] = "Выходной прокси"
-			exits[tag] = ConnectionExit{Kind: "server", Name: "Выходной прокси"}
+			exits[tag] = ConnectionExit{Kind: "server", Name: "Выходной прокси", ViaProxy: true}
 			continue
 		}
 		if !strings.HasPrefix(tag, nodePrefix) {
@@ -177,6 +179,9 @@ func (c *Controller) connectionRows(ctx context.Context, p profile, flows []conn
 		worker := workers.resolve(tag)
 		if worker.pool {
 			names[tag] = worker.label
+			// The VPN pool is known, even when the actual member for this
+			// connection isn't. PoolCurrent remains a separate observation.
+			exits[tag] = ConnectionExit{Kind: "unresolved", ViaPool: true}
 			if worker.exit.Kind == "server" {
 				poolNow[tag] = &worker.exit
 			}
