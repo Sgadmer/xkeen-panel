@@ -16,10 +16,10 @@ const ispNativePrefix = cardPrefix + "isp-native-"
 const ispFilterKey = "x-xkeen-panel-isp-filter"
 
 func (p profile) ispCovers(id string) bool {
-	if p.switching != nil && (p.switching.AllTraffic || slices.Contains(p.switching.Services, id)) {
+	if p.switching != nil && (p.switching.AllTraffic && !slices.Contains(p.switching.Except, id) || slices.Contains(p.switching.Services, id)) {
 		return true
 	}
-	return (p.isp.Configured() || p.isp.Vacant) && (p.isp.AllTraffic || id != defaultID && id != "native" && p.isp.ServiceEnabled(id))
+	return (p.isp.Configured() || p.isp.Vacant) && p.isp.usesProxy(id)
 }
 
 func ispTag(prefix, first, second string) string {
@@ -159,7 +159,7 @@ func filterISPAdapters(groups []interface{}, enabled bool) error {
 // the group in their chain. The next poll retries failed closes after restart.
 func (c *Controller) drainRecoveredISP(ctx context.Context, p profile) {
 	const pending = "isp-reserve"
-	if !p.isp.Configured() || p.isp.KillSwitch {
+	if !p.isp.Configured() {
 		delete(c.pending, pending)
 		return
 	}

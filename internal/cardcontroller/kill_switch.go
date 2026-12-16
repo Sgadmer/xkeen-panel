@@ -38,6 +38,11 @@ func readKillSwitch(doc map[string]interface{}) (KillSwitch, error) {
 		return policy, errors.New("повреждены настройки Kill switch")
 	}
 	policy.Enabled = enabled
+	// If the two legacy switches disagree, keep the stricter protection until
+	// the owner explicitly changes the unified setting.
+	if exit := object(doc[ispKey]); exit["kill_switch"] == true && str(exit["host"]) != "" {
+		policy.Enabled = true
+	}
 	for id, value := range services {
 		mode := str(value)
 		if xkeen.CustomServiceID(id) && !xkeen.IsCustomService(id) {
@@ -177,6 +182,9 @@ func (c *Controller) SetKillSwitch(ctx context.Context, enabled *bool, id, mode 
 	}
 	before := p.protectsClaude(policy)
 	if enabled != nil {
+		if p.switching != nil {
+			return KillSwitch{}, errors.New("дождитесь завершения смены прокси")
+		}
 		policy.Enabled = *enabled
 	} else {
 		policy.Services[id] = mode
@@ -192,6 +200,9 @@ func (c *Controller) SetKillSwitch(ctx context.Context, enabled *bool, id, mode 
 	view, err := c.withClaudeFirewall(ctx, before, after, func() (View, error) {
 		return c.apply(ctx, "", "", func(p *profile) error {
 			p.doc[killSwitchKey] = map[string]interface{}{"enabled": policy.Enabled, "services": values}
+			if enabled != nil {
+				p.setGlobalProtection(*enabled)
+			}
 			return nil
 		})
 	})

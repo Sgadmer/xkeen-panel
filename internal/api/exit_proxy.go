@@ -71,9 +71,11 @@ func (h *Handlers) mountExitProxy(r chi.Router) {
 		})
 		r.Delete("/cards/{id}", func(w http.ResponseWriter, r *http.Request) {
 			var confirmation struct {
-				State      string `json:"state"`
-				KillSwitch *bool  `json:"kill_switch"`
-				AllTraffic *bool  `json:"all_traffic"`
+				State         string `json:"state"`
+				Action        string `json:"action"`
+				ReplacementID string `json:"replacement_id"`
+				KillSwitch    *bool  `json:"kill_switch"`
+				AllTraffic    *bool  `json:"all_traffic"`
 			}
 			if !decodeExitProxy(w, r, &confirmation) {
 				return
@@ -86,7 +88,7 @@ func (h *Handlers) mountExitProxy(r chi.Router) {
 			h.watchdog.LockChanges()
 			defer h.watchdog.UnlockChanges()
 			allTraffic := confirmation.AllTraffic != nil && *confirmation.AllTraffic
-			v, err := h.Cards.DeleteExitProxyCard(r.Context(), chi.URLParam(r, "id"), confirmation.State, *confirmation.KillSwitch, allTraffic)
+			v, err := h.Cards.DeleteExitProxyCardWithAction(r.Context(), chi.URLParam(r, "id"), confirmation.State, *confirmation.KillSwitch, allTraffic, confirmation.Action, confirmation.ReplacementID)
 			exitProxyResponse(w, http.StatusConflict, v, err)
 		})
 		r.Post("/cards/{id}/test", func(w http.ResponseWriter, r *http.Request) {

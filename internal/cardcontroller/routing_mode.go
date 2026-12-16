@@ -195,6 +195,7 @@ func (c *Controller) SetProtectedRouting(ctx context.Context) (RefilterStatus, e
 			values[id] = mode
 		}
 		candidate.doc[killSwitchKey] = map[string]interface{}{"enabled": true, "services": values}
+		candidate.setGlobalProtection(true)
 		if value, found := candidate.doc[refilterKey]; found {
 			object(value)["enabled"] = false
 		}

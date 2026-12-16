@@ -24,7 +24,7 @@ export function useKillSwitch(enabled = true) {
         mutationFn: (change: Change) => api.put<Policy>(path, change),
         onMutate: () => client.cancelQueries({ queryKey: key }),
         onSuccess: (policy) => client.setQueryData(key, policy),
-        onSettled: () => Promise.all([key, ['service-routes'], ['claude-api-firewall']].map(queryKey => client.invalidateQueries({ queryKey }))),
+        onSettled: () => Promise.all([key, ['service-routes'], ['claude-api-firewall'], ['exit-proxy'], ['exit-proxy-cards'], ['protection-routes']].map(queryKey => client.invalidateQueries({ queryKey }))),
     })
     const busy = useIsMutating({ mutationKey: key }) > 0
     return { data: query.data, busy, save: save.mutate, saveAsync: save.mutateAsync, reset: save.reset, error: save.error ?? query.error }
@@ -37,9 +37,9 @@ export function GlobalKillSwitch() {
         <Group title='Защита VPN' footer={policy.error && !confirming
             ? <span role='alert' className='text-destructive'>{policy.error.message}</span>
             : 'Действует на остальные сайты и на карточки с режимом «Как в настройках».'}>
-            <Row label='Kill switch' hint={policy.data?.enabled === false
-                ? 'При отказе VPN разрешён запасной прямой выход.'
-                : 'Блокировать прямой выход, если выбранный VPN недоступен.'}
+            <Row label='Защита при сбое (Kill Switch)' hint={policy.data?.enabled === false
+                ? 'При сбое VPN возможен прямой выход. Если прокси не отвечает, доступен резерв через VPN.'
+                : 'Если VPN или прокси не отвечает, роутер блокирует только те подключения, которые от него зависят.'}
                 trailing={policy.data
                     ? <Switch label='Общий kill switch' checked={policy.data.enabled} disabled={policy.busy}
                         onChange={enabled => { policy.reset(); if (enabled) policy.save({ enabled }); else setConfirming(true) }} />
@@ -49,6 +49,7 @@ export function GlobalKillSwitch() {
                 onCancel={() => { setConfirming(false); policy.reset() }}
                 onConfirm={() => { policy.saveAsync({ enabled: false }).then(() => setConfirming(false), () => {}) }}>
                 <p>Если выбранный VPN-сервер перестанет отвечать, остальные сайты и карточки с режимом «Как в настройках» смогут выйти в интернет <strong className='text-foreground'>напрямую</strong>, с домашнего адреса.</p>
+                <p>Если прокси перестанет отвечать, эти сервисы смогут продолжить работу через VPN без прокси. Сайты увидят IP VPN-сервера.</p>
                 <p className='text-muted-foreground'>Карточки с режимом «Всегда включён» останутся защищены.</p>
             </ProtectionWarning>}
         </Group>

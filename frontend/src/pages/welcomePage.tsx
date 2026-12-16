@@ -36,7 +36,7 @@ export type SetupState = {
     new_devices_vpn: boolean
     watchdog: boolean
     complete: boolean
-    // Defaults the last step offers on a first setup only
+    // Optional first-run settings. proxy_ports lists the ports in the opt-in preset.
     offer_proxy_ports?: boolean
     offer_auto_update?: boolean
     proxy_ports?: string[]
@@ -370,13 +370,13 @@ function StartStep({
     const [waitingSince, setWaitingSince] = useState<number | null>(null)
     const status = useStatus()
     const s = status.data
-    // Both defaults are on; the owner may switch either off before the start.
-    const [sparePorts, setSparePorts] = useState(true)
+    // An empty list lets XKeen apply routing rules to all ports.
+    const [limitPorts, setLimitPorts] = useState(false)
     const [autoUpdate, setAutoUpdate] = useState(true)
 
     const finish = useMutation({
         mutationFn: () => api.post<SetupState>('/api/setup/finish', {
-            proxy_ports: state.offer_proxy_ports ? sparePorts : undefined,
+            proxy_ports: state.offer_proxy_ports && limitPorts ? true : undefined,
             auto_update: state.offer_auto_update ? autoUpdate : undefined,
         }),
         onSuccess: data => {
@@ -479,12 +479,12 @@ function StartStep({
             </Group>
 
             {(state.offer_proxy_ports || state.offer_auto_update) && (
-                <Group title='Рекомендуемые настройки' footer='Обе можно изменить позже. При обновлении панели они не меняются.'>
+                <Group title='Параметры запуска' footer='Эти настройки можно изменить позже. При обновлении панели они сохранятся.'>
                     {state.offer_proxy_ports && (
                         <Row
-                            label='Через VPN только сайты и приложения'
-                            hint={`Порты ${(state.proxy_ports ?? []).join(', ')}: сайты, приложения и звонки Telegram. Всё остальное идёт напрямую, мимо VPN, и меньше нагружает роутер. Обычно это игры и торренты, но напрямую могут пойти и звонки в других мессенджерах. Потом: «Исключения» → «Полный обход VPN».`}
-                            trailing={<Switch label='Через VPN только сайты и приложения' checked={sparePorts} disabled={finish.isPending || waiting} onChange={setSparePorts} />}
+                            label='Ограничить VPN выбранными портами'
+                            hint={`По умолчанию XKeen применяет правила ко всем портам. Если включить ограничение, он будет обрабатывать только порты ${(state.proxy_ports ?? []).join(', ')}. Остальные соединения пойдут напрямую.`}
+                            trailing={<Switch label='Ограничить VPN выбранными портами' checked={limitPorts} disabled={finish.isPending || waiting} onChange={setLimitPorts} />}
                         />
                     )}
                     {state.offer_auto_update && (

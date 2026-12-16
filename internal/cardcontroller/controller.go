@@ -376,7 +376,7 @@ func (c *Controller) view(ctx context.Context) (View, error) {
 				group = live[cardPrefix+defaultID].Now
 			}
 			s.ExitProxyMode = ispLiveMode(group, live)
-			if p.isp.Vacant && !p.isp.KillSwitch && s.ExitProxyMode == "" && group != "" && group != "DIRECT" {
+			if p.isp.Vacant && !p.isp.waiting() && s.ExitProxyMode == "" && group != "" && group != "DIRECT" {
 				s.ExitProxyMode = "vpn_fallback"
 			}
 		}
@@ -438,7 +438,7 @@ func (c *Controller) view(ctx context.Context) (View, error) {
 		if p.ispCovers(s.ID) && s.Target != directTarget && !s.Blocked {
 			// A live selector accidentally put back on the bare (same) VPN
 			// must never look like a verified strict ISP assignment.
-			matches = matches && (s.ExitProxyMode == "proxy" || !p.isp.KillSwitch && s.ExitProxyMode == "vpn_fallback")
+			matches = matches && (s.ExitProxyMode == "proxy" || !p.strictExit(s.ID, policy) && s.ExitProxyMode == "vpn_fallback")
 			directFallback = false
 		}
 		if !oneMember || (!matches && !s.Blocked && !directFallback) {

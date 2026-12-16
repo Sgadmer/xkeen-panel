@@ -22,15 +22,17 @@ type exitTransition struct {
 	Target     string   `yaml:"target"`
 	AllTraffic bool     `yaml:"all_traffic"`
 	Services   []string `yaml:"services"`
+	Except     []string `yaml:"except,omitempty"`
 }
 
 func holdPreviousScope(p profile, next ISPSettings) *exitTransition {
 	hold := &exitTransition{Target: next.Generation, AllTraffic: p.ispCovers("native"), Services: []string{}}
-	if !hold.AllTraffic {
-		for _, card := range xkeen.ServiceNames() {
-			if p.ispCovers(card.ID) {
-				hold.Services = append(hold.Services, card.ID)
-			}
+	for _, card := range xkeen.ServiceNames() {
+		covered := p.ispCovers(card.ID)
+		if hold.AllTraffic && !covered {
+			hold.Except = append(hold.Except, card.ID)
+		} else if !hold.AllTraffic && covered {
+			hold.Services = append(hold.Services, card.ID)
 		}
 	}
 	return hold
@@ -40,7 +42,7 @@ func readExitTransition(doc map[string]interface{}, isp ISPSettings) (*exitTrans
 	bad := errors.New("повреждена защита переключения выходного прокси")
 	raw, found := doc[exitTransitionKey]
 	if !found {
-		if isp.Vacant && isp.KillSwitch {
+		if isp.waiting() {
 			return nil, nil // The durable vacant policy owns its own REJECT selectors.
 		}
 		for _, raw := range list(doc["proxy-groups"]) {
@@ -58,6 +60,19 @@ func readExitTransition(doc map[string]interface{}, isp ISPSettings) (*exitTrans
 		return nil, bad
 	}
 	hold := &exitTransition{Target: target, AllTraffic: all}
+	if raw, exists := m["except"]; exists {
+		values, ok := raw.([]interface{})
+		if !ok || !all {
+			return nil, bad
+		}
+		for _, v := range values {
+			id, ok := v.(string)
+			if !ok || !knownCard(id) && !xkeen.CustomServiceID(id) {
+				return nil, bad
+			}
+			hold.Except = append(hold.Except, id)
+		}
+	}
 	for _, v := range ids {
 		id, ok := v.(string)
 		if !ok || !knownCard(id) && !xkeen.CustomServiceID(id) {
@@ -81,6 +96,12 @@ func (c *Controller) publishExitSwitch(ctx context.Context, before profile, next
 		return c.apply(ctx, "", "", func(p *profile) error {
 			if !bytes.Equal(before.raw, p.raw) {
 				return errors.New("конфигурация изменилась во время переключения прокси")
+			}
+			// Persist the stricter of the old, separate switches on an explicit
+			// exit edit, including when the endpoint itself is being removed.
+			if global := object(p.doc[killSwitchKey]); global != nil {
+				global["enabled"] = policy.Enabled
+				next.KillSwitch = policy.Enabled
 			}
 			p.isp, p.switching = next, hold
 			p.doc[ispKey] = next

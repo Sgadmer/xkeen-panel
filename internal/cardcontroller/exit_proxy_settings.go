@@ -31,11 +31,17 @@ type ISPSettings struct {
 	KillSwitch      bool            `yaml:"kill_switch" json:"-"`
 	DefaultServices bool            `yaml:"default_services" json:"-"`
 	Services        map[string]bool `yaml:"services" json:"-"`
+	IndividualModes bool            `yaml:"individual_modes,omitempty" json:"-"`
+	Paused          bool            `yaml:"paused,omitempty" json:"-"`
+	Saved           *savedExitScope `yaml:"saved_scope,omitempty" json:"-"`
 }
 
 func (s ISPSettings) Configured() bool { return s.Host != "" }
 
 func (s ISPSettings) ServiceEnabled(id string) bool {
+	if s.IndividualModes {
+		return s.usesProxy(id)
+	}
 	if v, exists := s.Services[id]; exists {
 		return v
 	}
@@ -43,40 +49,53 @@ func (s ISPSettings) ServiceEnabled(id string) bool {
 }
 
 type ExitProxyView struct {
-	Configured         bool            `json:"configured"`
-	Vacant             bool            `json:"vacant"`
-	WaitingForProxy    bool            `json:"waiting_for_proxy"`
-	PendingID          string          `json:"pending_id,omitempty"`
-	Protocol           string          `json:"protocol"`
-	Host               string          `json:"host"`
-	Port               int             `json:"port"`
-	HasCredentials     bool            `json:"has_credentials"`
-	AllTraffic         bool            `json:"all_traffic"`
-	KillSwitch         bool            `json:"kill_switch"`
-	DefaultServices    bool            `json:"default_services"`
-	Services           map[string]bool `json:"services"`
-	ConnectionsPending bool            `json:"active_connections_pending,omitempty"`
+	Configured         bool              `json:"configured"`
+	Vacant             bool              `json:"vacant"`
+	WaitingForProxy    bool              `json:"waiting_for_proxy"`
+	PendingID          string            `json:"pending_id,omitempty"`
+	Protocol           string            `json:"protocol"`
+	Host               string            `json:"host"`
+	Port               int               `json:"port"`
+	HasCredentials     bool              `json:"has_credentials"`
+	AllTraffic         bool              `json:"all_traffic"`
+	KillSwitch         bool              `json:"kill_switch"`
+	DefaultServices    bool              `json:"default_services"`
+	Services           map[string]bool   `json:"services"`
+	ServiceModes       map[string]string `json:"service_modes"`
+	CanRestore         bool              `json:"can_restore"`
+	SavedServiceModes  map[string]string `json:"saved_service_modes,omitempty"`
+	ConnectionsPending bool              `json:"active_connections_pending,omitempty"`
 }
 
 func (s ISPSettings) public() ExitProxyView {
 	cards := map[string]bool{}
+	modes := map[string]string{}
+	saved := map[string]string{}
 	for _, card := range xkeen.ServiceNames() {
-		cards[card.ID] = s.ServiceEnabled(card.ID)
+		cards[card.ID] = s.usesProxy(card.ID)
+		modes[card.ID] = s.mode(card.ID)
+		if s.Saved != nil {
+			previous := ISPSettings{IndividualModes: true, Services: s.Saved.Services}
+			saved[card.ID] = previous.mode(card.ID)
+		}
 	}
-	return ExitProxyView{Configured: s.Configured(), Vacant: s.Vacant, WaitingForProxy: s.Vacant && s.KillSwitch, Protocol: s.Protocol, Host: s.Host, Port: s.Port,
+	return ExitProxyView{Configured: s.Configured(), Vacant: s.Vacant, WaitingForProxy: s.waiting(), Protocol: s.Protocol, Host: s.Host, Port: s.Port,
+		ServiceModes: modes, CanRestore: s.Saved != nil, SavedServiceModes: saved,
 		HasCredentials: s.Password != "", AllTraffic: s.AllTraffic, KillSwitch: s.KillSwitch, DefaultServices: s.DefaultServices, Services: cards}
 }
 
 type ExitProxyPatch struct {
-	Protocol     *string         `json:"protocol"`
-	Host         *string         `json:"host"`
-	Port         *int            `json:"port"`
-	Username     *string         `json:"username"`
-	Password     *string         `json:"password"`
-	AllTraffic   *bool           `json:"all_traffic"`
-	KillSwitch   *bool           `json:"kill_switch"`
-	ServiceScope string          `json:"service_scope"`
-	Services     map[string]bool `json:"services"`
+	Protocol           *string           `json:"protocol"`
+	Host               *string           `json:"host"`
+	Port               *int              `json:"port"`
+	Username           *string           `json:"username"`
+	Password           *string           `json:"password"`
+	AllTraffic         *bool             `json:"all_traffic"`
+	KillSwitch         *bool             `json:"kill_switch"`
+	ServiceScope       string            `json:"service_scope"`
+	Services           map[string]bool   `json:"services"`
+	ServiceModes       map[string]string `json:"service_modes"`
+	ResumeWithoutProxy bool              `json:"resume_without_proxy"`
 }
 
 func (s ISPSettings) validate() error {
@@ -104,6 +123,11 @@ func readISPSettings(doc map[string]interface{}) (ISPSettings, error) {
 	s := ISPSettings{Protocol: "socks5", Port: 10000, DefaultServices: true, KillSwitch: true, Services: map[string]bool{}}
 	raw, exists := doc[ispKey]
 	if !exists {
+		policy, err := readKillSwitch(doc)
+		if err != nil {
+			return s, err
+		}
+		s.KillSwitch = policy.Enabled
 		for _, item := range list(doc["proxies"]) {
 			if strings.HasPrefix(str(object(item)["name"]), ispNodePrefix) {
 				return s, errors.New("отсутствуют настройки действующего выходного прокси")
@@ -150,10 +174,35 @@ func readISPSettings(doc map[string]interface{}) (ISPSettings, error) {
 		}
 		s.Services[id] = on
 	}
+	if err := s.readModeFields(m); err != nil {
+		return s, err
+	}
+	if _, hasGlobal := doc[killSwitchKey]; hasGlobal && s.Configured() {
+		policy, err := readKillSwitch(doc)
+		if err != nil {
+			return s, err
+		}
+		s.KillSwitch = policy.Enabled
+	}
 	return s, nil
 }
 
 func (s ISPSettings) patched(u ExitProxyPatch) (ISPSettings, error) {
+	if u.ResumeWithoutProxy {
+		if !s.waiting() || !reflect.DeepEqual(u, ExitProxyPatch{ResumeWithoutProxy: true}) {
+			return s, errors.New("нет приостановленных подключений или одновременно изменены другие настройки")
+		}
+		return s.withoutProxy(), nil
+	}
+	if u.ServiceModes != nil {
+		if len(u.ServiceModes) == 0 || !reflect.DeepEqual(u, ExitProxyPatch{ServiceModes: u.ServiceModes}) {
+			return s, errors.New("выберите только режимы сервисов")
+		}
+		return s.changeModes(u.ServiceModes)
+	}
+	if u.AllTraffic != nil && s.Configured() {
+		s = s.individual()
+	}
 	s.Services = maps.Clone(s.Services)
 	if s.Services == nil {
 		s.Services = map[string]bool{}
@@ -181,6 +230,9 @@ func (s ISPSettings) patched(u ExitProxyPatch) (ISPSettings, error) {
 	}
 	if u.AllTraffic != nil {
 		s.AllTraffic = *u.AllTraffic
+		if s.IndividualModes {
+			s.DefaultServices = s.AllTraffic
+		}
 	}
 	if u.KillSwitch != nil {
 		s.KillSwitch = *u.KillSwitch
@@ -215,7 +267,7 @@ func (s ISPSettings) patched(u ExitProxyPatch) (ISPSettings, error) {
 		s.Services[id] = on
 	}
 	for id, on := range s.Services {
-		if on == s.DefaultServices {
+		if !s.IndividualModes && on == s.DefaultServices {
 			delete(s.Services, id)
 		}
 	}
@@ -236,11 +288,15 @@ func (c *Controller) ExitProxy() (ExitProxyView, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	p, err := c.read()
+	if err != nil {
+		return ExitProxyView{}, err
+	}
 	v := p.isp.public()
+	v.ConnectionsPending = len(c.pending) > 0
 	if p.switching != nil {
 		v.PendingID = p.isp.Generation
 	}
-	return v, err
+	return v, nil
 }
 
 // ClaudeFirewallRequired reflects both the VPN policy and the ISP route.
@@ -264,6 +320,15 @@ func (c *Controller) SetExitProxy(ctx context.Context, u ExitProxyPatch) (ExitPr
 	before, err := c.read()
 	if err != nil {
 		return ExitProxyView{}, err
+	}
+	if u.KillSwitch != nil {
+		return ExitProxyView{}, errors.New("измените общий Kill Switch в разделе «Защита»")
+	}
+	if before.isp.Vacant && !u.ResumeWithoutProxy && u.ServiceModes == nil {
+		return ExitProxyView{}, errors.New("выберите сохранённый прокси или возобновите подключения через VPN")
+	}
+	if before.isp.IndividualModes && (u.Services != nil || u.ServiceScope != "") {
+		return ExitProxyView{}, errors.New("обновите страницу и выберите режим сервиса")
 	}
 	saved, err := before.isp.patched(u)
 	if err != nil {
@@ -302,5 +367,5 @@ func (c *Controller) applyExitProxyPolicyLocked(ctx context.Context, before prof
 }
 
 func (p ExitProxyPatch) onlyEndpoint() bool {
-	return p.AllTraffic == nil && p.KillSwitch == nil && p.ServiceScope == "" && len(p.Services) == 0
+	return p.AllTraffic == nil && p.KillSwitch == nil && p.ServiceScope == "" && len(p.Services) == 0 && p.ServiceModes == nil && !p.ResumeWithoutProxy
 }

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconChevronDown, IconPlus, IconSearch, IconShield } from '@tabler/icons-react'
 import { AiRouteWarning } from '@/components/aiRouteWarning'
-import { CardExitProxy } from '@/components/exitProxyControls'
+import { CardExitProxy, isDirectRoute } from '@/components/exitProxyControls'
 import { useExitProxy } from '@/hooks/useExitProxy'
 import { CustomServiceSheet, DeleteCustomService, customDraft, type CustomDraft } from '@/components/customServices'
 import { aiServiceIds, isAiService } from '@/lib/aiServiceGroup'
@@ -276,7 +276,12 @@ export function ServiceRoutesPage() {
     const mihomo = view?.scope === 'mihomo'
     const exitProxy = useExitProxy(mihomo)
     const exit = mihomo && exitProxy.query.data?.configured ? exitProxy.query.data : undefined
-    const usesExit = (id: string) => !!exit && view?.services.find(service => service.id === id)?.target !== 'direct' && (exit.all_traffic || (exit.services?.[id] ?? exit.default_services))
+    const usesExit = (id: string) => {
+        const route = view?.services.find(service => service.id === id)
+        return !!route && !isDirectRoute(route) && !!exit?.services[id]
+    }
+    const aiVpnIds = view?.services.filter(service => isAiService(service.id) && !isDirectRoute(service)
+        && exit?.service_modes?.[service.id]).map(service => service.id) ?? []
     const aiExitCount = aiServiceIds.filter(usesExit).length
     const needsMigration = mihomo && view.service_auto_default === false
     const unassigned = needsMigration ? view.services.filter(service => !service.target) : []
@@ -322,7 +327,7 @@ export function ServiceRoutesPage() {
                     inheritedLabel={isClaude || (mihomo && !needsMigration) ? 'Выберите VPN' : 'По правилам роутера'}
                     allowInherited={!isClaude && !mihomo}
                     allowDirect={!isClaude && view.scope === 'mihomo'}
-                    disabled={change.isPending || !(view.guard_ready || (view.scope === 'mihomo' && view.controller_ready))}
+                    disabled={change.isPending || exitProxy.busy || !(view.guard_ready || (view.scope === 'mihomo' && view.controller_ready))}
                     onSelect={targetId => {
                         if (targetId === service.target) return
                         setNotice(noNotice)
@@ -340,8 +345,9 @@ export function ServiceRoutesPage() {
                 {!busy && routesDown.includes(service.name) && <p role='status' className='mt-1 text-sm text-destructive'>
                     VPN этой карточки не отвечает{usesExit(service.id) ? ' · соединение через выходной прокси недоступно' : killSwitch.data ? serviceKillSwitch(killSwitch.data, service.id).enabled ? ' · kill switch не выпускает сервис напрямую' : ' · сервис идёт напрямую' : ''}
                 </p>}
-                {mihomo && <CardExitProxy controls={exitProxy} id={service.id} name={service.name} direct={service.target === 'direct'} mode={service.exit_proxy_mode} />}
-                {view.scope === 'mihomo' && <ServiceKillSwitch policy={killSwitch} id={service.id} name={service.name} direct={service.target === 'direct'} />}
+                {mihomo && <CardExitProxy controls={exitProxy} service={service} group={aiVpnIds}
+                    disabled={change.isPending} fresh={!query.isError && !!view.controller_ready} />}
+                {view.scope === 'mihomo' && <ServiceKillSwitch policy={killSwitch} id={service.id} name={service.name} direct={isDirectRoute(service)} />}
                 <ServiceDetails service={service} selected={selected} fresh={!query.isError} mihomo={view.scope === 'mihomo'} firewall={firewall}
                     protectionEnabled={claudeProtection}
                     onEdit={() => { setNotice(noNotice); setCustom(customDraft(service)) }} onDelete={() => { setNotice(noNotice); setRemoving({ id: service.id, name: service.name }) }} />
@@ -369,7 +375,7 @@ export function ServiceRoutesPage() {
             {view && (
                 <>
                     {mihomo ? <p className='px-1 text-sm text-muted-foreground'>
-                        Kill switch в карточке: если её VPN-сервер не отвечает, сервис ждёт связи и не выходит напрямую.{' '}
+                        Режим «Только VPN» отключает прокси для сервиса. Прямые исключения для сайтов, IP-адресов и портов действуют в обход VPN и прокси.{' '}
                         <Link to='/settings/protection' className='text-tint'>Общая защита</Link>{' · '}
                         <Link to='/settings/exit-proxy' className='text-tint'>Выходной прокси</Link>{' · '}
                         <Link to='/settings/components#service-lists' className='text-tint'>Списки адресов сервисов</Link>
@@ -401,9 +407,9 @@ export function ServiceRoutesPage() {
                         <header className='mb-4 px-1'>
                             <h2 id='ai-group-title' className='flex items-center gap-2 text-lg font-semibold'><IconShield aria-hidden className='size-5 text-tint' /> AI и аналитика</h2>
                             <p className='mt-2 max-w-5xl text-sm leading-relaxed text-foreground/90'>{aiExitCount === aiServiceIds.length
-                                ? 'Все четыре карточки используют выходной прокси. Пока он доступен, смена VPN-сервера или узла пула сохраняет общий IP.'
+                                ? 'Во всех четырёх карточках выбран выход через прокси. Текущий маршрут указан в каждой карточке.'
                                 : aiExitCount > 0 ? 'Выходной прокси включён у части карточек. Приложение и его аналитика могут выходить с разных IP.'
-                                : 'Выберите один и тот же сервер для всех четырёх карточек: так у AI-сервисов и их служебных запросов будет один выход.'}</p>
+                                : 'У приложения и его служебных запросов могут быть разные маршруты. Проверяйте выбор в каждой карточке.'}</p>
                             <details className='group/ai mt-1 max-w-5xl text-sm'>
                                 <summary className='flex min-h-9 cursor-pointer list-none items-center gap-1 text-tint [&::-webkit-details-marker]:hidden'>
                                     Почему это важно и что с голосовым чатом

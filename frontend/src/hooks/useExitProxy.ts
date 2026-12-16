@@ -2,6 +2,7 @@ import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/
 import { api } from '@/lib/api'
 
 export type ProxyProtocol = 'socks5' | 'http'
+export type ExitProxyMode = 'auto' | 'vpn' | 'proxy'
 
 export type ExitProxyPolicy = {
     configured: boolean
@@ -11,6 +12,9 @@ export type ExitProxyPolicy = {
     has_credentials: boolean
     all_traffic: boolean
     kill_switch: boolean
+    service_modes: Record<string, ExitProxyMode>
+    can_restore: boolean
+    saved_service_modes?: Record<string, ExitProxyMode>
     services: Record<string, boolean>
     default_services: boolean
     active_connections_pending?: boolean
@@ -22,9 +26,8 @@ export type ExitProxyPolicy = {
 export type ExitProxyConnection = { protocol: ProxyProtocol; host: string; port: number; username?: string; password?: string }
 export type ExitProxyChange = {
     all_traffic?: boolean
-    kill_switch?: boolean
-    service_scope?: 'all' | 'none' | 'except_ai' | 'disable_ai'
-    services?: Record<string, boolean>
+    service_modes?: Record<string, ExitProxyMode>
+    resume_without_proxy?: boolean
 }
 
 export const exitProxyKey = ['exit-proxy']
@@ -55,7 +58,7 @@ export type ExitProxyCard = {
 }
 
 export type ExitProxyLibrary = { cards: ExitProxyCard[]; active_id: string; pending_id?: string; vacant?: boolean; waiting_for_proxy?: boolean }
-export type ExitProxyScope = 'services' | 'all' | 'keep'
+export type ExitProxyScope = 'services' | 'all' | 'keep' | 'restore' | 'fresh'
 
 export function useExitProxy(enabled: boolean) {
     const client = useQueryClient()

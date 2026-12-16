@@ -279,7 +279,7 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 				ispErr = errors.New("для выходного прокси выберите VPN-сервер или пул панели: исходная группа не гарантирует первый переход через VPN")
 				return "REJECT"
 			}
-			if p.switching != nil || p.isp.Vacant && p.isp.KillSwitch {
+			if p.switching != nil || p.isp.waiting() {
 				name := ispTag(ispHoldPrefix, "", route)
 				if _, exists := expected[name]; !exists {
 					groups = append(groups, map[string]interface{}{"name": name, "type": "select", "proxies": []string{"REJECT"}, holdFirstHopKey: route})
@@ -298,7 +298,7 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 				nodes = append(nodes, node)
 				used[name] = true
 			}
-			if p.isp.KillSwitch {
+			if p.strictExit(scope, policy) {
 				return name
 			}
 			reserve := ispTag(ispFallbackPrefix, name, route)
@@ -407,7 +407,7 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		// for those destination matches in the same specific-first order.
 		protectChild := key == "" && (id == "youtube" && p.assigned["google"] != "" || id == "primevideo" && p.assigned["amazon"] != "" || id == "openai" && p.assigned["ai"] != "")
 		hasOverride := (policy.Services[id] == "off" || policy.Services[id] == "on") && (registry.Enabled || policy.Enabled)
-		ispOverride := p.ispCovers(id) && !p.ispCovers("native")
+		ispOverride := p.ispCovers(id) != p.ispCovers("native")
 		// Older profiles can send an unassigned card to different native
 		// outbounds according to port, GEOIP or nested rules. Promoting its
 		// classifier to the default VPN would replace those owner choices.
@@ -1012,6 +1012,17 @@ func (c *Controller) drainObsoleteFallback(ctx context.Context, api coreAPI, exp
 				}
 				stale = p.ispCovers(id) || id != "" && policy.Protects(id)
 			case adapter == cardPrefix+"direct":
+				// Protected mode also uses this terminal for named exceptions
+				// and private addresses. A proxy scope change must spare them.
+				if !registry && doc[protectedRoutingKey] != nil {
+					check := refilterFlow{Rule: flow.Rule, RulePayload: flow.RulePayload}
+					check.Metadata.DestinationIP = flow.Metadata.DestinationIP
+					check.Metadata.Host = flow.Metadata.Host
+					check.Metadata.SniffHost = flow.Metadata.SniffHost
+					if protectedFlowStable(check, p) {
+						break
+					}
+				}
 				// In an ordinary profile this terminal belongs only to VPN
 				// failover (e.g. unsupported UDP). Re:filter also uses it
 				// for explicitly direct names, private ranges and its catch-all.

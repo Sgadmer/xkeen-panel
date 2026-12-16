@@ -209,12 +209,8 @@ func CheckListPolicy(name, content string) error {
 	return nil
 }
 
-// DefaultProxyPorts is what the first-run wizard writes to port_proxying:
-// ordinary sites and applications (80, 443), the relays of Telegram calls
-// (596:599, the range of XKeen's own sample file) and the range usually added
-// next to them when XKeen is set up. Everything else goes to the provider
-// before the core and loads the router less.
-var DefaultProxyPorts = []string{"80", "443", "596:599", "50000:50030"}
+// ProxyPortPreset is available only if the owner opts into limiting ports.
+var ProxyPortPreset = []string{"80", "443", "596:599", "50000:50030"}
 
 // ProxyPortsUnset reports whether the owner has chosen no ports yet: neither
 // "only these ports" nor "these ports past the VPN" has a working line.
@@ -232,11 +228,10 @@ func ProxyPortsUnset(rt Runtime) bool {
 	return true
 }
 
-// ApplyDefaultProxyPorts fills port_proxying while no ports are chosen. The
-// commented examples of the shipped file stay. It reports whether the file
-// was written; XKeen reads it when it starts.
-func ApplyDefaultProxyPorts(rt Runtime) (bool, error) {
-	if !ProxyPortsUnset(rt) {
+// ApplySetupProxyPorts leaves the files untouched by default. An absent or
+// comment-only port_proxying list already means all ports to XKeen.
+func ApplySetupProxyPorts(rt Runtime, limitPorts bool) (bool, error) {
+	if !limitPorts || !ProxyPortsUnset(rt) {
 		return false, nil
 	}
 	path, _, err := ListPath(rt, "port_proxying")
@@ -251,7 +246,7 @@ func ApplyDefaultProxyPorts(rt Runtime) (bool, error) {
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	text += strings.Join(DefaultProxyPorts, "\n") + "\n"
+	text += strings.Join(ProxyPortPreset, "\n") + "\n"
 	if err := CheckListPolicy("port_proxying", text); err != nil {
 		return false, err
 	}

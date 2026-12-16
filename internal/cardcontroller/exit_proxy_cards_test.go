@@ -102,8 +102,8 @@ func TestSavedProxyScopeChoices(t *testing.T) {
 	}
 	before.Host = ""
 	first, err := scopedISP(before, &card, "keep")
-	if err != nil || !first.DefaultServices || first.AllTraffic {
-		t.Fatal("first selected card did not default to services")
+	if err != nil || !first.IndividualModes || !first.AllTraffic || first.mode("youtube") != exitAuto {
+		t.Fatal("first selected card must use the common setting")
 	}
 	if _, err := scopedISP(before, &card, ""); err == nil {
 		t.Fatal("ambiguous scope")

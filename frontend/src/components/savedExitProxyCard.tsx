@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { IconEye, IconEyeOff } from '@tabler/icons-react'
+import { IconEye, IconEyeOff, IconTrash } from '@tabler/icons-react'
 import { type ExitProxyCard, type ExitProxyCheck, exitCardsPath } from '@/hooks/useExitProxy'
 import { api } from '@/lib/api'
 import { countryLabel } from '@/lib/format'
@@ -13,6 +13,10 @@ const udpStatus: Record<NonNullable<ExitProxyCheck['udp']>, string> = {
 
 export function proxyAddress(card: ExitProxyCard) {
     return (card.host.includes(':') ? '[' + card.host + ']' : card.host) + ':' + card.port
+}
+
+export function proxyProtocol(card: ExitProxyCard) {
+    return card.protocol === 'http' ? 'HTTP CONNECT' : 'SOCKS5'
 }
 
 function ProxyPassword({ card }: { card: ExitProxyCard }) {
@@ -75,10 +79,10 @@ export function SavedExitProxyCard({ card, pending, busy, testing, error, onTest
         <header className='flex flex-wrap items-center justify-between gap-x-3 gap-y-1'>
             <h3 className='min-w-0 break-all font-mono text-base font-semibold'>{proxyAddress(card)}</h3>
             {pending ? <span role='status' className='font-medium text-warning'>Ожидает подключения</span>
-                : card.active && <span className='font-medium text-success'>Выбран</span>}
+                : card.active && <span className='font-medium text-success'>Активный прокси</span>}
         </header>
         <dl className='grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] items-center gap-x-4 gap-y-1.5'>
-            <dt className='text-muted-foreground'>Протокол</dt><dd>{card.protocol === 'http' ? 'HTTP CONNECT' : 'SOCKS5'}</dd>
+            <dt className='text-muted-foreground'>Протокол</dt><dd>{proxyProtocol(card)}</dd>
             {card.username && <><dt className='text-muted-foreground'>Логин</dt><dd className='break-all font-mono'>{card.username}</dd></>}
             {card.has_password && <><dt className='text-muted-foreground'>Пароль</dt><dd><ProxyPassword card={card} /></dd></>}
         </dl>
@@ -98,10 +102,12 @@ export function SavedExitProxyCard({ card, pending, busy, testing, error, onTest
         <div className='flex flex-wrap gap-2'>
             <button type='button' disabled={busy} onClick={onTest}
                 className='min-h-11 rounded-xl border px-3 font-medium text-tint disabled:opacity-40'>{testing ? 'Проверяем…' : 'Проверить через VPN'}</button>
-            {!card.active && <button type='button' disabled={busy} onClick={onApply}
+            {!card.active && <button type='button' disabled={busy} onClick={onApply} aria-haspopup='dialog'
                 className='min-h-11 rounded-xl bg-primary px-4 font-semibold text-primary-foreground disabled:opacity-40'>{pending ? 'Повторить подключение' : 'Применить'}</button>}
-            <button type='button' disabled={busy} onClick={onDelete}
-                className='min-h-11 rounded-xl px-3 font-medium text-destructive hover:bg-destructive/10 disabled:opacity-40'>Удалить</button>
+            <button type='button' disabled={busy} onClick={onDelete} aria-haspopup='dialog'
+                className='inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 font-medium text-destructive hover:bg-destructive/10 disabled:opacity-40'>
+                <IconTrash className='size-4' aria-hidden />Удалить
+            </button>
         </div>
         {error && <p role='alert' className='text-destructive'>{error}</p>}
     </article>

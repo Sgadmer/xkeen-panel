@@ -182,7 +182,7 @@ func TestPortAllowListMustKeepTheWebPorts(t *testing.T) {
 	}
 }
 
-func TestDefaultProxyPortsFillOnlyAnUntouchedRouter(t *testing.T) {
+func TestSetupProxyPortsRequireOptInAndPreserveExistingLists(t *testing.T) {
 	shipped := "#80\n#443\n#596:599\n\n# (Раскомментируйте) единичные порты и диапазоны"
 	fresh := func(t *testing.T, proxying, exclude string) (Runtime, string) {
 		dir := t.TempDir()
@@ -196,10 +196,31 @@ func TestDefaultProxyPortsFillOnlyAnUntouchedRouter(t *testing.T) {
 		return Runtime{XkeenJSON: filepath.Join(dir, "xkeen.json")}, filepath.Join(dir, "port_proxying.lst")
 	}
 
-	// The shipped file, and no file at all: the defaults are written.
+	// Neither a fresh launch nor a repeated setup should rewrite any lists
+	// unless the owner explicitly requests the preset.
+	for _, lists := range [][2]string{
+		{"-", "-"}, {shipped, ""}, {"", ""}, {"80\n443\n596:599\n50000:50030\n", ""},
+		{"80\n443\n8443\n", "# keep\n"}, {shipped, "27015\n"},
+	} {
+		rt, path := fresh(t, lists[0], lists[1])
+		if written, err := ApplySetupProxyPorts(rt, false); err != nil || written {
+			t.Fatalf("default setup for %q: written = %v, err = %v", lists, written, err)
+		}
+		for i, file := range []string{path, filepath.Join(filepath.Dir(path), "port_exclude.lst")} {
+			data, err := os.ReadFile(file)
+			if lists[i] == "-" && os.IsNotExist(err) {
+				continue
+			}
+			if err != nil || string(data) != lists[i] {
+				t.Fatalf("default setup changed %s: got %q, err = %v", file, data, err)
+			}
+		}
+	}
+
+	// Apply the optional preset only on explicit request.
 	for _, start := range []string{shipped, "-"} {
 		rt, path := fresh(t, start, "-")
-		if written, err := ApplyDefaultProxyPorts(rt); err != nil || !written {
+		if written, err := ApplySetupProxyPorts(rt, true); err != nil || !written {
 			t.Fatalf("%q: written = %v, err = %v", start, written, err)
 		}
 		data, _ := os.ReadFile(path)
@@ -213,8 +234,8 @@ func TestDefaultProxyPortsFillOnlyAnUntouchedRouter(t *testing.T) {
 			t.Errorf("the written list does not validate: %v", err)
 		}
 		// A second run changes nothing.
-		if written, err := ApplyDefaultProxyPorts(rt); err != nil || written {
-			t.Errorf("the defaults were written twice: %v %v", written, err)
+		if written, err := ApplySetupProxyPorts(rt, true); err != nil || written {
+			t.Errorf("the preset was written twice: %v %v", written, err)
 		}
 	}
 
@@ -224,7 +245,7 @@ func TestDefaultProxyPortsFillOnlyAnUntouchedRouter(t *testing.T) {
 		if ProxyPortsUnset(rt) {
 			t.Fatalf("%q: chosen ports were not seen", lists)
 		}
-		if written, err := ApplyDefaultProxyPorts(rt); err != nil || written {
+		if written, err := ApplySetupProxyPorts(rt, true); err != nil || written {
 			t.Fatalf("%q: written = %v, err = %v", lists, written, err)
 		}
 		if data, _ := os.ReadFile(path); string(data) != lists[0] {

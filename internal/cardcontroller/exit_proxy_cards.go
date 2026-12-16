@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -103,7 +104,7 @@ func (file exitCardsFile) public(p profile) ExitProxyCards {
 		Cards:           make([]ExitProxyCard, 0, len(file.Cards)),
 		ActiveID:        p.activeExitCardID(),
 		Vacant:          p.isp.Vacant,
-		WaitingForProxy: p.isp.Vacant && p.isp.KillSwitch,
+		WaitingForProxy: p.isp.waiting(),
 	}
 	if p.switching != nil {
 		view.PendingID = p.isp.Generation
@@ -267,8 +268,17 @@ func (c *Controller) ExitProxyCardPassword(id string) (string, error) {
 // DeleteExitProxyCard compares the owner's confirmation with the current
 // selection under the same lock as apply, test results and background recovery.
 func (c *Controller) DeleteExitProxyCard(ctx context.Context, id, expectedState string, expectedKillSwitch, expectedAllTraffic bool) (ExitProxyCards, error) {
+	return c.DeleteExitProxyCardWithAction(ctx, id, expectedState, expectedKillSwitch, expectedAllTraffic, "", "")
+}
+
+func (c *Controller) DeleteExitProxyCardWithAction(ctx context.Context, id, expectedState string, expectedKillSwitch, expectedAllTraffic bool, action, replacementID string) (ExitProxyCards, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if (expectedState == "saved" && action != "") || (action != "swap" && replacementID != "") ||
+		(action == "swap" && (replacementID == "" || replacementID == id)) ||
+		(action != "" && action != "vpn" && action != "wait" && action != "swap") {
+		return ExitProxyCards{}, errors.New("выберите допустимое действие при удалении прокси")
+	}
 	rawID, err := hex.DecodeString(id)
 	if err != nil || len(rawID) != 16 || (expectedState != "saved" && expectedState != "active" && expectedState != "pending") {
 		return ExitProxyCards{}, errors.New("некорректное подтверждение удаления прокси")
@@ -282,6 +292,9 @@ func (c *Controller) DeleteExitProxyCard(ctx context.Context, id, expectedState 
 		return ExitProxyCards{}, err
 	}
 	if file.find(id) == nil {
+		if action == "swap" && (p.activeExitCardID() != replacementID || file.find(replacementID) == nil) {
+			return ExitProxyCards{}, errors.New("выбранный прокси изменился, обновите список")
+		}
 		// A first request can commit the removal before it finishes verifying
 		// the old sockets. A retry must not acknowledge a still-live ISP exit.
 		if expectedState != "saved" && p.isp.Vacant {
@@ -302,6 +315,9 @@ func (c *Controller) DeleteExitProxyCard(ctx context.Context, id, expectedState 
 		return ExitProxyCards{}, errors.New("выбор прокси, область действия или kill switch изменились; проверьте условия удаления ещё раз")
 	}
 
+	if action == "swap" {
+		return c.replaceAndRemove(ctx, p, file, replacementID)
+	}
 	remaining := exitCardsFile{Cards: make([]savedExitCard, 0, len(file.Cards)-1)}
 	for _, card := range file.Cards {
 		if card.ID != id {
@@ -317,7 +333,7 @@ func (c *Controller) DeleteExitProxyCard(ctx context.Context, id, expectedState 
 	if state == "saved" {
 		return remaining.public(p), nil
 	}
-	if err := c.detachExitProxyLocked(ctx, p); err != nil {
+	if err := c.detachExitProxyLocked(ctx, p, action); err != nil {
 		// A reload can report an error after publishing. Restore the sidecar
 		// (including its last check) only if the old endpoint is still selected.
 		live, readErr := c.read()
@@ -392,17 +408,33 @@ func (c *Controller) TestExitProxyCard(ctx context.Context, id string) (ExitProx
 
 func scopedISP(before ISPSettings, card *savedExitCard, scope string) (ISPSettings, error) {
 	next := card.Endpoint.on(before, card.ID)
+	next.Paused = false
+	next.Saved = nil
 	switch scope {
+	case "restore":
+		if !before.Vacant || before.Saved == nil {
+			return ISPSettings{}, errors.New("нет сохранённых настроек для восстановления")
+		}
+		next.IndividualModes = true
+		next.AllTraffic = before.Saved.AllTraffic
+		next.DefaultServices = next.AllTraffic
+		next.Services = maps.Clone(before.Saved.Services)
+	case "fresh":
+		next.AllTraffic, next.DefaultServices, next.IndividualModes = true, true, true
+		next.Services = map[string]bool{}
 	case "all":
 		next.AllTraffic = true
 	case "services":
 		next.AllTraffic = false
 		next.DefaultServices = true
+		next.IndividualModes = false
 		next.Services = map[string]bool{}
 	case "keep":
+		if before.Saved != nil {
+			return ISPSettings{}, errors.New("выберите восстановление настроек или настройку заново")
+		}
 		if !before.Configured() && !before.Vacant {
-			next.AllTraffic = false
-			next.DefaultServices = true
+			next.AllTraffic, next.DefaultServices, next.IndividualModes = true, true, true
 			next.Services = map[string]bool{}
 		}
 	default:
@@ -421,6 +453,13 @@ func (c *Controller) ApplyExitProxyCard(ctx context.Context, id, scope string) (
 	next, err := scopedISP(p.isp, card, scope)
 	if err != nil {
 		return ExitProxyCards{}, err
+	}
+	if scope == "fresh" || scope == "restore" || !p.isp.Configured() && !p.isp.Vacant {
+		policy, err := readKillSwitch(p.doc)
+		if err != nil {
+			return ExitProxyCards{}, err
+		}
+		next.KillSwitch = policy.Enabled
 	}
 	if p.switching == nil && p.isp.Generation == id {
 		if !reflect.DeepEqual(p.isp, next) {

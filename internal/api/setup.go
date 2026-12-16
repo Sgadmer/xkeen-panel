@@ -43,8 +43,7 @@ type SetupState struct {
 	NewDevicesVPN         bool   `json:"new_devices_vpn"`
 	Watchdog              bool   `json:"watchdog"`
 	Complete              bool   `json:"complete"`
-	// Defaults the last step still offers. Each is offered on a first setup
-	// only: a router that already has its own choice is left as it is.
+	// The last step can offer a port preset. It is not selected by default.
 	OfferProxyPorts bool     `json:"offer_proxy_ports"`
 	OfferAutoUpdate bool     `json:"offer_auto_update"`
 	ProxyPorts      []string `json:"proxy_ports"`
@@ -71,10 +70,9 @@ func (h *SetupHandler) state() SetupState {
 		RoutingModeConfigured: rt.Core != xkeen.CoreXray || routingStateErr == nil && routingPolicyErr == nil,
 		PoolNodes:             len(top.PoolTags),
 		Watchdog:              h.watchdog.IsActive(),
-		ProxyPorts:            xkeen.DefaultProxyPorts,
+		ProxyPorts:            xkeen.ProxyPortPreset,
 	}
-	// XKeen reads its port lists when it starts: the ports are offered only
-	// while it has never been started with the owner's own choice.
+	// Never offer the preset over a router's existing port settings.
 	s.OfferProxyPorts = s.XKeenInstalled && !s.CoreRunning && xkeen.ProxyPortsUnset(rt)
 	s.OfferAutoUpdate = h.Updater != nil && h.Updater.AutoOffered()
 
@@ -126,15 +124,15 @@ func (h *SetupHandler) HandleFinish(w http.ResponseWriter, r *http.Request) {
 	// The defaults of a first setup, as the owner left them in the wizard.
 	// A missing field changes nothing.
 	var req struct {
-		ProxyPorts *bool `json:"proxy_ports"`
+		ProxyPorts bool  `json:"proxy_ports"`
 		AutoUpdate *bool `json:"auto_update"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "неверный формат запроса"})
 		return
 	}
-	if req.ProxyPorts != nil && *req.ProxyPorts && !xkeen.IsRunning(rt.Core) {
-		if _, err := xkeen.ApplyDefaultProxyPorts(rt); err != nil {
+	if !xkeen.IsRunning(rt.Core) {
+		if _, err := xkeen.ApplySetupProxyPorts(rt, req.ProxyPorts); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "не удалось записать список портов: " + err.Error()})
 			return
 		}
