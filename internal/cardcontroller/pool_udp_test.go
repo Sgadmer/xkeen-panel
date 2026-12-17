@@ -18,8 +18,9 @@ func TestPoolUDPDecisionAndJournal(t *testing.T) {
 	members := map[poolWorker][]string{w: {"a", "b", "c"}}
 	c.updateUDPMembers(workers, members)
 	delays := map[string]int{"a": 80, "b": 140, "c": -1}
+	checkedAt := time.Now().Add(-time.Second)
 	lookup := func(id string) []models.Server {
-		return []models.Server{{Latency: delays[id], Name: id, LastChecked: time.Now().Add(-time.Second), PingSamples: []models.PingSample{{Ms: delays[id]}, {Ms: delays[id]}}}}
+		return []models.Server{{Latency: delays[id], Name: id, LastChecked: checkedAt, PingSamples: []models.PingSample{{Ms: delays[id]}, {Ms: delays[id]}}}}
 	}
 	var journal []trafficlog.Entry
 	c.SetTrafficRecorder(func() bool { return true }, func(e trafficlog.Entry) { journal = append(journal, e) })
