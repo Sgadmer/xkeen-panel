@@ -92,6 +92,12 @@ func (c *Controller) recordPoolChoices(workers []poolWorker, observed, selected 
 			label = "VPN"
 		}
 		reason := poolChangeReason(prev, next, lookup)
+		if reason != "unavailable" && prev.worker == next.worker {
+			scores := c.udp.penalties([]string{prev.member, next.member}, lookup, time.Now())
+			if scores[prev.member] > scores[next.member] {
+				reason = "udp_unavailable"
+			}
+		}
 		if c.silent.has(prev.member) && w.pool == allPoolID {
 			reason = "unavailable"
 		}

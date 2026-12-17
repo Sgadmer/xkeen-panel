@@ -90,7 +90,7 @@ func (c *Controller) SetPingRecorder(record func(samples []models.Server, full b
 // MaintainPools runs every few seconds from one goroutine. What the pool
 // workers measured goes into the servers' ping history (see xkeen/ping.go), a
 // member of «Все локации» that did not answer twice in a row is replaced, and
-// every pool carries traffic through the member with the best number. It
+// every pool prefers responsive UDP paths, then the best HTTPS median. It
 // returns how many members were replaced.
 //
 // The swap is soft, like a subscription reissue: new connections go to the
@@ -103,6 +103,9 @@ func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 		c.panelLog("Не удалось проверить состав пулов. Причина — %s", poolUpdateReason(err))
 	}
 	if err != nil || len(workers) == 0 {
+		if err == nil {
+			c.updateUDPMembers(nil, nil)
+		}
 		return 0, err
 	}
 	members := map[poolWorker][]string{}
@@ -127,6 +130,7 @@ func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 		members[w] = c.storePoolPings(w, observed, tried, targets.lookup(c.catalog()))
 	}
 	c.poolTried = tried
+	c.updateUDPMembers(workers, members)
 	// The numbers as just stored.
 	lookup := targets.lookup(c.catalog())
 	replaced, err := c.replaceSilentMembers(ctx, workers, members, lookup)
@@ -309,8 +313,7 @@ func (c *Controller) replaceSilentMembers(ctx context.Context, workers []poolWor
 	return len(fresh), nil
 }
 
-// pinBestMembers points every pool at its member with the best number: the
-// number every screen shows. A member whose last check failed has no number
+// pinBestMembers uses UDP health first, then the displayed HTTPS median. A member whose last check failed has no number
 // and is skipped; without any, the worker chooses by itself again.
 func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, members map[poolWorker][]string, lookup func(string) []models.Server, pin func(context.Context, xkeen.Runtime, string, int, string) error) map[poolWorker]string {
 	pinned := map[string]poolPin{}
@@ -326,10 +329,21 @@ func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, m
 			// An unreadable status socket is not a request to unpin the worker.
 			continue
 		}
+		c.mu.Lock()
+		stale := w.revision != c.poolRevision
+		scores := c.udp.penalties(members[w], lookup, time.Now())
+		c.mu.Unlock()
+		if stale {
+			continue
+		}
 		best, bestMs := "", 0
 		for _, id := range members[w] {
 			ms := shownLatency(lookup(id))
-			if ms > 0 && (best == "" || ms < bestMs || ms == bestMs && id == previous.member) {
+			if ms <= 0 {
+				continue
+			}
+			faster := ms < bestMs || ms == bestMs && id == previous.member
+			if best == "" || scores[id] < scores[best] || scores[id] == scores[best] && faster {
 				best, bestMs = id, ms
 			}
 		}

@@ -25,9 +25,10 @@ export function useStatus() {
     })
 }
 
-export function useServers() {
+export function useServers(refresh = false) {
     return useQuery({
         queryKey: ['servers'],
+        refetchInterval: refresh ? 20000 : false,
         queryFn: () =>
             api
                 .get<{ servers: Server[] }>('/api/servers')
@@ -35,9 +36,10 @@ export function useServers() {
     })
 }
 
-export function usePool() {
+export function usePool(refresh = false) {
     return useQuery({
         queryKey: ['pool'],
+        refetchInterval: refresh ? 20000 : false,
         queryFn: () => api.get<PoolStatus>('/api/pool'),
     })
 }

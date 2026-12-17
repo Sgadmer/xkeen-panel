@@ -1,4 +1,6 @@
+type DatagramState = 'pending' | 'ok' | 'retry' | 'failed' | 'blocked'
 export type Server = {
+    udp?: { quic: DatagramState; stun: DatagramState; checked_at: string }
     id: number
     name: string
     source_id?: string

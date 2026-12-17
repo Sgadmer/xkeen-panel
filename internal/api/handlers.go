@@ -260,6 +260,7 @@ func (h *Handlers) refreshPool(servers []models.Server) (xkeen.SyncResult, error
 
 // HandleGetServers — GET /api/servers
 type serverView struct {
+	UDP *cardcontroller.UDPStatus `json:"udp,omitempty"`
 	models.Server
 	PoolTag  string `json:"pool_tag,omitempty"`
 	TargetID string `json:"target_id,omitempty"`
@@ -275,7 +276,9 @@ func (h *Handlers) HandleGetServers(w http.ResponseWriter, r *http.Request) {
 	// In pool mode the active entry is the pinned node, not the server the pool was built from
 	if h.Cards != nil {
 		state, _ := h.Cards.Default(r.Context())
+		udp := h.Cards.PoolUDPStatus()
 		for i := range views {
+			views[i].UDP = udp[views[i].TargetID]
 			key := views[i].TargetID
 			views[i].Active = key != "" && state.Current == key && (state.CurrentSource == "" || state.CurrentSource == servers[i].SourceID)
 		}

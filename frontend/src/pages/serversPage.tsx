@@ -132,8 +132,8 @@ function countryOrder(value: string | null): CountryOrder {
 }
 
 export function ServersPage() {
-    const servers = useServers().data ?? []
-    const poolQuery = usePool()
+    const servers = useServers(true).data ?? []
+    const poolQuery = usePool(true)
     const pool = poolQuery.data
     const sources = useServerSources().data
     const status = useStatus().data
@@ -373,7 +373,8 @@ export function ServersPage() {
                 title={withCountryFlag(server.name, serverCountry(server))}
                 chips={<>
                     <ProtocolBadge protocol={server.protocol} className='' />
-                    {!!server.pool_tag && !serverExcluded(avoidCountries, server) && <Hint label='В автовыборе: роутер сам ведёт трафик через самый быстрый вариант пула'>
+                <PoolUDP udp={server.udp} />
+                    {!!server.pool_tag && !serverExcluded(avoidCountries, server) && <Hint label='В автовыборе: роутер сам выбирает вариант из пула'>
                         <IconWand aria-hidden className='size-[13px]' stroke={2.2} />
                     </Hint>}
                     {serverExcluded(avoidCountries, server) && <Hint label={avoidCountries.includes(PROVIDER_MODES)
@@ -478,7 +479,9 @@ export function ServersPage() {
                             title='Автовыбор'
                             footer={
                                 isAuto
-                                    ? 'Роутер проверяет серверы пула каждую минуту и ведёт трафик через сервер с лучшим числом. Число у сервера — средний из трёх последних замеров роутера, одно и то же на всех экранах. Если сервер дважды подряд не ответил, панель заменяет его в пуле.'
+                                    ? mihomo
+                                        ? 'Панель проверяет QUIC и STUN через каждый сервер активного пула. Нажмите UDP, чтобы увидеть результаты. Если проверка дважды не прошла, приоритет получит сервер с ответом. При равных условиях решает пинг.'
+                                        : 'Роутер выбирает доступный сервер по задержке.'
                                     : mihomo ? 'Выбор пула включит автоматический режим.' : 'Включите автовыбор, чтобы панель снова выбирала сервер сама.'
                             }
                         >
@@ -528,10 +531,10 @@ export function ServersPage() {
                                 </select>
                               </div>
                               <p id='auto-pool-scope-hint' className='mt-1 text-[13px] text-muted-foreground'>
-                                  {shownScope?.kind === 'source' ? 'Роутер выбирает самый быстрый сервер только из этой подписки.'
-                                      : shownScope?.kind === 'custom' ? 'Роутер выбирает самый быстрый сервер из вашего пула.'
-                                      : shownScope?.kind === 'country' ? 'Роутер выбирает самый быстрый сервер среди тех, которые в подписках помечены этой страной.'
-                                      : 'Роутер выбирает самый быстрый сервер из всех подписок. Можно выбрать пул одной подписки, свой пул или страну.'}
+                                  {shownScope?.kind === 'source' ? 'Роутер выбирает сервер только из этой подписки.'
+                                      : shownScope?.kind === 'custom' ? 'Роутер выбирает сервер из вашего пула.'
+                                      : shownScope?.kind === 'country' ? 'Роутер выбирает сервер из указанной страны.'
+                                      : 'Роутер выбирает сервер из всех подписок. Можно выбрать пул одной подписки, свой пул или страну.'}
                               </p>
                             </div>}
                             {mihomo && wholePool && (
@@ -790,6 +793,22 @@ function siteLabel(domains: string[]) {
         : domains[0]
 }
 
+function PoolUDP({ udp }: Pick<Server, 'udp'>) {
+    if (!udp) return null
+    const words = { ok: 'есть ответ', retry: 'повторная проверка', failed: 'нет ответа', pending: 'ожидание', blocked: 'закрыт профилем Vision' }
+    const states = [udp.quic, udp.stun]
+    const waiting = states.includes('pending')
+    const retry = states.includes('retry')
+    const count = states.filter(v => v === 'ok').length
+    const label = waiting ? 'Ожидается проверка UDP через этот сервер'
+        : `QUIC (UDP/443) — ${words[udp.quic]}. STUN (UDP/3478) — ${words[udp.stun]}. Проверка в ${new Date(udp.checked_at).toLocaleTimeString('ru-RU')}.`
+    return <Hint round={false} label={label}
+        className={cn('rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums',
+            waiting || retry ? 'bg-fill text-muted-foreground' : count === 2 ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning')}>
+        {waiting ? 'UDP …' : retry ? 'UDP ↻' : `UDP ${count}/2`}
+    </Hint>
+}
+
 function PoolRow({
     node,
     server,
@@ -829,6 +848,7 @@ function PoolRow({
             titleMuted={!!excludedUntil}
             chips={<>
                 {protocol && <ProtocolBadge protocol={protocol} className='' />}
+                <PoolUDP udp={server?.udp} />
                 {excludedUntil && <Hint label={`Не отвечал роутеру. Вернётся в пул в ${back}`} className='text-warning'>
                     <IconClockPause aria-hidden className='size-[13px]' stroke={2.2} />
                 </Hint>}
@@ -1072,7 +1092,7 @@ function ServerCard({ title, titleMuted, chips, source, note, noteTitle, check, 
                     {title}
                 </span>
                 {/* One block: when the name leaves no room it moves to the next line whole. */}
-                <span className='inline-flex shrink-0 items-center gap-1'>{chips}</span>
+                <span className='inline-flex max-w-full flex-wrap items-center gap-1'>{chips}</span>
             </div>
             {source && <span className='min-w-0 truncate text-[13px] text-muted-foreground' style={{ gridColumn: 1, gridRow: 2 }}>
                 {source}
@@ -1113,7 +1133,8 @@ function ServerRow({
             title={withCountryFlag(server.name, serverCountry(server))}
             chips={<>
                 <ProtocolBadge protocol={server.protocol} className='' />
-                {inPool && <Hint label='В автовыборе: роутер сам ведёт трафик через самый быстрый сервер пула'>
+                <PoolUDP udp={server.udp} />
+                {inPool && <Hint label='В автовыборе: роутер сам выбирает сервер из пула'>
                     <IconWand aria-hidden className='size-[13px]' stroke={2.2} />
                 </Hint>}
                 {countryExcluded && <Hint label='Локация исключена из автовыбора. Этот сервер можно выбрать только вручную'>

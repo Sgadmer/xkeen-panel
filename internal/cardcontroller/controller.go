@@ -69,6 +69,7 @@ type Controller struct {
 	guard                guardJournal
 	// «Все локации» servers the router could not reach: see pool_health.go.
 	silent silentMembers
+	udp    poolUDP
 	// Where the router's measurements are stored (see SetPingRecorder) and
 	// what the pool loop already took and decided: see pool_health.go.
 	recordPings  func(samples []models.Server, full bool)

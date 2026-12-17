@@ -128,7 +128,7 @@ export function ServiceRoutePicker({ id, serviceName, groups, probes, value, inh
                                             <span className='min-w-0 flex-1'>
                                                 <span className='block whitespace-pre-wrap font-semibold [overflow-wrap:anywhere]'>{group.title}</span>
                                                 {group.key === 'country' && <span className='block text-[13px] text-muted-foreground'>Выберите страну. Роутер сам подберёт в ней VPN-сервер.</span>}
-                                                {group.key === 'source' && <span className='block text-[13px] text-muted-foreground'>Выберите подписку. Роутер сам подберёт самый быстрый из её VPN-серверов.</span>}
+                                                {group.key === 'source' && <span className='block text-[13px] text-muted-foreground'>Выберите подписку. Роутер выберет сервер по доступности UDP и задержке.</span>}
                                                 {group.key === 'custom' &&<span className='block text-[13px] text-muted-foreground'>Выберите свой список VPN-серверов для этого сервиса.</span>}
                                                 {selectedGroup === group && <span className='block whitespace-pre-wrap text-[13px] text-primary [overflow-wrap:anywhere] dark:text-tint'>{selected?.label}</span>}
                                             </span>

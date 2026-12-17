@@ -169,7 +169,7 @@ function MultiPoolList({ initialId, probes }: { initialId: string | null; probes
         {notice && <p role='status' className='text-sm text-muted-foreground'>{notice}</p>}
         <ErrorNotice error={pools.error || sources.error} />
         <ProbeStatus probes={probes} />
-        <Group footer='Мультипул выбирает доступный VPN-сервер с наименьшей задержкой. Назначить пул отдельному сервису можно в разделе «Сервисы».'>
+        <Group footer='Мультипул учитывает доступность UDP и задержку VPN-сервера. Назначить пул отдельному сервису можно в разделе «Сервисы».'>
             {pools.isLoading && <Row label='Загружаем пулы…' />}
             {pools.data?.pools?.map(item => {
                 const selected = item.source_ids?.map(id => sources.data?.find(source => source.id === id)?.name || 'Удалённый источник')

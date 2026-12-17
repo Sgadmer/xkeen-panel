@@ -73,7 +73,18 @@ func TestMultiPoolWorkerUsesMeasuredMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	bal := mapOf(asSlice(mapOf(cfg["routing"])["balancers"])[0])
-	if bal["fallbackTag"] != workerBlock || mapOf(bal["strategy"])["type"] != "leastPing" {
+	// Before observatory has data the generated pool must use its only
+	// protected member. Guard outbounds may never be a direct fallback.
+	fallback, _ := bal["fallbackTag"].(string)
+	id := ServiceTargetID(models.Server{RawOutbound: raw})
+	found := false
+	for _, v := range asSlice(cfg["outbounds"]) {
+		out := mapOf(v)
+		if out["tag"] == fallback && out["protocol"] == "http" && permittedServiceOutbound(out) {
+			found = true
+		}
+	}
+	if !found || !IsProfileInternalTag(fallback) || fallback[69:] != "ob-member-"+id || mapOf(bal["strategy"])["type"] != "leastPing" {
 		t.Fatal("unprotected balancer fallback")
 	}
 	// Use a synthetic observation destination and accept a loopback HTTP client
