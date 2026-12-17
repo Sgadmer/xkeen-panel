@@ -931,6 +931,9 @@ func (c *Controller) drainChanged(ctx context.Context, p profile, changes map[st
 		// On the first reconciliation the policy classifier is checked again.
 		// Spare only flows that still belong to this exact card and crossed
 		// its verified old VPN endpoint. Never exempt DIRECT or a pending close.
+		if p.resumeFlows && !c.pending[id] && c.resumedPoolFlow(p, id, want, flow.Chains) {
+			continue
+		}
 		if previous := p.carried[id]; previous != "" && !slices.Contains(flow.Chains, "DIRECT") &&
 			(slices.Contains(flow.Chains, cardPrefix+id) || slices.Contains(flow.Chains, dedicatedGroup(id)) ||
 				slices.Contains(flow.Chains, cardPrefix+id+"-inherited")) && slices.Contains(flow.Chains, previous) {

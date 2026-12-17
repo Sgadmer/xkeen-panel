@@ -115,6 +115,7 @@ func (s *Server) Handler() http.Handler {
 		s.watchdog.LockChanges()
 		defer s.watchdog.UnlockChanges()
 		if err := s.subscription.UpdateLatencies(checked); err != nil {
+			s.watchdog.Log("[MIHOMO] Пул не обновлён. Не удалось сохранить замеры в каталоге серверов")
 			return err
 		}
 		if s.Cards != nil && s.Cards.Reconcile(ctx) != nil {

@@ -553,6 +553,12 @@ func (h *Handlers) HandleCheckServers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) HandleProbeJob(w http.ResponseWriter, r *http.Request) {
+	respond := func(status int, job sse.ProbeProgress) {
+		// A pool may be waiting after the job has finished, or even when
+		// there is no job at all (automatic replacement of silent servers).
+		job.PoolUpdatePending = h.Cards != nil && h.Cards.PoolUpdatePending()
+		writeJSON(w, status, job)
+	}
 	if r.Method == http.MethodPost {
 		job, err := h.startProbeJob(w, r)
 		if err != nil {
@@ -563,16 +569,16 @@ func (h *Handlers) HandleProbeJob(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, status, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusAccepted, job)
+		respond(http.StatusAccepted, job)
 		return
 	}
 	if r.Method == http.MethodDelete {
 		// A second press of the check button stops the run; what was
 		// measured before the stop is kept.
-		writeJSON(w, http.StatusOK, h.Checks.Cancel())
+		respond(http.StatusOK, h.Checks.Cancel())
 		return
 	}
-	writeJSON(w, http.StatusOK, h.Checks.Snapshot())
+	respond(http.StatusOK, h.Checks.Snapshot())
 }
 
 // Only the original empty body and {} mean "all". Accept exactly one selector

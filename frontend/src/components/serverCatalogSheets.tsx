@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
 import { Group, Row } from '@/components/ios'
 import { ServerSourceForm } from '@/components/serverSourceForm'
-import { GroupPing, ServerPing, type ServerProbes } from '@/components/serverProbe'
+import { GroupPing, ProbeStatus, ServerPing, type ServerProbes } from '@/components/serverProbe'
 import { poolGroup, sourceGroups, type ProbeGroup } from '@/lib/probeGroups'
 import { Sheet } from '@/components/sheet'
 import { useMultiPools, usePanelSettings, usePool, useServers, useServerSources } from '@/hooks/usePanelData'
@@ -68,7 +68,7 @@ function SourceList({ probes }: { probes: ServerProbes }) {
     return <>
         {notice && <p role='status' className='text-sm text-muted-foreground'>{notice}</p>}
         <ErrorNotice error={sources.error} />
-        {probes.error && <p role='alert' className='text-sm text-destructive'>{probes.error}</p>}
+        <ProbeStatus probes={probes} />
         <Group>
             {sources.isLoading && <Row label='Загружаем источники…' />}
             {sources.data?.map(item => <CatalogProbeRow key={item.id} name={item.name} group={groups.get(item.id)} probes={probes}
@@ -168,7 +168,7 @@ function MultiPoolList({ initialId, probes }: { initialId: string | null; probes
     return <>
         {notice && <p role='status' className='text-sm text-muted-foreground'>{notice}</p>}
         <ErrorNotice error={pools.error || sources.error} />
-        {probes.error && <p role='alert' className='text-sm text-destructive'>{probes.error}</p>}
+        <ProbeStatus probes={probes} />
         <Group footer='Мультипул выбирает доступный VPN-сервер с наименьшей задержкой. Назначить пул отдельному сервису можно в разделе «Сервисы».'>
             {pools.isLoading && <Row label='Загружаем пулы…' />}
             {pools.data?.pools?.map(item => {
@@ -312,7 +312,7 @@ function MultiPoolEditor({ pool, sources, active, onBack, onDone, probes }: {
                 </label>}
                 <Choice checked={selectedOnly} disabled={false} label='Показать только выбранные' onChange={() => setSelectedOnly(!selectedOnly)} />
             </div>
-            {probes.error && <p role='alert' className='py-2 text-sm text-destructive'>{probes.error}</p>}
+            <ProbeStatus probes={probes} className='py-2' />
             <div className='max-h-72 overflow-auto overscroll-contain divide-y divide-white/10'>
                 {matches.map(([key, server]) => {
                     const code = serverCountry(server)

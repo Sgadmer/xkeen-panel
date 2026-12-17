@@ -23,6 +23,17 @@ func maintainPools(ctx context.Context, cards *cardcontroller.Controller, watchd
 			return
 		case <-ticker.C:
 		}
+		if cards.PoolUpdatePending() {
+			if watchdog != nil {
+				watchdog.LockChanges()
+			}
+			retry, done := context.WithTimeout(ctx, 90*time.Second)
+			_ = cards.RetryPoolUpdate(retry) // the controller journals the result
+			done()
+			if watchdog != nil {
+				watchdog.UnlockChanges()
+			}
+		}
 		check, cancel := context.WithTimeout(ctx, 60*time.Second)
 		n, err := cards.MaintainPools(check)
 		cancel()

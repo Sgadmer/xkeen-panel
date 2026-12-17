@@ -149,6 +149,16 @@ func PruneCardProxies(rt Runtime, keep map[string]bool) error {
 	return PruneServiceProfiles(worker, keep)
 }
 
+// PruneIdleCardPools removes unused, speculative pool preparations when
+// the panel restarted with a full drain list and cannot commit a new set.
+func PruneIdleCardPools(rt Runtime, keep map[string]bool) error {
+	worker, err := cardWorkerRuntime(rt)
+	if err != nil {
+		return err
+	}
+	return pruneServiceProfiles(worker, keep, true)
+}
+
 func CheckCardServersHTTPS(rt Runtime, servers []models.Server, options ProbeOptions) ([]models.Server, error) {
 	worker, err := cardWorkerRuntime(rt)
 	if err != nil {

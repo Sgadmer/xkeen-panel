@@ -13,6 +13,7 @@ import { ServiceOrderControl, useServiceOrder } from '@/components/serviceOrder'
 import { PageTitle } from '@/components/ios'
 import { ServiceKillSwitch, serviceKillSwitch, useKillSwitch } from '@/components/killSwitch'
 import { ServiceRoutePicker } from '@/components/serviceRoutePicker'
+import { ProbeStatus } from '@/components/serverProbe'
 import { useStreamLatency } from '@/hooks/useStreamLatency'
 import { useMultiPools, usePanelSettings, useServers, useStatus } from '@/hooks/usePanelData'
 import { api } from '@/lib/api'
@@ -375,7 +376,7 @@ export function ServiceRoutesPage() {
             </div>
             {query.isPending && <p role='status'>Загружаем маршруты…</p>}
             {error && <p role='alert' className='rounded-xl bg-card p-4 text-destructive'>{error.message}</p>}
-            {probes.error && <p role='alert' className='px-1 text-sm text-destructive'>{probes.error}</p>}
+            <ProbeStatus probes={probes} className='px-1' />
             {notice.text && !notice.service && <p role='status' className='px-1 text-sm text-success'>{notice.text}</p>}
             {warning && <AiRouteWarning key={warning.serviceId + ':' + warning.targetId}
                 serviceName={warning.serviceName} targetLabel={warning.targetLabel} targetKind={warning.targetKind}

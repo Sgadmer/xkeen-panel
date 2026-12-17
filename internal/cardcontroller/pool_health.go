@@ -99,6 +99,9 @@ func (c *Controller) SetPingRecorder(record func(samples []models.Server, full b
 // call through the pool on each replacement.
 func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 	workers, err := c.runningPoolWorkers(ctx)
+	if err != nil {
+		c.panelLog("Не удалось проверить состав пулов. Причина — %s", poolUpdateReason(err))
+	}
 	if err != nil || len(workers) == 0 {
 		return 0, err
 	}
@@ -277,6 +280,9 @@ func (c *Controller) replaceSilentMembers(ctx context.Context, workers []poolWor
 	c.mu.Unlock()
 	if err != nil || p.pool(allPoolID) == nil {
 		c.silent.forget(fresh)
+		if err != nil {
+			c.panelLog("Не удалось прочитать состав пула. Причина — %s", poolUpdateReason(err))
+		}
 		return 0, err
 	}
 	// The check of the newcomers takes seconds; the rest of the panel must not
@@ -292,9 +298,13 @@ func (c *Controller) replaceSilentMembers(ctx context.Context, workers []poolWor
 		}
 		return nil
 	})
-	if err != nil {
+	if err = c.finishPoolUpdate(err); err != nil {
 		c.silent.forget(fresh)
 		return 0, err
+	}
+	if c.PoolUpdatePending() {
+		// Keep the failed probes in the ranking for the deferred refresh.
+		return 0, nil
 	}
 	return len(fresh), nil
 }
@@ -334,7 +344,7 @@ func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, m
 			c.upgradePoolWorkers(ctx)
 			continue
 		case err != nil:
-			log.Printf("Не удалось выбрать сервер пула: %v", err)
+			c.panelLog("Не удалось выбрать сервер пула. Причина — %s", poolUpdateReason(err))
 			continue
 		}
 		// Only an acknowledged pin may be reused or reported as a switch.
@@ -356,7 +366,7 @@ func (c *Controller) upgradePoolWorkers(ctx context.Context) {
 	defer c.mu.Unlock()
 	c.soft = true
 	defer func() { c.soft = false }()
-	if _, err := c.apply(ctx, "", "", nil); err != nil {
+	if _, err := c.apply(ctx, "", "", nil); c.finishPoolUpdate(err) != nil {
 		log.Printf("Не удалось перезапустить ядра пулов с каналом управления: %v", err)
 	}
 }

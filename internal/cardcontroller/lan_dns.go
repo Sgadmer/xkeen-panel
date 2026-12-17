@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"xkeen-panel/installer"
 	"xkeen-panel/internal/landns"
 	"xkeen-panel/internal/xkeen"
 )
@@ -442,7 +443,13 @@ func (c *Controller) RunLANDNS(ctx context.Context) {
 		server, err := landns.Listen(ctx, iface, lanDNSPort, r.resolve)
 		if err == nil {
 			c.lanDNS.listening.Store(true)
-			<-ctx.Done()
+			installer.WatchLANDNS(ctx, iface, func(family string, ok bool) {
+				if ok {
+					c.panelLog("DNS %s. Восстановлено перенаправление UDP/53 после изменения сетевых правил", family)
+				} else {
+					c.panelLog("DNS %s. Не удалось восстановить UDP/53. Проверьте порядок правил и наличие защитных блокировок", family)
+				}
+			})
 			c.lanDNS.listening.Store(false)
 			server.Close()
 			return

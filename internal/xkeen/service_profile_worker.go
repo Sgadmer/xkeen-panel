@@ -340,6 +340,10 @@ func prepareProfileWorker(rt Runtime, targetID string, server models.Server, tem
 // PruneServiceProfiles runs only after a successful main configuration commit.
 // It also removes orphaned preparations after the next panel reconciliation.
 func PruneServiceProfiles(rt Runtime, keep map[string]bool) error {
+	return pruneServiceProfiles(rt, keep, false)
+}
+
+func pruneServiceProfiles(rt Runtime, keep map[string]bool, poolsOnly bool) error {
 	root, err := serviceWorkerRoot(rt)
 	if err != nil {
 		return err
@@ -364,11 +368,23 @@ func PruneServiceProfiles(rt Runtime, keep map[string]bool) error {
 			failures = append(failures, e)
 			continue
 		}
+		skipped := false
 		for _, version := range versions {
 			if !version.IsDir() || !profileHashPattern.MatchString(version.Name()) {
 				continue
 			}
 			dir := filepath.Join(path, version.Name())
+			if poolsOnly {
+				// Before the first successful reconciliation only generated
+				// pools are identifiable. Leave ordinary workers, profile
+				// dependencies and unknown versions strictly alone.
+				var key struct{ APIPort int }
+				raw, err := os.ReadFile(filepath.Join(dir, "identity"))
+				if err != nil || json.Unmarshal(raw, &key) != nil || key.APIPort < 1 || key.APIPort > 65535 {
+					skipped = true
+					continue
+				}
+			}
 			if proc, ok := workerPID(dir); ok {
 				if err := proc.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 					failures = append(failures, err)
@@ -387,6 +403,9 @@ func PruneServiceProfiles(rt Runtime, keep map[string]bool) error {
 			if err := os.RemoveAll(dir); err != nil {
 				failures = append(failures, err)
 			}
+		}
+		if skipped {
+			continue
 		}
 		if err := os.Remove(path); err != nil {
 			failures = append(failures, err)

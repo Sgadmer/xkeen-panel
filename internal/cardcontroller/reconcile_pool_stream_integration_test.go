@@ -207,6 +207,31 @@ func checkPoolStream(t *testing.T, viaProxy bool) {
 		// automatic service defaults sharing the same worker as MATCH.
 		c = controller()
 	}
+	// Simulate four old workers still carrying open connections. Use the
+	// live stream as a witness for each slot. A retry must not need another
+	// manual probe, or carry a snapshot of a previous user selection.
+	for i := range maxRetired {
+		c.retire(fmt.Sprintf("%064x", i+1), original)
+	}
+	if got, _ := reconcile(); got != first || !c.PoolUpdatePending() || stream() != peer {
+		t.Fatal("busy pool did not preserve its active stream and mark a pending update")
+	}
+	prepare := c.prepare
+	c.prepare = func(xkeen.Runtime, string, models.Server) (xkeen.CardProxy, error) {
+		t.Fatal("prepared an extra worker while waiting for capacity")
+		return xkeen.CardProxy{}, nil
+	}
+	if err := c.RetryPoolUpdate(ctx); err != nil || !c.PoolUpdatePending() || stream() != peer {
+		t.Fatal("retried before a slot was free", err)
+	}
+	if err := c.Reconcile(ctx); err != nil || !c.PoolUpdatePending() {
+		t.Fatal("periodic refresh bypassed the capacity check", err)
+	}
+	c.prepare = prepare
+	delete(c.retired, fmt.Sprintf("%064x", 1))
+	if err := c.RetryPoolUpdate(ctx); err != nil || c.PoolUpdatePending() {
+		t.Fatal("release did not complete deferred update", err)
+	}
 	second, _ := reconcile()
 	if first == second {
 		t.Fatal("pool worker did not change")
@@ -220,5 +245,9 @@ func checkPoolStream(t *testing.T, viaProxy bool) {
 	}
 	if !c.retired[first].endpoints[original] || !c.liveWorkers[second] {
 		t.Fatal("old and new worker lifetimes not tracked")
+	}
+	c = controller()
+	if got, _ := reconcile(); got != second || !c.retired[first].endpoints[original] || stream() != peer {
+		t.Fatal("panel restart lost the old pool stream")
 	}
 }

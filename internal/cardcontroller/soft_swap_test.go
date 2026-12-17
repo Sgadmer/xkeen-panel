@@ -76,7 +76,7 @@ func TestRetiredWorkersAreCapped(t *testing.T) {
 	assign := map[string]string{defaultID: allPoolID}
 	p := profile{assigned: assign, api: coreAPI{base: api.URL, client: api.Client()}}
 	room := func() bool {
-		return c.roomForSwap(context.Background(), p, p, assign, map[string]string{cardPrefix + defaultID: next}, map[string]selector{cardPrefix + defaultID: {Now: prev}})
+		return c.blockedSwap(context.Background(), p, p, assign, map[string]string{cardPrefix + defaultID: next}, map[string]selector{cardPrefix + defaultID: {Now: prev}}) == nil
 	}
 	if room() || len(c.retired) != maxRetired || !c.retired["aaaa"].endpoints["endpoint"] {
 		t.Fatal("a fifth busy pool must wait, not evict the oldest stream")

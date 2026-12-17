@@ -20,7 +20,7 @@ import {
     IconWorldWww,
 } from '@tabler/icons-react'
 import { Hint } from '@/components/hint'
-import { checkInfo, type CheckInfo, GroupPing, ProbeButton, ServerProbe } from '@/components/serverProbe'
+import { checkInfo, type CheckInfo, GroupPing, ProbeButton, ProbeStatus, ServerProbe } from '@/components/serverProbe'
 import { poolGroup, type ProbeGroup } from '@/lib/probeGroups'
 import { ExcludedLocations } from '@/components/serverAutomation'
 import {
@@ -176,7 +176,7 @@ export function ServersPage() {
     } = useServerActions()
     const routeBusy = select.isPending || pin.isPending || auto.isPending || setScope.isPending || setPoolLimit.isPending
     const probes = useStreamLatency(servers)
-    const { check, stop, stopping, stopped, background, checking, error: checkError, progress, isPendingServer, latencyFor } = probes
+    const { check, stop, stopping, stopped, background, checking, progress, isPendingServer, latencyFor } = probes
     const [query, setQuery] = useState('')
     const { view: saved, change: changeView } = useServersView()
     const order = saved.country_order
@@ -442,11 +442,7 @@ export function ServersPage() {
                     }}>Скрыть</button>
                 </div>
             )}
-            {checkError && (
-                <p role='alert' className='px-4 text-[15px] text-destructive'>
-                    {checkError}
-                </p>
-            )}
+            <ProbeStatus probes={probes} className='px-4 text-[15px]' />
             {actionError && (
                 <p role='alert' className='px-4 text-[15px] text-destructive'>
                     {actionError}

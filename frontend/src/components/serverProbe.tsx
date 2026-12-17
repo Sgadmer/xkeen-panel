@@ -9,6 +9,19 @@ import type { Server } from '@/types'
 
 export type ServerProbes = ReturnType<typeof useStreamLatency>
 
+export function ProbeStatus({ probes, className, showError = true }: {
+    probes: ServerProbes
+    className?: string
+    showError?: boolean
+}) {
+    return <>
+        {showError && probes.error && <p role='alert' className={cn('text-sm text-destructive', className)}>{probes.error}</p>}
+        {probes.poolUpdatePending && <p role='status' className={cn('text-sm text-muted-foreground', className)}>
+            Обновление пула ожидает завершения активных соединений
+        </p>}
+    </>
+}
+
 // While a server is measured its old number gives way to a grey bar until
 // the new one arrives.
 function Latency({ measuring, ms }: { measuring: boolean; ms: number }) {

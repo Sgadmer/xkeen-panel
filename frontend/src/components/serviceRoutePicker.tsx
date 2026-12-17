@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { IconCheck, IconChevronDown, IconX } from '@tabler/icons-react'
-import { GroupPing, ServerPing, type ServerProbes } from '@/components/serverProbe'
+import { GroupPing, ProbeStatus, ServerPing, type ServerProbes } from '@/components/serverProbe'
 import type { RouteGroup } from '@/lib/serviceRouteOptions'
 import { cn } from '@/lib/utils'
 
@@ -100,7 +100,7 @@ export function ServiceRoutePicker({ id, serviceName, groups, probes, value, inh
                             <IconX aria-hidden className='size-5' />
                         </Dialog.Close>
                     </header>
-                    {probes.error && <p role='alert' className='px-4 py-2 text-sm text-destructive'>{probes.error}</p>}
+                    <ProbeStatus probes={probes} className='px-4 py-2' />
                     <div className='min-h-0 overflow-y-auto overscroll-contain bg-muted/40' onKeyDown={moveFocus}>
                       <div className='space-y-2.5 p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]'>
                         {(auto || allowInherited || allowDirect || missing) && <div className='divide-y overflow-hidden rounded-2xl border bg-card'>

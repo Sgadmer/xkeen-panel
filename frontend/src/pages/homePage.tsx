@@ -23,7 +23,7 @@ import {
     useUpdate,
 } from '@/hooks/usePanelData'
 import { useServerActions } from '@/hooks/useServerActions'
-import { ServerPing } from '@/components/serverProbe'
+import { ProbeStatus, ServerPing } from '@/components/serverProbe'
 import { useStreamLatency } from '@/hooks/useStreamLatency'
 import {
     countryName,
@@ -148,7 +148,7 @@ export function HomePage() {
                                 <ServerPing server={probeServer} probes={probes} disabled={pin.isPending || auto.isPending} />
                             </div>}
                         </div>
-                        {probeServer && probes.error && <p role='alert' className='text-sm text-destructive'>{probes.error}</p>}
+                        <ProbeStatus probes={probes} showError={!!probeServer} />
                         {(info.detail || routesDown) && <div className='grid gap-1 border-t border-white/10 pt-2.5 text-[14px]'>
                             {info.detail && <p className={toneText[info.tone]}>{info.label}. {info.detail}</p>}
                             {routesDown && <p className='text-destructive'>{routesDown}</p>}

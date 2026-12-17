@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { ProbeGroup } from '@/lib/probeGroups'
@@ -14,6 +14,8 @@ type ProbeJob = {
     ids: number[]
     results: { id: number; latency_ms: number }[]
     error?: string
+    /** An automatic pool change can outlive the check that triggered it. */
+    pool_update_pending?: boolean
 }
 
 const path = '/api/servers/check/job'
@@ -61,12 +63,16 @@ export function useStreamLatency(servers?: Server[]) {
     const job = status.data
     const run = job?.run
     const running = job?.running
+    const poolUpdatePending = !!job?.pool_update_pending
+    const wasPending = useRef(false)
     useEffect(() => {
-        if (!run || running) return
+        const poolUpdated = wasPending.current && !poolUpdatePending
+        wasPending.current = poolUpdatePending
+        if (!poolUpdated && (!run || running)) return
         for (const name of ['servers', 'pool', 'multipools', 'status', 'service-routes']) {
             void qc.invalidateQueries({ queryKey: [name] })
         }
-    }, [qc, run, running])
+    }, [qc, run, running, poolUpdatePending])
     const starting = starts.length > 0 && !running
     const selection = starting ? starts[0] : running && start.data?.run === run ? start.variables : undefined
     const startingIds = starting ? (Array.isArray(selection) ? selection : selection?.ids ?? [...byId.keys()]) : []
@@ -91,6 +97,7 @@ export function useStreamLatency(servers?: Server[]) {
         // The last run was stopped by the owner and nothing runs now.
         stopped: !running && !starting && !!job?.stopped,
         background: !!running && !!job?.background,
+        poolUpdatePending,
         checking: starting || !!running || status.isLoading,
         error:
             start.error?.message || stop.error?.message || status.error?.message || job?.error || '',

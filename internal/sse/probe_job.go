@@ -17,11 +17,12 @@ type Measurement struct {
 }
 
 type ProbeProgress struct {
-	Run     uint64        `json:"run"`
-	Running bool          `json:"running"`
-	IDs     []int         `json:"ids"`
-	Results []Measurement `json:"results"`
-	Error   string        `json:"error,omitempty"`
+	Run               uint64        `json:"run"`
+	Running           bool          `json:"running"`
+	IDs               []int         `json:"ids"`
+	Results           []Measurement `json:"results"`
+	Error             string        `json:"error,omitempty"`
+	PoolUpdatePending bool          `json:"pool_update_pending,omitempty"`
 	// Stopped marks a run the owner stopped; its finished measurements are kept.
 	Stopped bool `json:"stopped,omitempty"`
 	// Background marks a run the panel started itself.
@@ -291,7 +292,7 @@ func (j *ProbeJobs) execute(r *probeRun, servers []models.Server) {
 		// The run's own deadline may be spent or cancelled; saving gets its own.
 		saveCtx, saveCancel := context.WithTimeout(parent, 2*time.Minute)
 		if err = j.save(saveCtx, checked); errors.Is(err, ErrPoolUpdate) {
-			message = "Замеры сохранены. Обновить состав пула пока не удалось."
+			message = "Замеры сохранены. Пул не обновлён. Причина указана в событиях панели."
 		} else if err != nil {
 			message = "Проверка завершена, но сохранить замеры не удалось."
 		}

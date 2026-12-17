@@ -79,11 +79,14 @@ type Controller struct {
 	observePool func(ctx context.Context, rt xkeen.Runtime, id string, port int) (string, map[string]xkeen.PoolObservation)
 	pinMember   func(ctx context.Context, rt xkeen.Runtime, id string, port int, member string) error
 	// Automatic refresh only. An explicit policy or route edit stays strict.
-	soft        bool
-	retired     map[string]retiredWorker
-	retireSweep bool
-	liveWorkers map[string]bool     // workers of the last completed reload
-	poolDeps    map[string][]string // profile workers behind each live pool
+	soft         bool
+	retired      map[string]retiredWorker
+	poolsResumed bool
+	updates      poolUpdates
+	panelLogger  func(string, ...any)
+	retireSweep  bool
+	liveWorkers  map[string]bool     // workers of the last completed reload
+	poolDeps     map[string][]string // profile workers behind each live pool
 }
 
 // SetAutoPoolLimit uses the panel's existing router-wide capacity setting.
@@ -200,6 +203,7 @@ type profile struct {
 	probeURL    string
 	api         coreAPI
 	carried     map[string]string // old primary per card for this reconciliation only
+	resumeFlows bool
 }
 
 func (c *Controller) read() (profile, error) {
@@ -526,8 +530,9 @@ func (c *Controller) EnableServiceAutoDefault(ctx context.Context) (View, error)
 	})
 }
 func (c *Controller) Reconcile(ctx context.Context) error {
-	_, err := c.ReconcileMoves(ctx, nil)
-	return err
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.refreshPools(ctx)
 }
 
 // ReconcilePolicy applies an explicit country restriction immediately.
@@ -591,6 +596,12 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 		return View{}, err
 	}
 	chosen := maps.Clone(p.assigned) // the saved choices before a refresh re-points them
+	if !c.poolsResumed {
+		if err := c.resumeActivePools(ctx, p); err != nil {
+			return View{}, err
+		}
+		c.poolsResumed = true
+	}
 	previousRoutes := profile{isp: p.isp, doc: map[string]interface{}{"proxies": p.doc["proxies"], "proxy-groups": p.doc["proxy-groups"]}}
 	if withListener != nil {
 		if err = withListener(&p); err != nil {
@@ -697,7 +708,7 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 				return profiles[id], nil
 			})
 			if err != nil {
-				return View{}, err
+				return View{}, &poolStepError{err, "не удалось собрать профиль из серверов пула"}
 			}
 			workerID = xkeen.ServiceTargetID(s)
 			endpoint += "-" + workerID
@@ -726,11 +737,11 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	}
 	view, err := xkeen.ReadServiceRoutes(c.rt, servers)
 	if err != nil {
-		return View{}, err
+		return View{}, &poolStepError{err, "не удалось прочитать маршруты сервисов"}
 	}
 	expected, err := render(&p, view.Services, peers, defaultSourceAvailable)
 	if err != nil {
-		return View{}, err
+		return View{}, &poolStepError{err, "не удалось сформировать правила для маршрутов сервисов"}
 	}
 	// A metadata edit with a required target must not drop an unrelated,
 	// currently working guarded route if its worker cannot be prepared.
@@ -745,7 +756,7 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	}
 	countryGroups, err := c.renderCountryFilter(&p, servers)
 	if err != nil {
-		return View{}, err
+		return View{}, &poolStepError{err, "не удалось применить ограничения по странам"}
 	}
 	body, err := yaml.Marshal(p.doc)
 	if err != nil {
@@ -757,12 +768,14 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	_ = yaml.Unmarshal(p.raw, &original)
 	var candidate map[string]interface{}
 	_ = yaml.Unmarshal(body, &candidate)
-	if c.soft && !c.roomForSwap(ctx, p, previousRoutes, chosen, expected, selections) {
-		return View{}, errBusyPools
+	if c.soft {
+		if wait := c.blockedSwap(ctx, p, previousRoutes, chosen, expected, selections); wait != nil {
+			return View{}, wait
+		}
 	}
 	if !reflect.DeepEqual(original, candidate) || !groupsReady(selections, expected) || !countryGroups.ready(selections, nil) || !p.api.rulesReady(ctx, candidate) {
 		if err = c.install(ctx, p, body, candidate, selections, expected, countryGroups); err != nil {
-			return View{}, err
+			return View{}, &poolStepError{err, "не удалось применить новую конфигурацию Mihomo"}
 		}
 		c.poolRevision++
 		if !c.soft {
@@ -776,6 +789,7 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	}
 	changed := map[string]string{}
 	p.carried = make(map[string]string)
+	p.resumeFlows = c.soft && !c.autoFlowsChecked && p.switching == nil && !p.isp.Vacant
 	for _, service := range view.Services {
 		name := cardPrefix + service.ID
 		want := expected[name]

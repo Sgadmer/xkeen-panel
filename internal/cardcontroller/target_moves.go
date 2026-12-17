@@ -91,5 +91,11 @@ func (c *Controller) ReconcileMoves(ctx context.Context, moves []xkeen.TargetMov
 			return nil
 		}
 	}
-	return rebound, c.reconcile(ctx, follow)
+	// Subscription transactions must roll back on any failure. Never
+	// enqueue moves from a catalogue that the caller is about to restore.
+	err := c.reconcile(ctx, follow)
+	if err != nil {
+		c.panelLog("Не удалось применить маршруты подписки. Причина — %s", poolUpdateReason(err))
+	}
+	return rebound, err
 }

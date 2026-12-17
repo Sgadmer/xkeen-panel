@@ -15,6 +15,10 @@ case "$action" in
         case "${table:-}" in nat|mangle|filter) ;; *) exit 0 ;; esac
         case "${type:-}" in iptables|ip6tables) tools="$type" ;; *) exit 0 ;; esac
         ;;
+    repair)
+        # Periodic recovery can only restore mangle in one explicit family.
+        case "${type:-}" in iptables|ip6tables) tools="$type" ;; *) exit 2 ;; esac
+        ;;
     apply|check|remove|undo-udp) tools="iptables ip6tables" ;;
     *) exit 2 ;;
 esac
@@ -29,7 +33,7 @@ owned_rule() {
             while "$family_tool" -t "$tab" -C "$chain" "$@" 2>/dev/null; do
                 "$family_tool" -t "$tab" -D "$chain" "$@"
             done ;;
-        check) "$family_tool" -t "$tab" -C "$chain" "$@" ;;
+        check|repair) "$family_tool" -t "$tab" -C "$chain" "$@" ;;
         *)
             "$family_tool" -t "$tab" -C "$chain" "$@" 2>/dev/null ||
                 "$family_tool" -t "$tab" -I "$chain" 1 "$@" ;;
@@ -39,9 +43,8 @@ owned_rule() {
 # External UDP resolvers would otherwise hit the transparent proxy in mangle
 # before the DNS redirect in nat. Cover the forwarding path first. If the
 # redirect disappears, the packet must never continue out through the WAN.
-protect_udp() {
-    tool=$1
-    scope=$2
+udp_rule() {
+    operation=$1 tool=$2 scope=$3
     set -- -i "$iface" -p udp --dport 53 -m connmark --mark "$mark" \
         -m set ! --match-set xkeen_deny_mac src -m pkttype --pkt-type unicast \
         -m comment --comment xkp-dns-udp-v1
@@ -51,14 +54,103 @@ protect_udp() {
         v4) ;;
         *) exit 2 ;;
     esac
-    case "$action" in
-        remove|undo-udp)
+    case "$operation" in
+        remove)
+            owned_rule "$tool" mangle PREROUTING "$@" -m mark --mark "$mark" -j RETURN
             owned_rule "$tool" mangle xkeen "$@" -m mark --mark "$mark" -j RETURN
             owned_rule "$tool" filter FORWARD "$@" -j DROP ;;
-        *)
-            owned_rule "$tool" filter FORWARD "$@" -j DROP
-            owned_rule "$tool" mangle xkeen "$@" -m mark --mark "$mark" -j RETURN ;;
+        legacy)
+            # Migrate only the exact rule owned by the older hook.
+            if "$tool" -t mangle -C xkeen "$@" -m mark --mark "$mark" -j RETURN 2>/dev/null; then
+                "$tool" -t mangle -D xkeen "$@" -m mark --mark "$mark" -j RETURN
+            fi ;;
+        plan|check)
+            if [ "$table_name" = mangle ]; then
+                set -- "$@" -m mark --mark "$mark" -j RETURN
+            else
+                set -- "$@" -j DROP
+            fi
+            if [ "$operation" = check ]; then
+                "$tool" -t "$table_name" -C "$chain_name" "$@"
+                return
+            fi
+            # All words come from literals and the validated bridge and mark.
+            if "$tool" -t "$table_name" -C "$chain_name" "$@" 2>/dev/null; then
+                present=$((present + 1))
+                deletes="$deletes
+-D $chain_name $*"
+            fi
+            inserts="$inserts
+-I $chain_name $position $*" ;;
     esac
+}
+
+# Keep the initial destination-only DROP rules (including the API guard) at
+# the head. Ignore our old DNS rules while counting those drops, but never
+# step over an ACCEPT, jump or any other rule. Only count a tag here; exact
+# membership is checked independently with -C before changing anything.
+forward_layout() {
+    snapshot=$("$1" -t filter -S FORWARD) || return 1
+    printf '%s\n' "$snapshot" | awk '
+        $1 == "-A" && $2 == "FORWARD" {
+            if ($0 ~ / --comment "?xkp-dns-udp-v1"? / && $0 ~ / -j DROP$/) {
+                dns++
+                if (other) misplaced = 1
+            } else if (!other && NF == 6 && $3 == "-d" && $5 == "-j" && $6 == "DROP") {
+                leading++
+                if (dns) misplaced = 1
+            } else other = 1
+        }
+        END { print leading + 1, dns + 0, misplaced + 0 }
+    '
+}
+
+# XKeen recreates its own chain on a schedule, independently of NDM.
+# Return to NAT immediately before the trailing XKeen jumps. No firmware
+# rule may be skipped, and RETURN must retain the built-in ACCEPT policy.
+prerouting_layout() {
+    snapshot=$("$1" -t mangle -S PREROUTING) || return 1
+    printf '%s\n' "$snapshot" | awk '
+        $0 == "-P PREROUTING ACCEPT" { policy = 1 }
+        $1 == "-A" && $2 == "PREROUTING" {
+            if ($0 ~ / --comment "?xkp-dns-udp-v1"? / && $0 ~ / -j RETURN$/) {
+                dns++
+                if (jumps) misplaced = 1
+            } else if ($(NF-1) == "-j" && $NF == "xkeen") {
+                jumps++
+            } else {
+                if (jumps) unsafe = 1
+                if (dns) misplaced = 1
+                leading++
+            }
+        }
+        END {
+            if (!policy || !jumps || unsafe) exit 1
+            print leading + 1, dns + 0, misplaced + 0
+        }
+    '
+}
+
+ensure_dns_rules() {
+    table_name=$2 chain_name=$3 layout_function=$4
+    layout=$("$layout_function" "$1")
+    position=${layout%% *}
+    tool=$1 present=0 wanted=0 deletes= inserts=
+    for scope in $scopes; do
+        wanted=$((wanted + 1))
+        udp_rule plan "$tool" "$scope"
+    done
+    # A foreign configuration, duplicate or contended -C must not cause
+    # deletion by index or insertion of another copy.
+    case "$layout" in "$position $present "*) ;; *) return 1 ;; esac
+    [ "$layout" != "$position $wanted 0" ] || return 0
+    case "$action:$table_name" in check:*|repair:filter) return 1 ;; esac
+    # Move only the exact tagged rules in a single table transaction.
+    printf '*%s%s%s\nCOMMIT\n' "$table_name" "$deletes" "$inserts" | "$tool-restore" --noflush
+    [ "$("$layout_function" "$tool")" = "$position $wanted 0" ] || return 1
+    for scope in $scopes; do
+        udp_rule check "$tool" "$scope"
+    done
 }
 
 redirect_dns() {
@@ -91,11 +183,16 @@ for family in $tools; do
     esac
     for scope in $scopes; do
         case "$action" in
-            remove|undo-udp) protect_udp "$family" "$scope" ;;
+            remove|undo-udp) udp_rule remove "$family" "$scope" ;;
         esac
         [ "$action" != undo-udp ] || continue
         redirect_dns "$family" udp "$scope"
         redirect_dns "$family" tcp "$scope"
-        [ "$action" = remove ] || protect_udp "$family" "$scope"
     done
+    case "$action" in remove|undo-udp) continue ;; esac
+    ensure_dns_rules "$family" filter FORWARD forward_layout
+    ensure_dns_rules "$family" mangle PREROUTING prerouting_layout
+    if [ "$action" = apply ]; then
+        for scope in $scopes; do udp_rule legacy "$family" "$scope"; done
+    fi
 done

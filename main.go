@@ -271,6 +271,9 @@ func main() {
 	// A reload may need to restore a working configuration after cancellation.
 	// Wait for all configuration-writing workers before replacing the panel.
 	var workers sync.WaitGroup
+	if cards != nil {
+		cards.SetPanelLogger(watchdog.Log)
+	}
 	workers.Add(3)
 	go func() { defer workers.Done(); watchdog.Start(ctx) }()
 	go func() { defer workers.Done(); sites.Run(ctx) }()

@@ -2,7 +2,7 @@ package cardcontroller
 
 import (
 	"context"
-	"errors"
+	"crypto/sha256"
 	"slices"
 	"sort"
 	"strings"
@@ -35,7 +35,14 @@ type retiredWorker struct {
 	until     time.Time
 }
 
-var errBusyPools = errors.New("обновление пула отложено до завершения открытых соединений")
+type deferredSwap struct {
+	proposed map[string]retiredWorker
+	profile  [32]byte
+}
+
+func (*deferredSwap) Error() string {
+	return "обновление пула отложено до завершения открытых соединений"
+}
 
 func (p profile) hasPoolEndpoint(key string) bool {
 	for _, raw := range list(p.doc["proxies"]) {
@@ -147,7 +154,7 @@ func (c *Controller) retainRoute(p, prior profile, chosen map[string]string, ser
 
 // Under memory pressure defer the next automatic reload instead of evicting
 // a worker carrying a call. Shared routes count once, idle workers don't count.
-func (c *Controller) roomForSwap(ctx context.Context, p, prior profile, chosen, expected map[string]string, live map[string]selector) bool {
+func (c *Controller) blockedSwap(ctx context.Context, p, prior profile, chosen, expected map[string]string, live map[string]selector) *deferredSwap {
 	proposed := map[string]retiredWorker{}
 	for name, want := range expected {
 		service, ok := strings.CutPrefix(name, cardPrefix)
@@ -160,29 +167,67 @@ func (c *Controller) roomForSwap(ctx context.Context, p, prior profile, chosen, 
 		}
 	}
 	if len(proposed) == 0 || len(proposed)+len(c.retired) <= maxRetired {
-		return true
+		return nil
 	}
 	chains, known := c.openChains(ctx, p.api)
 	keep := map[string]bool{}
 	for _, id := range c.stillUsed(chains, known, time.Now()) {
 		keep[id] = true
 	}
-	busy := len(c.retired)
-	for id, item := range proposed {
-		if _, exists := c.retired[id]; !exists && (!known || item.used(chains)) {
-			busy++
+	wait := &deferredSwap{proposed: proposed, profile: sha256.Sum256(p.raw)}
+	if wait.fits(c.retired, chains, known, time.Now()) {
+		return nil
+	}
+	if len(c.pending) == 0 && known && c.liveWorkers == nil {
+		// A full drain list can prevent the first commit after a restart.
+		// Keep every worker referenced by disk, the live core or a flow.
+		// Never infer that other kinds of worker are idle before a commit.
+		protect := func(name string) {
+			parts := strings.Split(strings.TrimPrefix(name, nodePrefix), "-")
+			if strings.HasPrefix(name, nodePrefix) && len(parts) == 2 && validHash(parts[0]) && validHash(parts[1]) {
+				keep[parts[1]] = true
+			}
 		}
-	}
-	if busy <= maxRetired {
-		return true
-	}
-	if c.liveWorkers != nil && len(c.pending) == 0 {
+		for _, node := range list(prior.doc["proxies"]) {
+			protect(str(object(node)["name"]))
+		}
+		for name := range live {
+			protect(name)
+		}
+		for _, chain := range chains {
+			for _, hop := range chain {
+				protect(hop)
+			}
+		}
+		if err := xkeen.PruneIdleCardPools(c.rt, keep); err != nil {
+			c.panelLog("Не удалось освободить ресурсы неиспользуемых пулов. Причина — %s", poolUpdateReason(err))
+		}
+	} else if c.liveWorkers != nil && len(c.pending) == 0 && known {
 		for id := range c.liveWorkers {
 			keep[id] = true
 		}
 		_ = xkeen.PruneCardProxies(c.rt, keep)
 	}
-	return false
+	return wait
+}
+
+// Check both existing and proposed workers. The currently selected pool can
+// also become idle, making a swap possible with all four old slots occupied.
+func (w *deferredSwap) fits(retired map[string]retiredWorker, chains [][]string, known bool, now time.Time) bool {
+	busy := 0
+	for id, item := range retired {
+		if (item.until.IsZero() || now.Before(item.until)) && (!known || item.used(chains)) {
+			busy++
+		} else if next, ok := w.proposed[id]; ok && (!known || next.used(chains)) {
+			busy++
+		}
+	}
+	for id, item := range w.proposed {
+		if _, exists := retired[id]; !exists && (!known || item.used(chains)) {
+			busy++
+		}
+	}
+	return busy <= maxRetired
 }
 
 func addEndpoint(workers map[string]retiredWorker, worker, endpoint string) {
