@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -41,6 +42,7 @@ type View struct {
 
 type Controller struct {
 	lanDNS               lanDNSRuntime
+	poolChanged          atomic.Int64
 	traffic              *trafficRecorder
 	mu                   sync.Mutex
 	path                 string

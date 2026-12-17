@@ -283,6 +283,7 @@ func main() {
 	}()
 	if cards != nil {
 		go cards.RunLANDNS(ctx)
+		go cards.RunPathHealth(ctx, cfg.CheckURL, watchdog.SetPathHealth)
 		workers.Add(1)
 		go func() { defer workers.Done(); maintainCardRoutes(ctx, cards, watchdog) }()
 	}

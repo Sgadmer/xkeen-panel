@@ -120,6 +120,11 @@ func queryLANDoH(parent context.Context, client *http.Client, request []byte) ([
 		answer, err := lanDoHExchange(attempt, client, host, request)
 		stop()
 		if err == nil {
+			// HTTP 200 with DNS SERVFAIL is not success. Retry once on
+			// the same mandatory transport within the original deadline.
+			if i == 0 && answer[3]&15 == 2 {
+				continue
+			}
 			return answer, nil
 		}
 	}

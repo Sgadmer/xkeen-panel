@@ -33,6 +33,7 @@ export type Server = {
 }
 
 export type Status = {
+    paths?: { id: 'vpn' | 'proxy' | 'dns'; state: 'ok' | 'bad' | 'unknown'; checked: string; since?: string; recovered?: string; latency_ms?: number }[]
     connected: boolean
     internet: boolean
     proxy_checked: boolean

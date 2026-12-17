@@ -6,7 +6,10 @@ import { ApiError, api } from '@/lib/api'
 
 type Preset = { id: string; name: string; servers: string[] }
 type Dns = {
-    lan?: { listening: boolean; encrypted: number; local: number; failed: number }
+    lan?: { listening: boolean; encrypted: number; local: number; failed: number
+        load?: { active: number; peak: number; idle_tcp: number; waiting: number; vpn: number; proxy: number; local: number }
+        counts?: { cached: number; busy: number; tcp_full: number; timeout: number; invalid: number; servfail: number; other_code: number; slow: number; no_route: number; upstream: number }
+    }
     mode: 'router' | 'secure'
     preset?: string
     servers?: string[]
@@ -57,7 +60,22 @@ export function MihomoDns() {
             hint='Для внешних имён используется DNS через HTTPS по маршруту VPN. Локальные имена и прямые доменные исключения обрабатывает роутер.' />
         <Row label='Ответы через VPN' detail={String(data.lan.encrypted)} />
         <Row label='Ответы роутера' detail={String(data.lan.local)} />
-        <Row label='Ошибки пересылки' detail={String(data.lan.failed)} hint='Если защищённый маршрут недоступен, запрос не повторяется напрямую.' />
+        {data.lan.load && <>
+            <Row label='Активные запросы' detail={`${data.lan.load.active} из 32`}
+                hint={`VPN ${data.lan.load.vpn} · С прокси ${data.lan.load.proxy} · Роутер ${data.lan.load.local} · В очереди ${data.lan.load.waiting} · Максимум ${data.lan.load.peak}`} />
+            <Row label='Ожидающие TCP-соединения' detail={String(data.lan.load.idle_tcp)} />
+        </>}
+        {data.lan.counts && <>
+            <Row label='Ответы из кэша' detail={String(data.lan.counts.cached)} hint='До 10 секунд в пределах одного маршрута и срока действия записи.' />
+            <Row label='Отказы при перегрузке' detail={String(data.lan.counts.busy + data.lan.counts.tcp_full)} />
+            <Row label='Дольше секунды' detail={String(data.lan.counts.slow)} />
+            <Row label='Истекло время ожидания' detail={String(data.lan.counts.timeout)} />
+            <Row label='Ошибки пересылки' detail={String(data.lan.counts.upstream)} />
+            <Row label='Нет доступного маршрута' detail={String(data.lan.counts.no_route)} />
+            <Row label='Ошибки ответа' detail={String(data.lan.counts.servfail + data.lan.counts.other_code + data.lan.counts.invalid)}
+                hint={`SERVFAIL ${data.lan.counts.servfail} · Другие коды ${data.lan.counts.other_code} · Некорректный пакет ${data.lan.counts.invalid}`} />
+        </>}
+        <Row label='Всего ошибок' detail={String(data.lan.failed)} hint='Если защищённый маршрут недоступен, запрос не повторяется напрямую.' />
         <Row label='Обновить счётчики' disabled={query.isFetching} onClick={() => void query.refetch()} tone='tint' />
     </Group>
     if (data.foreign) {

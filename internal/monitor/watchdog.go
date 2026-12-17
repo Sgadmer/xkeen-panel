@@ -28,6 +28,7 @@ const (
 )
 
 type Watchdog struct {
+	paths        []models.PathHealth
 	config       *models.Config
 	subscription *xkeen.SubscriptionManager
 	detector     *xkeen.Detector
@@ -219,6 +220,15 @@ func (w *Watchdog) publishStatus() {
 	}
 }
 
+// SetPathHealth publishes a separate, observational status. It must never
+// advance fail counters or trigger a pool rotation.
+func (w *Watchdog) SetPathHealth(next []models.PathHealth) {
+	w.mu.Lock()
+	w.paths = append([]models.PathHealth(nil), next...)
+	w.mu.Unlock()
+	w.publishStatus()
+}
+
 // Start runs the watchdog loop until ctx is cancelled.
 func (w *Watchdog) Start(ctx context.Context) {
 	// Open the log file
@@ -228,7 +238,9 @@ func (w *Watchdog) Start(ctx context.Context) {
 		if err != nil {
 			log.Printf("Не удалось открыть лог-файл: %v", err)
 		} else {
+			w.mu.Lock()
 			w.logFile = f
+			w.mu.Unlock()
 		}
 	}
 
@@ -250,9 +262,12 @@ func (w *Watchdog) Start(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			log.Printf("Watchdog остановлен")
+			w.mu.Lock()
 			if w.logFile != nil {
 				w.logFile.Close()
+				w.logFile = nil
 			}
+			w.mu.Unlock()
 			return
 		case <-ticker.C:
 			w.check(false)
@@ -1022,10 +1037,11 @@ func (w *Watchdog) writeLog(format string, args ...interface{}) {
 	if len(w.logs) > 500 {
 		w.logs = w.logs[len(w.logs)-500:]
 	}
+	file := w.logFile
 	w.mu.Unlock()
 
-	if w.logFile != nil {
-		w.logFile.WriteString(msg + "\n")
+	if file != nil {
+		file.WriteString(msg + "\n")
 	}
 
 	if w.eventBus != nil {
@@ -1054,6 +1070,7 @@ func (w *Watchdog) GetStatus() models.Status {
 	}
 
 	status := models.Status{
+		Paths:          w.paths,
 		Connected:      w.connected && !restarting,
 		Internet:       w.internet,
 		ProxyChecked:   w.proxyChecked,

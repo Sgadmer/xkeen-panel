@@ -26,7 +26,7 @@ func TestLANDoHBoundedExchange(t *testing.T) {
 	packet := lanUpstreamFixtureQuery()
 	answer := bytes.Clone(packet)
 	answer[2] |= 0x80
-	for _, mode := range []string{"success", "retry", "redirect", "bad-id", "query", "short", "oversized", "bad-type", "transport"} {
+	for _, mode := range []string{"success", "retry", "servfail", "redirect", "bad-id", "query", "short", "oversized", "bad-type", "transport"} {
 		t.Run(mode, func(t *testing.T) {
 			calls := 0
 			client := &http.Client{Transport: exitLookupTransport(func(req *http.Request) (*http.Response, error) {
@@ -44,6 +44,10 @@ func TestLANDoHBoundedExchange(t *testing.T) {
 				status := http.StatusOK
 				h := http.Header{"Content-Type": {lanDoHMediaType}}
 				switch mode {
+				case "servfail":
+					if calls == 1 {
+						body[3] |= 2
+					}
 				case "retry":
 					if calls == 1 {
 						status = 503
@@ -67,8 +71,8 @@ func TestLANDoHBoundedExchange(t *testing.T) {
 				return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(bytes.NewReader(body))}, nil
 			}), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 			got, err := queryLANDoH(t.Context(), client, packet)
-			if mode == "success" || mode == "retry" {
-				if err != nil || !bytes.Equal(got, answer) || calls != map[string]int{"success": 1, "retry": 2}[mode] {
+			if mode == "success" || mode == "retry" || mode == "servfail" {
+				if err != nil || !bytes.Equal(got, answer) || calls != map[string]int{"success": 1, "retry": 2, "servfail": 2}[mode] {
 					t.Fatal("bad answer or retry", err)
 				}
 			} else if got != nil || err != errLANDoH || calls != 2 {

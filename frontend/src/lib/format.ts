@@ -120,6 +120,11 @@ export function statusInfo(s?: Status, killSwitch?: boolean): StatusInfo {
         if (s.current_server === 'REJECT') return { label: 'Заблокировано', tone: 'warn', detail: s.selective ? 'Адреса из Re:filter заблокированы.' : 'Остальные сайты заблокированы.' }
         return { label: 'Проверка VPN недоступна', tone: 'warn' }
     }
+    const problem = s.paths?.find(p => p.state === 'bad')
+    if (s.connected && problem) {
+        const label = { vpn: 'VPN не ответил', proxy: 'Прокси не ответил', dns: 'Ошибка DNS' }[problem.id]
+        return { label, tone: 'warn', detail: 'Не прошла контрольная проверка. Подробности в разделе «Диагностика».' }
+    }
     if (s.connected && s.proxy_checked) return { label: vpn + ' работает', tone: 'good' }
     if (s.connected) return { label: 'Не подтверждено', tone: 'warn' }
     if (!s.internet) return { label: 'Нет интернета у провайдера', tone: 'bad', detail: 'Роутер не выходит в интернет даже напрямую — VPN тут ни при чём.' }

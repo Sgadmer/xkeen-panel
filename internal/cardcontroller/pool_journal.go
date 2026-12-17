@@ -80,6 +80,9 @@ func (c *Controller) recordPoolChoices(workers []poolWorker, observed, selected 
 		if prev.member == "" && observed[w] != "" {
 			prev = poolSelection{worker: w.id, member: observed[w], label: memberLabel(lookup(observed[w]))}
 		}
+		if prev.member != "" && prev.member != member {
+			c.poolChanged.Store(time.Now().Unix())
+		}
 		r := c.traffic
 		if prev.member == "" || prev.member == member || r == nil || r.record == nil || r.active == nil || !r.active() {
 			continue

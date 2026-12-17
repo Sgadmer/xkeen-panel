@@ -27,19 +27,28 @@ const lanDNSPort = 11553
 type lanDNSRuntime struct {
 	listening             atomic.Bool
 	remote, local, failed atomic.Uint64
+	server                atomic.Pointer[landns.Server]
+
+	stats dnsStats
 }
 type lanDNSStatus struct {
-	Listening bool   `json:"listening"`
-	Encrypted uint64 `json:"encrypted"`
-	Local     uint64 `json:"local"`
-	Failed    uint64 `json:"failed"`
+	Listening bool        `json:"listening"`
+	Encrypted uint64      `json:"encrypted"`
+	Local     uint64      `json:"local"`
+	Failed    uint64      `json:"failed"`
+	Load      landns.Load `json:"load"`
+	Counts    dnsCounts   `json:"counts"`
 }
 
 func (r *lanDNSRuntime) status(doc map[string]interface{}) *lanDNSStatus {
 	if doc[lanDNSKey] == nil && !r.listening.Load() {
 		return nil
 	}
-	return &lanDNSStatus{r.listening.Load(), r.remote.Load(), r.local.Load(), r.failed.Load()}
+	v := &lanDNSStatus{Listening: r.listening.Load(), Encrypted: r.remote.Load(), Local: r.local.Load(), Failed: r.failed.Load(), Counts: r.stats.snapshot()}
+	if server := r.server.Load(); server != nil {
+		v.Load = server.Load()
+	}
+	return v
 }
 
 type lanDNSRule struct {
@@ -47,8 +56,10 @@ type lanDNSRule struct {
 	match  func(string) bool
 }
 type lanDNSPlan struct {
+	cache     landns.Cache
 	rules     []lanDNSRule
 	clients   map[string]*http.Client
+	paths     map[string]dnsPath
 	localName string
 }
 
@@ -225,7 +236,7 @@ func (a *lanDNSAssets) compile(dir string, p profile) (*lanDNSPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := &lanDNSPlan{clients: map[string]*http.Client{}}
+	plan := &lanDNSPlan{clients: map[string]*http.Client{}, paths: map[string]dnsPath{}}
 	cfg := object(p.doc[lanDNSKey])
 	if h := str(cfg["panel"]); validServiceDomain(h) && strings.Contains(h, ".") {
 		plan.localName = h
@@ -266,6 +277,11 @@ func (a *lanDNSAssets) compile(dir string, p profile) (*lanDNSPlan, error) {
 			byHop[key] = client
 		}
 		plan.clients[tag] = client
+		kind := landns.VPN
+		if proxy {
+			kind = landns.Proxy
+		}
+		plan.paths[tag] = dnsPath{key, kind}
 		targets[tag] = tag
 		return tag
 	}
@@ -359,7 +375,6 @@ type lanDNSResolver struct {
 	assets lanDNSAssets
 	plan   *lanDNSPlan
 	file   os.FileInfo
-	stats  *lanDNSRuntime
 }
 
 func (r *lanDNSResolver) current() (*lanDNSPlan, error) {
@@ -389,33 +404,29 @@ func (r *lanDNSResolver) current() (*lanDNSPlan, error) {
 	return plan, nil
 }
 
-func (r *lanDNSResolver) resolve(ctx context.Context, name string, wire []byte) (answer []byte, err error) {
-	defer func() {
-		if err != nil {
-			r.stats.failed.Add(1)
-		}
-	}()
+type dnsPath struct {
+	key  string
+	kind landns.Kind
+}
+
+func (r *lanDNSResolver) route(name string) landns.Route {
 	plan, err := r.current()
 	if err != nil {
-		return nil, err
+		return landns.Route{}
 	}
 	tag := plan.target(name)
 	if tag == dnsLocal {
-		answer, err = askRouter(ctx, wire)
-		if err == nil {
-			r.stats.local.Add(1)
-		}
-		return
+		return landns.Route{Kind: landns.Local, Key: dnsLocal, Resolve: func(ctx context.Context, _ string, wire []byte) ([]byte, error) {
+			return askRouter(ctx, wire)
+		}}
 	}
-	client := plan.clients[tag]
+	client, path := plan.clients[tag], plan.paths[tag]
 	if client == nil {
-		return nil, errLANDoH
+		return landns.Route{}
 	}
-	answer, err = queryLANDoH(ctx, client, wire)
-	if err == nil {
-		r.stats.remote.Add(1)
-	}
-	return
+	return landns.Route{Cache: &plan.cache, Kind: path.kind, Key: path.key, Resolve: func(ctx context.Context, _ string, wire []byte) ([]byte, error) {
+		return queryLANDoH(ctx, client, wire)
+	}}
 }
 
 // RunLANDNS is opt-in. Invalid input or a port conflict must not take down
@@ -431,7 +442,7 @@ func (c *Controller) RunLANDNS(ctx context.Context) {
 	if cfg["version"] != 1 || !regexp.MustCompile("^br[0-9]{1,3}$").MatchString(iface) {
 		return
 	}
-	r := &lanDNSResolver{reader: reader, iface: iface, stats: &c.lanDNS}
+	r := &lanDNSResolver{reader: reader, iface: iface}
 	defer func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -440,10 +451,21 @@ func (c *Controller) RunLANDNS(ctx context.Context) {
 		}
 	}()
 	for ctx.Err() == nil {
-		server, err := landns.Listen(ctx, iface, lanDNSPort, r.resolve)
+		server, err := landns.Listen(ctx, iface, lanDNSPort, nil, landns.Policy{Plan: r.route, Observe: c.lanDNS.observe})
 		if err == nil {
+			c.lanDNS.server.Store(server)
+
 			c.lanDNS.listening.Store(true)
-			installer.WatchLANDNS(ctx, iface, func(family string, ok bool) {
+			watch, stop := context.WithCancel(ctx)
+			go func() { <-server.Done(); stop() }()
+			go installer.WatchForward(watch, iface, func(ok bool) {
+				if ok {
+					c.panelLog("Защита UDP при обновлении сетевых правил восстановлена")
+				} else {
+					c.panelLog("Не удалось подтвердить защиту UDP. Проверьте правила XKeen и ограничения по портам")
+				}
+			})
+			installer.WatchLANDNS(watch, iface, func(family string, ok bool) {
 				if ok {
 					c.panelLog("DNS %s. Восстановлено перенаправление UDP/53 после изменения сетевых правил", family)
 				} else {
@@ -451,8 +473,13 @@ func (c *Controller) RunLANDNS(ctx context.Context) {
 				}
 			})
 			c.lanDNS.listening.Store(false)
+			c.lanDNS.server.Store(nil)
+
+			stop()
 			server.Close()
-			return
+			if ctx.Err() == nil {
+				c.panelLog("Служба DNS прервана. Повторный запуск через 5 с")
+			}
 		}
 		select {
 		case <-ctx.Done():

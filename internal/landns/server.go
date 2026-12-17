@@ -25,16 +25,19 @@ const (
 type resolver = func(context.Context, string, []byte) ([]byte, error)
 
 type Server struct {
-	ctx       context.Context
-	cancel    context.CancelFunc
-	closeOnce sync.Once
-	wg        sync.WaitGroup
-	udp       []*net.UDPConn
-	tcp       []*net.TCPListener
-	allow     func(netip.Addr) bool
-	resolve   resolver
-	clients   chan struct{}
-	pending   chan struct{}
+	ctx        context.Context
+	cancel     context.CancelFunc
+	closeOnce  sync.Once
+	wg         sync.WaitGroup
+	udp        []*net.UDPConn
+	tcp        []*net.TCPListener
+	allow      func(netip.Addr) bool
+	resolve    resolver
+	tcpClients chan struct{}
+	preparing  chan struct{}
+	policy     Policy
+	limits     capacity
+	pending    chan struct{}
 }
 
 func validSource(addr netip.Addr, local []netip.Prefix) bool {
@@ -58,8 +61,8 @@ func validSource(addr netip.Addr, local []netip.Prefix) bool {
 
 // Listen requires both address families and transports. No socket is exposed
 // before its device binding is installed. Cancel ctx or call Close to stop.
-func Listen(ctx context.Context, iface string, port int, resolve func(context.Context, string, []byte) ([]byte, error)) (*Server, error) {
-	if iface == "" || port < 1 || port > 65535 || resolve == nil {
+func Listen(ctx context.Context, iface string, port int, resolve resolver, options ...Policy) (*Server, error) {
+	if iface == "" || port < 1 || port > 65535 || len(options) > 1 || (resolve == nil && (len(options) == 0 || options[0].Plan == nil)) {
 		return nil, errors.New("не заданы параметры DNS для локальной сети")
 	}
 	config, err := deviceConfig(iface)
@@ -83,13 +86,16 @@ func Listen(ctx context.Context, iface string, port int, resolve func(context.Co
 		local = append(local, p)
 	}
 	return listen(ctx, config, []netip.Addr{netip.IPv4Unspecified(), netip.IPv6Unspecified()}, port,
-		func(a netip.Addr) bool { return validSource(a, local) }, resolve)
+		func(a netip.Addr) bool { return validSource(a, local) }, resolve, options...)
 }
 
 // Only package tests pass loopback addresses, an unbound config and port zero.
-func listen(parent context.Context, config net.ListenConfig, hosts []netip.Addr, port int, allow func(netip.Addr) bool, resolve resolver) (*Server, error) {
+func listen(parent context.Context, config net.ListenConfig, hosts []netip.Addr, port int, allow func(netip.Addr) bool, resolve resolver, options ...Policy) (*Server, error) {
 	ctx, cancel := context.WithCancel(parent)
-	s := &Server{ctx: ctx, cancel: cancel, allow: allow, resolve: resolve, clients: make(chan struct{}, maxClients), pending: make(chan struct{}, maxClients)}
+	s := &Server{ctx: ctx, cancel: cancel, allow: allow, resolve: resolve, tcpClients: make(chan struct{}, maxClients), preparing: make(chan struct{}, 2*maxClients), pending: make(chan struct{}, maxClients)}
+	if len(options) > 0 {
+		s.policy = options[0]
+	}
 	for _, host := range hosts {
 		family := "4"
 		if host.Is6() {
@@ -155,14 +161,14 @@ func (s *Server) serveUDP(pc *net.UDPConn) {
 			continue
 		}
 		select {
-		case s.clients <- struct{}{}:
+		case s.preparing <- struct{}{}:
 			packet := append([]byte(nil), buf[:n]...)
 			s.wg.Go(func() {
-				defer func() { <-s.clients }()
 				reply := s.answer(q, packet, true)
 				_, _ = pc.WriteToUDPAddrPort(reply, client)
 			})
 		default:
+			s.record(Unknown, Overload, 0)
 			_, _ = pc.WriteToUDPAddrPort(q.failure(buf[:n]), client)
 		}
 	}
@@ -180,15 +186,16 @@ func (s *Server) serveTCP(ln *net.TCPListener) {
 			continue
 		}
 		select {
-		case s.clients <- struct{}{}:
+		case s.tcpClients <- struct{}{}:
 			s.wg.Go(func() {
-				defer func() { <-s.clients }()
+				defer func() { <-s.tcpClients }()
 				defer conn.Close()
 				stop := context.AfterFunc(s.ctx, func() { conn.Close() })
 				defer stop()
 				s.handleTCP(conn)
 			})
 		default:
+			s.record(Unknown, TCPFull, 0)
 			conn.Close()
 		}
 	}
@@ -200,7 +207,10 @@ func (s *Server) handleTCP(conn *net.TCPConn) {
 		if conn.SetReadDeadline(time.Now().Add(idleTimeout)) != nil {
 			return
 		}
-		if _, err := io.ReadFull(conn, prefix[:]); err != nil {
+		s.limits.idle.Add(1)
+		_, readErr := io.ReadFull(conn, prefix[:])
+		s.limits.idle.Add(-1)
+		if readErr != nil {
 			return
 		}
 		n := int(binary.BigEndian.Uint16(prefix[:]))
@@ -229,41 +239,90 @@ func (s *Server) handleTCP(conn *net.TCPConn) {
 	}
 }
 
-// The callback has its own bound so that even a stalled resolver cannot
-// accumulate work after its clients time out. Never retry via the OS resolver.
+// The socket budget, classification workers and upstream calls are separate.
+// No slow network call can hold a classification slot. A callback ignoring
+// cancellation keeps its reservation until it actually returns.
 func (s *Server) answer(q question, packet []byte, udp bool) []byte {
-	select {
-	case s.pending <- struct{}{}:
-	default:
+	start := time.Now()
+	route, ok := s.reserve(q.name)
+	if udp {
+		<-s.preparing
+	}
+	if !ok && route.Kind != Unknown {
+		route, ok = s.wait(q.name, route)
+	}
+	if !ok {
+		issue := Overload
+		if route.Resolve == nil {
+			issue = NoRoute
+		}
+		s.record(route.Kind, issue, time.Since(start))
 		return q.failure(packet)
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, resolveTimeout)
 	defer cancel()
-	done := make(chan []byte, 1)
+	type result struct {
+		b     []byte
+		issue Issue
+	}
+	done := make(chan result, 1)
 	go func() {
-		var reply []byte
+		res := result{issue: Upstream}
 		defer func() {
 			if recover() != nil {
-				reply = nil
+				res = result{issue: Upstream}
 			}
-			<-s.pending
-			done <- reply
+			s.release(route)
+			done <- res
 		}()
-		var err error
-		reply, err = s.resolve(ctx, q.name, q.upstreamPacket(packet))
+		wire := q.upstreamPacket(packet)
+		if route.Cache != nil {
+			if hit := route.Cache.Get(route.Key, wire, time.Now()); hit != nil {
+				res = result{b: hit, issue: Cached}
+				return
+			}
+		}
+		reply, err := route.Resolve(ctx, q.name, wire)
+		if errors.Is(err, context.DeadlineExceeded) {
+			res.issue = Timeout
+			return
+		}
 		if err != nil {
-			reply = nil
+			return
+		}
+		if !q.matches(reply) {
+			res.issue = Invalid
+			return
+		}
+		res = result{b: reply}
+		switch reply[3] & 15 {
+		case 0:
+			if route.Cache != nil && ctx.Err() == nil {
+				route.Cache.Put(route.Key, wire, reply, time.Now())
+			}
+		case 3: // NXDOMAIN is a valid negative answer.
+		case 2:
+			res.issue = ServFail
+		default:
+			res.issue = OtherCode
 		}
 	}()
 	select {
-	case reply := <-done:
-		if ctx.Err() == nil && q.matches(reply) {
-			if udp && len(reply) > q.udpSize {
-				return q.truncated(packet, reply)
+	case res := <-done:
+		if ctx.Err() == nil {
+			s.record(route.Kind, res.issue, time.Since(start))
+			if res.b == nil {
+				return q.failure(packet)
 			}
-			return reply
+			if udp && len(res.b) > q.udpSize {
+				return q.truncated(packet, res.b)
+			}
+			return res.b
 		}
 	case <-ctx.Done():
+	}
+	if s.ctx.Err() == nil {
+		s.record(route.Kind, Timeout, time.Since(start))
 	}
 	return q.failure(packet)
 }

@@ -2,6 +2,8 @@ package cardcontroller
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/url"
 	"sort"
 	"strings"
@@ -89,7 +91,15 @@ func (c *Controller) ProbeServiceRoutes(ctx context.Context, checkURL string) []
 					}
 				}
 				var result struct{ Delay int }
-				if p.api.request(ctx, "GET", path, nil, &result) == nil && result.Delay > 0 {
+				err := p.api.request(ctx, "GET", path, nil, &result)
+				var status apiResponseError
+				if err != nil && (!errors.As(err, &status) || status != http.StatusServiceUnavailable && status != http.StatusGatewayTimeout) {
+					// A controller error or retired worker is not an outage.
+					// Do not advance the watchdog's pool recovery counter.
+					results[i] = ServiceRouteHealth{}
+					return
+				}
+				if err == nil && result.Delay > 0 {
 					route.OK, route.Latency = true, result.Delay
 				}
 			}
@@ -97,7 +107,13 @@ func (c *Controller) ProbeServiceRoutes(ctx context.Context, checkURL string) []
 		}(i, endpoint)
 	}
 	wg.Wait()
-	return results
+	real := results[:0]
+	for _, route := range results {
+		if len(route.Services) > 0 {
+			real = append(real, route)
+		}
+	}
+	return real
 }
 
 func serviceTitle(id string) string {

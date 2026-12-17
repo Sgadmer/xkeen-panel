@@ -125,6 +125,18 @@ export function DiagnosticsPage() {
             </ProtectionWarning>}
             <div className='grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start'>
                 <div className='flex flex-col gap-5'>
+                    {!!s?.paths?.length && <Group title='Проверка соединения'
+                        footer='Каждые 20 секунд панель проверяет VPN, тот же маршрут с прокси, если он используется, и обработчик DNS. При сбое VPN состояние прокси может быть неизвестно. Эти проверки не переключают сервер.'>
+                        {s.paths.map(p => <Check key={p.id} verdict={p.state}
+                            label={{ vpn: 'VPN', proxy: 'VPN + Proxy', dns: 'Защищённый DNS' }[p.id]}
+                            detail={<span className='text-right'>
+                                {p.state === 'unknown' ? 'Нет данных' : p.state === 'bad' ? 'Нет ответа' : `${p.latency_ms} мс`}
+                                <span className='block text-xs text-muted-foreground'>
+                                    {p.since ? 'Сбой с ' : p.recovered ? 'Восстановлено в ' : 'Проверено в '}
+                                    {new Date(p.since ?? p.recovered ?? p.checked).toLocaleTimeString('ru-RU')}
+                                </span>
+                            </span>} />)}
+                    </Group>}
                     <Group
                         title='Проверки'
                         footer={

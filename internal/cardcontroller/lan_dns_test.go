@@ -1,7 +1,6 @@
 package cardcontroller
 
 import (
-	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,6 +30,14 @@ func TestLANPolicyUsesAssignedWorkerAndNoDirectFallback(t *testing.T) {
 	}
 	if name, through := p.dnsHop(cardPrefix + "github"); name != worker || through {
 		t.Fatal("individual VPN-only choice lost")
+	}
+	live := map[string]selector{worker: {Type: "Vless"}, exit: {Type: "Socks5"}, cardPrefix + defaultID: {Now: exit}}
+	if pair := p.pathTargets(live); pair.vpn != worker || pair.exit != exit || !pair.enabled {
+		t.Fatal("missing paired probe")
+	}
+	live[exit] = selector{Type: "Direct"}
+	if pair := p.pathTargets(live); pair.exit != "" {
+		t.Fatal("unsafe probe")
 	}
 	plan, err := (&lanDNSAssets{}).compile(t.TempDir(), p)
 	if err != nil {
@@ -65,14 +72,14 @@ func TestLANFailureDoesNotUseSystemDNS(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, _ := os.Stat(f)
-	r := lanDNSResolver{file: st, stats: &lanDNSRuntime{}, reader: &Controller{path: f}, plan: &lanDNSPlan{clients: map[string]*http.Client{}}}
-	if ans, err := r.resolve(context.Background(), "example.org", lanUpstreamFixtureQuery()); err == nil || ans != nil || r.stats.failed.Load() != 1 || r.stats.local.Load() != 0 {
+	r := lanDNSResolver{file: st, reader: &Controller{path: f}, plan: &lanDNSPlan{clients: map[string]*http.Client{}}}
+	if route := r.route("example.org"); route.Resolve != nil {
 		t.Fatal("no worker must mean no public answer")
 	}
 	if err := os.WriteFile(f, []byte("invalid profile replaced"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if ans, err := r.resolve(context.Background(), "example.org", lanUpstreamFixtureQuery()); err == nil || ans != nil || r.plan != nil {
+	if route := r.route("example.org"); route.Resolve != nil || r.plan != nil {
 		t.Fatal("stale plan in use")
 	}
 }

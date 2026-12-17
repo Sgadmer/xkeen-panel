@@ -106,10 +106,13 @@ func TestSelectPoolServersPrefersLiveNodes(t *testing.T) {
 	port := 0
 	fmt.Sscanf(portText, "%d", &port)
 
+	// A transparent router can accept TCP to TEST-NET before discovering
+	// that the remote endpoint is unreachable. Keep all three dials local.
+	// The listener above binds only 127.0.0.1, never the whole /8.
 	servers := []models.Server{
-		vlessAt("dead-1", "NL", "192.0.2.1", 9), // TEST-NET-1, guaranteed unroutable
+		vlessAt("dead-1", "NL", "127.0.0.2", port),
 		vlessAt("live", "NL", host, port),
-		vlessAt("dead-2", "NL", "192.0.2.2", 9),
+		vlessAt("dead-2", "NL", "127.0.0.3", port),
 	}
 
 	got := SelectPoolServers(servers, PoolSelection{

@@ -215,22 +215,32 @@ type RouteProbe struct {
 	Pool bool
 }
 
+// PathHealth never drives recovery or changes a service's selected route.
+type PathHealth struct {
+	ID        string     `json:"id"`
+	State     string     `json:"state"`
+	Checked   time.Time  `json:"checked"`
+	Since     *time.Time `json:"since,omitempty"`
+	Recovered *time.Time `json:"recovered,omitempty"`
+	Latency   int        `json:"latency_ms,omitempty"`
+}
 type Status struct {
-	Connected      bool      `json:"connected"`
-	Internet       bool      `json:"internet"`      // the router's own uplink works
-	ProxyChecked   bool      `json:"proxy_checked"` // connected was measured through the proxy
-	XrayRunning    bool      `json:"xray_running"`
-	ProcessUnknown bool      `json:"process_unknown,omitempty"`
-	Selective      bool      `json:"selective,omitempty"` // probe targets the VPN route for the blocklist
-	Restarting     bool      `json:"restarting"`
-	Held           bool      `json:"held,omitempty"` // the internet is paused for devices: a restart under a kill switch
-	CurrentServer  string    `json:"current_server"`
-	Protocol       string    `json:"protocol"`
-	Latency        int       `json:"latency_ms"`
-	Uptime         string    `json:"uptime"`
-	LastCheck      time.Time `json:"last_check"`
-	WatchdogActive bool      `json:"watchdog_active"`
-	PanelVersion   string    `json:"panel_version"`
+	Paths          []PathHealth `json:"paths,omitempty"`
+	Connected      bool         `json:"connected"`
+	Internet       bool         `json:"internet"`      // the router's own uplink works
+	ProxyChecked   bool         `json:"proxy_checked"` // connected was measured through the proxy
+	XrayRunning    bool         `json:"xray_running"`
+	ProcessUnknown bool         `json:"process_unknown,omitempty"`
+	Selective      bool         `json:"selective,omitempty"` // probe targets the VPN route for the blocklist
+	Restarting     bool         `json:"restarting"`
+	Held           bool         `json:"held,omitempty"` // the internet is paused for devices: a restart under a kill switch
+	CurrentServer  string       `json:"current_server"`
+	Protocol       string       `json:"protocol"`
+	Latency        int          `json:"latency_ms"`
+	Uptime         string       `json:"uptime"`
+	LastCheck      time.Time    `json:"last_check"`
+	WatchdogActive bool         `json:"watchdog_active"`
+	PanelVersion   string       `json:"panel_version"`
 
 	// XKeen runtime: proxy core (xray/mihomo), proxying mode (TProxy/Hybrid/…),
 	// version and layout generation.
