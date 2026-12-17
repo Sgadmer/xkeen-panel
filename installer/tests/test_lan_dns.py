@@ -18,6 +18,24 @@ MANGLE = """-P PREROUTING ACCEPT
 -A PREROUTING -p udp -j xkeen
 -A xkeen -p udp -j TPROXY --on-port 12345
 """
+NDM_MANGLE = {
+    'iptables': """-P PREROUTING ACCEPT
+-A PREROUTING -d 224.0.0.0/4 -j _NDM_PREROUTING_MC
+-A PREROUTING -j _NDM_IPSEC_PREROUTING
+-A PREROUTING -j _NDM_VPN_PREROUTING
+-A PREROUTING -j _NDM_PREROUTING_TTL
+-A PREROUTING -j _NDM_HOTSPOT_PREROUTING_MANGL
+-A PREROUTING -m mark --mark 0x0 -j _NDM_DNSRT_PREROUTING_MANGLE
+""",
+    'ip6tables': """-P PREROUTING ACCEPT
+-A PREROUTING -j _NDM_HOTSPOT_PRERT
+-A PREROUTING -m mark --mark 0x0 -j _NDM_DNSRT_PRERT
+""",
+}
+XKEEN_DENY = ('-A PREROUTING -m set --match-set xkeen_deny_mac src '
+              '-m comment --comment xkeen_rule -j RETURN\n')
+XKEEN_JUMPS = ('-A PREROUTING -p udp -m comment --comment xkeen_rule -j xkeen\n'
+               '-A PREROUTING -m connmark --mark 0x123 -m comment --comment xkeen_rule -j xkeen\n')
 
 
 def shell_path(path):
@@ -58,6 +76,9 @@ def mock_restore(family, option):
 
 # Use the same filter state for the DNS hook and the actual check-api script.
 MOCK = r"""
+# No real waiting in the lock-contention fixtures (minimal Git sh lacks sleep).
+sleep() { :; }
+usleep() { [ "$1" = 50000 ]; }
 ip() { echo '5: br1    inet6 fe80::2/64 scope link'; }
 mock() {
     echo "$*" >>trace
@@ -80,8 +101,8 @@ mock() {
         *) exit 99 ;;
     esac
 }
-iptables() { mock iptables "$@"; }
-ip6tables() { mock ip6tables "$@"; }
+iptables() { if [ "${1:-}" = -w ]; then shift; fi; mock iptables "$@"; }
+ip6tables() { if [ "${1:-}" = -w ]; then shift; fi; mock ip6tables "$@"; }
 """
 
 
@@ -110,7 +131,7 @@ class LanDnsHookTests(unittest.TestCase):
         self.assertIn('export PATH', source)
         self.script = source.replace('export PATH', MOCK).replace(
             'PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin', ':'
-        ).replace('@BRIDGE@', 'br1').replace('@MARK@', '0x123')
+        ).replace('@BRIDGE@', 'br1').replace('@MARK@', '0x123').replace('/var/run/', './')
         self.guard = MOCK + (INSTALLER / 'strict-guard.sh').read_text().replace('/opt/etc/', './')
 
     def run_hook(self, action, ok=True, **values):
@@ -121,7 +142,8 @@ class LanDnsHookTests(unittest.TestCase):
         result = subprocess.run(args, cwd=self.cwd,
                                 input=self.guard if action == 'check-api' else self.script,
                                 text=True, env=dict(self.env, **values), capture_output=True, timeout=20)
-        self.assertEqual(result.returncode == 0, ok, result.stderr)
+        if ok is not None:
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
         return (self.cwd / 'trace').read_text().splitlines()
 
     def seed_filter(self, guard=True):
@@ -180,15 +202,94 @@ class LanDnsHookTests(unittest.TestCase):
             (self.cwd / (family + '.mangle')).write_text(MANGLE)
         self.run_hook('check', False)
         for family in FAMILIES:
-            trace = self.run_hook('hook', table='mangle', type=family)
+            # NDM invokes every script with an explicit "start" argument.
+            trace = self.run_hook('start', table='mangle', type=family)
             self.assertIn(family + ' -t mangle -S PREROUTING', trace)
             self.assertEqual(trace.count(family + ' mangle COMMIT'), 1)
             changes = [row for row in trace if ' -I ' in row]
             self.assertEqual(len(changes), 1 if family == 'iptables' else 2)
             self.assertTrue(all('mangle -I PREROUTING 3 ' in row for row in changes))
+            again = self.run_hook('start', table='mangle', type=family)
+            self.assertFalse(any('COMMIT' in row for row in again))
         self.assertEqual(self.snapshot(), expected)
         self.run_hook('check')
         self.run_hook('check-api')
+
+    def test_early_ndm_entrypoint(self):
+        self.seed_filter()
+        self.run_hook('apply')
+        hook = self.cwd / 'zz-xkp-lan-dns.sh'
+        hook.write_bytes(self.script.encode())
+        hook.chmod(0o700)
+        early = (INSTALLER / 'lan-dns-prepare.sh').read_text()
+        self.script = early.replace('/opt/etc/ndm/netfilter.d/', './').replace('/opt/bin/sh', 'sh')
+        path = self.cwd / 'iptables.mangle'
+        path.write_text(NDM_MANGLE['iptables'])
+        for action, table, family in [('stop', 'mangle', 'iptables'), ('start', 'filter', 'iptables'),
+                                     ('start', 'mangle', 'other')]:
+            self.assertEqual(self.run_hook(action, table=table, type=family), [])
+        # Simulate a killed periodic repair, without a live owner.
+        (self.cwd / 'xkp-lan-dns.lock').write_text('99999999\n')
+        trace = self.run_hook('start', table='mangle', type='iptables')
+        self.assertEqual(trace.count('iptables mangle COMMIT'), 1)
+        self.assertEqual(path.read_text().count('xkp-dns-udp-v1'), 1)
+        self.assertFalse((self.cwd / 'xkp-lan-dns.lock').exists())
+
+    def test_dhcp_rebuild_prepares_dns_before_xkeen(self):
+        self.seed_filter()
+        self.run_hook('apply')
+        expected = self.snapshot()
+        for family, firmware in NDM_MANGLE.items():
+            key = family + '.mangle'
+            path = self.cwd / key
+            dns = ''.join(row for row in expected[key].splitlines(True) if 'xkp-dns-udp-v1' in row)
+            for cycle in range(2):
+                with self.subTest(family=family, cycle=cycle):
+                    path.write_text(firmware)
+                    trace = self.run_hook('prepare', table='mangle', type=family)
+                    self.assertEqual([r for r in trace if 'COMMIT' in r], [family + ' mangle COMMIT'])
+                    expected[key] = firmware + dns
+                    self.assertEqual(self.snapshot(), expected)
+                    # proxy.sh inserts a MAC bypass first and appends its jumps.
+                    policy, rules = path.read_text().split('\n', 1)
+                    expected[key] = policy + '\n' + XKEEN_DENY + rules + XKEEN_JUMPS
+                    path.write_text(expected[key])
+                    trace = self.run_hook('start', table='mangle', type=family)
+                    self.assertIn(family + ' -t mangle -S PREROUTING', trace)
+                    self.assertFalse(any('COMMIT' in row for row in trace))
+                    self.assertEqual(self.snapshot(), expected)
+        self.run_hook('check')
+        self.run_hook('check-api')
+
+    def assert_prepare_unchanged(self, family, table='mangle'):
+        before = self.snapshot()
+        trace = self.run_hook('prepare', ok=None, table=table, type=family)
+        self.assertFalse(any(' -I ' in row or ' -D ' in row or 'COMMIT' in row for row in trace))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_prepare_refuses_other_layouts_and_incomplete_protection(self):
+        self.seed_filter()
+        self.run_hook('apply')
+        for family, firmware in NDM_MANGLE.items():
+            path = self.cwd / (family + '.mangle')
+            for changed in (
+                firmware.replace('ACCEPT', 'DROP'),
+                firmware + XKEEN_JUMPS,
+                firmware + '-A PREROUTING -j _NDM_UNRECOGNIZED\n',
+                firmware + '-A PREROUTING -j ACCEPT\n',
+            ):
+                with self.subTest(family=family, changed=changed):
+                    path.write_text(changed)
+                    self.assert_prepare_unchanged(family)
+            path.write_text(firmware)
+            self.assert_prepare_unchanged(family, 'filter')
+            for table, marker in [('nat', '-p udp'), ('nat', '-p tcp'), ('filter', 'xkp-dns-udp-v1')]:
+                with self.subTest(family=family, missing=marker):
+                    guard = self.cwd / (family + '.' + table)
+                    intact = guard.read_text()
+                    guard.write_text(''.join(row for row in intact.splitlines(True) if marker not in row))
+                    self.assert_prepare_unchanged(family)
+                    guard.write_text(intact)
 
     def test_repair_handles_only_selected_family_and_preserves_legacy(self):
         self.seed_filter()

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime"
+	"syscall"
 	"time"
 )
 
@@ -81,18 +82,20 @@ func WatchLANDNS(ctx context.Context, iface string, notify func(string, bool)) {
 			tool, label string
 			count       int
 		}{{"iptables", "IPv4", 1}, {"ip6tables", "IPv6", 2}} {
-			check, done := context.WithTimeout(ctx, 3*time.Second)
-			cmd := exec.CommandContext(check, family.tool, "-t", "mangle", "-S", "PREROUTING")
-			cmd.Env = firewallEnv
-			rows, err := cmd.Output()
-			done()
-			if ctx.Err() != nil {
-				return
-			}
+			// Give an in-progress NDM rebuild a chance to finish before
+			// racing its hooks or reporting an unnecessary recovery.
+			count, err := dnsReturnStatus(ctx, family.count, func() (int, error) {
+				check, done := context.WithTimeout(ctx, 3*time.Second)
+				defer done()
+				cmd := exec.CommandContext(check, family.tool, "-w", "-t", "mangle", "-S", "PREROUTING")
+				cmd.Env = firewallEnv
+				rows, err := cmd.Output()
+				return dnsReturnCount(rows), err
+			})
 			if err != nil {
 				continue
 			}
-			if dnsReturnCount(rows) == family.count {
+			if count == family.count {
 				if failures[family.tool] {
 					notify(family.label, true)
 					delete(failures, family.tool)
@@ -105,7 +108,10 @@ func WatchLANDNS(ctx context.Context, iface string, notify func(string, bool)) {
 			repair, cancel := context.WithTimeout(ctx, 6*time.Second)
 			// Use the Entware shell that runs the installed NDM hook.
 			// The firmware's /bin/sh can reject stdin scripts and options.
-			cmd = exec.CommandContext(repair, "/opt/bin/sh", "-s", "--", "repair", iface, mark)
+			cmd := exec.CommandContext(repair, "/opt/bin/sh", "-s", "--", "repair", iface, mark)
+			// Let the shell release its shared NDM/repair lock on timeout.
+			cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+			cmd.WaitDelay = time.Second
 			cmd.Env = append(firewallEnv[:len(firewallEnv):len(firewallEnv)], "type="+family.tool)
 			cmd.Stdin = bytes.NewReader(lanDNSTemplate)
 			err = cmd.Run()
@@ -118,5 +124,18 @@ func WatchLANDNS(ctx context.Context, iface string, notify func(string, bool)) {
 			}
 			failures[family.tool] = err != nil
 		}
+	}
+}
+
+func dnsReturnStatus(ctx context.Context, expected int, read func() (int, error)) (int, error) {
+	count, err := read()
+	if err != nil || count == expected {
+		return count, err
+	}
+	select {
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	case <-time.After(750 * time.Millisecond):
+		return read()
 	}
 }

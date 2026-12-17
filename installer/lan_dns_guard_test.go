@@ -37,3 +37,21 @@ func TestLANHookReturnDetectionAndShutdown(t *testing.T) {
 		t.Fatal("did not stop with DNS listener")
 	}
 }
+
+func TestDNSReturnStatusDuringNDMRebuild(t *testing.T) {
+	for _, counts := range [][]int{{1}, {0, 1}, {0, 0}} {
+		calls := 0
+		got, err := dnsReturnStatus(t.Context(), 1, func() (int, error) {
+			calls++
+			return counts[calls-1], nil
+		})
+		if err != nil || calls != len(counts) || got != counts[len(counts)-1] {
+			t.Fatalf("status %v: got %d after %d reads, err %v", counts, got, calls, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := dnsReturnStatus(ctx, 1, func() (int, error) { return 0, nil }); err != context.Canceled {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+}

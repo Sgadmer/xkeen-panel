@@ -11,8 +11,12 @@ case "$iface" in br[0-9]|br[0-9][0-9]|br[0-9][0-9][0-9]) ;; *) exit 2 ;; esac
 case "$mark" in 0x[1-9a-fA-F]*) ;; *) exit 2 ;; esac
 case "${mark#0x}" in *[!0-9a-fA-F]*|?????????*) exit 2 ;; esac
 case "$action" in
-    hook)
+    start|hook)
         case "${table:-}" in nat|mangle|filter) ;; *) exit 0 ;; esac
+        case "${type:-}" in iptables|ip6tables) tools="$type" ;; *) exit 0 ;; esac
+        ;;
+    prepare)
+        [ "${table:-}" = mangle ] || exit 0
         case "${type:-}" in iptables|ip6tables) tools="$type" ;; *) exit 0 ;; esac
         ;;
     repair)
@@ -23,6 +27,29 @@ case "$action" in
     *) exit 2 ;;
 esac
 
+# NDM serializes its hooks, but the panel can request repair concurrently.
+# Serialize the whole check/commit, including both families for manual apply.
+# /var/run belongs to the firmware and is cleared on boot.
+lock_file=/var/run/xkp-lan-dns.lock
+tries=0
+until (umask 077; set -C; printf '%s\n' "$$" > "$lock_file") 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 40 ] || exit 1
+    # Only the serialized early NDM callback may reclaim a lock after
+    # SIGKILL. Manual operations and the periodic worker only wait.
+    if [ "$action" = prepare ] && [ "$tries" = 2 ] && [ -f "$lock_file" ] && [ ! -L "$lock_file" ]; then
+        owner=$(cat "$lock_file" 2>/dev/null) || owner=
+        case "$owner" in
+            ''|*[!0-9]*) ;;
+            *) [ -d "/proc/$owner" ] || rm -f "$lock_file" ;;
+        esac
+    fi
+    # Entware's sleep may accept integers only.
+    if command -v usleep >/dev/null 2>&1; then usleep 50000; else sleep 0.05; fi
+done
+trap 'rm -f "$lock_file"' EXIT
+trap 'exit 1' HUP INT TERM
+
 owned_rule() {
     family_tool=$1
     tab=$2
@@ -30,13 +57,13 @@ owned_rule() {
     shift 3
     case "$action" in
         remove|undo-udp)
-            while "$family_tool" -t "$tab" -C "$chain" "$@" 2>/dev/null; do
-                "$family_tool" -t "$tab" -D "$chain" "$@"
+            while "$family_tool" -w -t "$tab" -C "$chain" "$@" 2>/dev/null; do
+                "$family_tool" -w -t "$tab" -D "$chain" "$@"
             done ;;
-        check|repair) "$family_tool" -t "$tab" -C "$chain" "$@" ;;
+        check|repair|prepare) "$family_tool" -w -t "$tab" -C "$chain" "$@" ;;
         *)
-            "$family_tool" -t "$tab" -C "$chain" "$@" 2>/dev/null ||
-                "$family_tool" -t "$tab" -I "$chain" 1 "$@" ;;
+            "$family_tool" -w -t "$tab" -C "$chain" "$@" 2>/dev/null ||
+                "$family_tool" -w -t "$tab" -I "$chain" 1 "$@" ;;
     esac
 }
 
@@ -61,8 +88,8 @@ udp_rule() {
             owned_rule "$tool" filter FORWARD "$@" -j DROP ;;
         legacy)
             # Migrate only the exact rule owned by the older hook.
-            if "$tool" -t mangle -C xkeen "$@" -m mark --mark "$mark" -j RETURN 2>/dev/null; then
-                "$tool" -t mangle -D xkeen "$@" -m mark --mark "$mark" -j RETURN
+            if "$tool" -w -t mangle -C xkeen "$@" -m mark --mark "$mark" -j RETURN 2>/dev/null; then
+                "$tool" -w -t mangle -D xkeen "$@" -m mark --mark "$mark" -j RETURN
             fi ;;
         plan|check)
             if [ "$table_name" = mangle ]; then
@@ -71,11 +98,11 @@ udp_rule() {
                 set -- "$@" -j DROP
             fi
             if [ "$operation" = check ]; then
-                "$tool" -t "$table_name" -C "$chain_name" "$@"
+                "$tool" -w -t "$table_name" -C "$chain_name" "$@"
                 return
             fi
             # All words come from literals and the validated bridge and mark.
-            if "$tool" -t "$table_name" -C "$chain_name" "$@" 2>/dev/null; then
+            if "$tool" -w -t "$table_name" -C "$chain_name" "$@" 2>/dev/null; then
                 present=$((present + 1))
                 deletes="$deletes
 -D $chain_name $*"
@@ -90,7 +117,7 @@ udp_rule() {
 # step over an ACCEPT, jump or any other rule. Only count a tag here; exact
 # membership is checked independently with -C before changing anything.
 forward_layout() {
-    snapshot=$("$1" -t filter -S FORWARD) || return 1
+    snapshot=$("$1" -w -t filter -S FORWARD) || return 1
     printf '%s\n' "$snapshot" | awk '
         $1 == "-A" && $2 == "FORWARD" {
             if ($0 ~ / --comment "?xkp-dns-udp-v1"? / && $0 ~ / -j DROP$/) {
@@ -109,8 +136,26 @@ forward_layout() {
 # Return to NAT immediately before the trailing XKeen jumps. No firmware
 # rule may be skipped, and RETURN must retain the built-in ACCEPT policy.
 prerouting_layout() {
-    snapshot=$("$1" -t mangle -S PREROUTING) || return 1
-    printf '%s\n' "$snapshot" | awk '
+    snapshot=$("$1" -w -t mangle -S PREROUTING) || return 1
+    printf '%s\n' "$snapshot" | awk -v early="$action" -v family="$1" '
+        BEGIN {
+            if (early == "prepare") {
+                # Recognize only a complete firmware rebuild before proxy.sh.
+                if (family == "iptables") {
+                    expected[1] = "-d 224.0.0.0/4 -j _NDM_PREROUTING_MC"
+                    expected[2] = "-j _NDM_IPSEC_PREROUTING"
+                    expected[3] = "-j _NDM_VPN_PREROUTING"
+                    expected[4] = "-j _NDM_PREROUTING_TTL"
+                    expected[5] = "-j _NDM_HOTSPOT_PREROUTING_MANGL"
+                    expected[6] = "-m mark --mark 0x0 -j _NDM_DNSRT_PREROUTING_MANGLE"
+                    total = 6
+                } else {
+                    expected[1] = "-j _NDM_HOTSPOT_PRERT"
+                    expected[2] = "-m mark --mark 0x0 -j _NDM_DNSRT_PRERT"
+                    total = 2
+                }
+            }
+        }
         $0 == "-P PREROUTING ACCEPT" { policy = 1 }
         $1 == "-A" && $2 == "PREROUTING" {
             if ($0 ~ / --comment "?xkp-dns-udp-v1"? / && $0 ~ / -j RETURN$/) {
@@ -122,10 +167,16 @@ prerouting_layout() {
                 if (jumps) unsafe = 1
                 if (dns) misplaced = 1
                 leading++
+                if (total && $0 != "-A PREROUTING " expected[leading]) unsafe = 1
             }
         }
         END {
-            if (!policy || !jumps || unsafe) exit 1
+            if (total) {
+                if (!policy || jumps || unsafe || leading != total || misplaced) {
+                    print "skip"
+                    exit
+                }
+            } else if (!policy || !jumps || unsafe) exit 1
             print leading + 1, dns + 0, misplaced + 0
         }
     '
@@ -134,6 +185,7 @@ prerouting_layout() {
 ensure_dns_rules() {
     table_name=$2 chain_name=$3 layout_function=$4
     layout=$("$layout_function" "$1")
+    [ "$layout" != skip ] || return 0
     position=${layout%% *}
     tool=$1 present=0 wanted=0 deletes= inserts=
     for scope in $scopes; do
@@ -144,7 +196,7 @@ ensure_dns_rules() {
     # deletion by index or insertion of another copy.
     case "$layout" in "$position $present "*) ;; *) return 1 ;; esac
     [ "$layout" != "$position $wanted 0" ] || return 0
-    case "$action:$table_name" in check:*|repair:filter) return 1 ;; esac
+    case "$action:$table_name" in check:*|repair:filter|prepare:filter) return 1 ;; esac
     # Move only the exact tagged rules in a single table transaction.
     printf '*%s%s%s\nCOMMIT\n' "$table_name" "$deletes" "$inserts" | "$tool-restore" --noflush
     [ "$("$layout_function" "$tool")" = "$position $wanted 0" ] || return 1
