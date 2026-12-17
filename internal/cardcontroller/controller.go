@@ -1001,9 +1001,10 @@ func activeRulesMatch(rules []liveRule, doc map[string]interface{}) bool {
 	for _, e := range entries.Entries {
 		manual[exclusionRule(e)] = true
 	}
-	for i, raw := range list(doc["rules"]) {
-		parts, end := targetPart(str(raw))
-		if end < 1 || !strings.HasPrefix(parts[end], cardPrefix) && !manual[str(raw)] {
+	// render produces []string, while reading the same profile from YAML yields []any.
+	for i, raw := range namesOf(doc["rules"]) {
+		parts, end := targetPart(raw)
+		if end < 1 || !strings.HasPrefix(parts[end], cardPrefix) && !manual[raw] {
 			continue
 		}
 		if i >= len(rules) {

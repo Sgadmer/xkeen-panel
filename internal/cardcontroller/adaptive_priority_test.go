@@ -65,3 +65,23 @@ func TestLegacyQUICProtectedPriority(t *testing.T) {
 		t.Fatal("idempotence")
 	}
 }
+
+func TestUDPTransitionChecksRenderedAndDecodedRules(t *testing.T) {
+	guards := datagramGuards()
+	for _, rules := range []any{guards, []any{guards[0], guards[1]}} {
+		doc := map[string]any{"rules": rules}
+		live := []liveRule{{Proxy: quicGuardGroup}, {Proxy: quicGuardGroup}}
+		if !activeRulesMatch(live, doc) {
+			t.Errorf("rejected matching %T", rules)
+		}
+		live[1].Extra.Disabled = true
+		if activeRulesMatch(live, doc) {
+			t.Errorf("ignored disabled guard in %T", rules)
+		}
+		live[1].Extra.Disabled = false
+		live[0].Proxy = "DIRECT"
+		if activeRulesMatch(live, doc) || activeRulesMatch(live[:1], doc) {
+			t.Errorf("ignored wrong target in %T", rules)
+		}
+	}
+}
