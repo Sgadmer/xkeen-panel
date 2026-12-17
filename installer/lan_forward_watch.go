@@ -36,6 +36,7 @@ func WatchForward(ctx context.Context, iface string, notify func(bool)) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	failed := false
+	opted := installedForwardFile(forwardHook, forwardEntry)
 	for {
 		select {
 		case <-ctx.Done():
@@ -43,8 +44,13 @@ func WatchForward(ctx context.Context, iface string, notify func(bool)) {
 		case <-ticker.C:
 		}
 		if !installedForwardFile(forwardHook, forwardEntry) {
+			if opted && !failed {
+				notify(false)
+				failed = true
+			}
 			continue
 		}
+		opted = true
 		ok := confirmForward(ctx, time.Second, func() bool {
 			if !installedForwardFile(forwardHook, forwardEntry) {
 				return false

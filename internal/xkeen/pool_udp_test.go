@@ -14,38 +14,31 @@ import (
 )
 
 func positiveUDP(q []byte) []byte {
-	if len(q) == 1200 {
-		r := make([]byte, 27)
-		r[0], r[5], r[14], r[26] = 0x80, 8, 8, 1
-		copy(r[6:14], q[15:23])
-		copy(r[15:23], q[6:14])
-		return r
-	}
 	r := bytes.Clone(q)
 	r[0], r[3] = 1, 12
 	return append(r, 0, 32, 0, 8, 0, 1, 12, 34, 56, 78, 90, 12)
 }
 func TestPoolUDPWire(t *testing.T) {
-	for _, quic := range []bool{true, false} {
-		p := udpRequest(quic)
+	{
+		p := STUNRequest()
 		r := positiveUDP(p)
-		if !udpAnswer(p, r, quic) || udpAnswer(p, p, quic) || udpAnswer(udpRequest(quic), r, quic) {
-			t.Fatal("transaction binding", quic)
+		if !STUNAnswer(p, r) || STUNAnswer(p, p) || STUNAnswer(STUNRequest(), r) {
+			t.Fatal("transaction binding")
 		}
 		for n := range len(r) {
-			if udpAnswer(p, r[:n], quic) {
+			if STUNAnswer(p, r[:n]) {
 				t.Fatal("short reply", n)
 			}
 		}
 		r[8] ^= 1
-		if udpAnswer(p, r, quic) {
+		if STUNAnswer(p, r) {
 			t.Fatal("unrelated reply")
 		}
 	}
-	q := udpRequest(false)
+	q := STUNRequest()
 	r := positiveUDP(q)
 	binary.BigEndian.PutUint16(r[22:], 0xffff)
-	if udpAnswer(q, r, false) {
+	if STUNAnswer(q, r) {
 		t.Fatal("invalid attribute")
 	}
 }
@@ -78,7 +71,7 @@ func echoUDP(t *testing.T) udpDestination {
 			if e != nil {
 				return
 			}
-			if n == 20 || n == 1200 {
+			if n == 20 {
 				s.WriteToUDP(positiveUDP(buf[:n]), addr)
 			}
 		}
@@ -86,14 +79,14 @@ func echoUDP(t *testing.T) udpDestination {
 	return udpDestination{"127.0.0.1", s.LocalAddr().(*net.UDPAddr).Port}
 }
 
-// One local VLESS endpoint forwards only the two synthetic test ports, a
+// One local VLESS endpoint forwards only the synthetic STUN port, a
 // second endpoint never answers. A shared selector would fail this test.
 func TestPoolUDPRealCore(t *testing.T) {
 	bin := os.Getenv("XRAY_TEST_BINARY")
 	if bin == "" {
 		t.Skip("set XRAY_TEST_BINARY")
 	}
-	dest := [2]udpDestination{echoUDP(t), echoUDP(t)}
+	dest := echoUDP(t)
 	key := "12345678-1234-4123-8123-123456789012"
 	ports := []int{}
 	var inputs []any
@@ -108,12 +101,12 @@ func TestPoolUDPRealCore(t *testing.T) {
 		ports = append(ports, port)
 		inputs = append(inputs, map[string]any{"tag": tag, "protocol": "vless", "listen": "127.0.0.1", "port": port, "settings": map[string]any{"decryption": "none", "clients": []any{map[string]any{"id": key}}}})
 	}
-	rule := func(index int, tags ...string) any {
-		return map[string]any{"type": "field", "ip": []string{"127.0.0.1/32"}, "network": "udp", "port": dest[index].port, "inboundTag": tags, "outboundTag": "fixture"}
+	rule := func(tags ...string) any {
+		return map[string]any{"type": "field", "ip": []string{"127.0.0.1/32"}, "network": "udp", "port": dest.port, "inboundTag": tags, "outboundTag": "fixture"}
 	}
 	cfg, _ := json.Marshal(map[string]any{"log": map[string]string{"loglevel": "none"}, "inbounds": inputs,
 		"outbounds": []any{map[string]string{"protocol": "blackhole", "tag": "reject"}, map[string]string{"protocol": "freedom", "tag": "fixture"}},
-		"routing":   map[string]any{"rules": []any{rule(0, "both"), rule(1, "both", "only-3478")}}})
+		"routing":   map[string]any{"rules": []any{rule("both", "only-3478")}}})
 	for _, l := range held {
 		l.Close()
 	}
@@ -142,26 +135,7 @@ func TestPoolUDPRealCore(t *testing.T) {
 		nodes = append(nodes, map[string]any{"tag": "server-" + string(rune('a'+i)), "protocol": "vless", "settings": map[string]any{"address": "127.0.0.1", "port": p, "id": key, "encryption": "none"}})
 	}
 	results, err := measureUDPBatch(ctx, bin, os.Environ(), nodes, dest)
-	if err != nil || len(results) != 3 || results[0] != (PoolUDPResult{QUIC: true, STUN: true}) || results[1] != (PoolUDPResult{}) || results[2] != (PoolUDPResult{STUN: true}) {
+	if err != nil || len(results) != 3 || results[0] != (PoolUDPResult{STUN: true}) || results[1] != (PoolUDPResult{}) || results[2] != (PoolUDPResult{STUN: true}) {
 		t.Fatal(results, err)
-	}
-}
-
-func TestVisionUDPPolicy(t *testing.T) {
-	for _, format := range []bool{false, true} {
-		for _, flow := range []string{"xtls-rprx-vision", "xtls-rprx-vision-udp443", ""} {
-			cfg := map[string]any{"flow": flow}
-			if format {
-				cfg = map[string]any{"vnext": []any{map[string]any{"users": []any{cfg}}}}
-			}
-			node := map[string]any{"protocol": "vless", "settings": cfg}
-			if visionBlocksQUIC(node) != (flow == "xtls-rprx-vision") {
-				t.Fatal(flow, format)
-			}
-			node["mux"] = map[string]any{"enabled": true}
-			if visionBlocksQUIC(node) {
-				t.Fatal("multiplexed route assumed blocked")
-			}
-		}
 	}
 }

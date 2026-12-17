@@ -42,7 +42,7 @@ export type ExitProxyCheck = {
     country_code?: string
     city?: string
     provider?: string
-    udp?: 'verified' | 'unsupported' | 'unavailable' | 'untested'
+    udp?: 'refused' | 'no_reply' | 'verified' | 'unsupported' | 'unavailable' | 'untested'
     error?: string
 }
 

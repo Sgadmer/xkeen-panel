@@ -2,9 +2,6 @@ package cardcontroller
 
 import (
 	"context"
-	"errors"
-	"net/http"
-	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -19,8 +16,8 @@ import (
 // then an explicitly protected card. ProbeServiceRoutes covers other cards.
 // Never send a test to a group that might fall back to DIRECT.
 type probePair struct {
-	vpn, exit    string
-	enabled, dns bool
+	vpn, exit, exitHop string
+	enabled, dns       bool
 }
 
 func (p profile) pathTargets(live map[string]selector) probePair {
@@ -52,10 +49,15 @@ func (p profile) pathTargets(live map[string]selector) probePair {
 			if primary != ispTag(ispNodePrefix, p.isp.Generation, hop) || !isLeaf(live[primary]) {
 				continue
 			}
-			pair.vpn, pair.exit = hop, primary
+			if id == defaultID || p.assigned[defaultID] == "" || p.assigned[defaultID] == directTarget {
+				if pair.vpn == "" {
+					pair.vpn = hop
+				}
+			}
+			pair.exitHop, pair.exit = hop, primary
 			break
 		}
-		if pair.vpn == "" && primary == hop {
+		if pair.vpn == "" && primary == hop && (id == defaultID || p.assigned[defaultID] == "" || p.assigned[defaultID] == directTarget) {
 			pair.vpn = hop
 		}
 	}
@@ -73,35 +75,15 @@ func isLeaf(s selector) bool {
 }
 
 type sample struct {
-	state string
-	ms    int
-	stale bool
-}
-
-func testPath(ctx context.Context, a coreAPI, tag, checkURL string) sample {
-	if tag == "" || checkURL == "" {
-		return sample{state: "unknown"}
-	}
-	path := "/proxies/" + url.PathEscape(tag) + "/delay?timeout=5000&url=" + url.QueryEscape(checkURL)
-	var result struct{ Delay int }
-	err := a.request(ctx, http.MethodGet, path, nil, &result)
-	if err == nil && result.Delay > 0 {
-		return sample{state: "ok", ms: result.Delay}
-	}
-	var status apiResponseError
-	if errors.As(err, &status) {
-		if status == 503 || status == 504 {
-			return sample{state: "bad"}
-		}
-		if status == 404 {
-			return sample{stale: true}
-		}
-	}
-	return sample{state: "unknown"}
+	reason string
+	at     time.Time
+	state  string
+	ms     int
+	stale  bool
 }
 
 func (c *Controller) measurePaths(parent context.Context, checkURL string) map[string]sample {
-	unknown := map[string]sample{"vpn": {state: "unknown"}, "proxy": {state: "unknown"}, "dns": {state: "unknown"}}
+	unknown := map[string]sample{"vpn": {state: "unknown", reason: "Нет данных от локального API ядра"}}
 	for range 2 {
 		if parent.Err() != nil || xkeen.IsRestarting() {
 			return unknown
@@ -123,40 +105,89 @@ func (c *Controller) measurePaths(parent context.Context, checkURL string) map[s
 			return unknown
 		}
 		pair := p.pathTargets(live)
-		var vpn, exit, dns sample
+		var vpn, first, exit, dns, rules sample
+		managed := p.doc[lanDNSKey] != nil
+
 		var wg sync.WaitGroup
-		wg.Go(func() { vpn = testPath(parent, p.api, pair.vpn, checkURL) })
+		if managed {
+			wg.Go(func() {
+				rules = sample{state: "unknown", reason: "Нет данных от API ядра"}
+				active, e := p.api.rules(parent)
+				if e != nil {
+					return
+				}
+				rules.state = "bad"
+				rules.reason = "Активные правила отличаются от профиля"
+				if activeRulesMatch(active, p.doc) {
+					rules.state = "ok"
+					rules.reason = "Правила маршрутов найдены"
+				}
+				if policy, e := readKillSwitch(p.doc); e == nil {
+					if policy.Enabled {
+						rules.reason += " · Kill switch включён"
+					} else {
+						rules.reason += " · общий Kill switch выключен"
+					}
+				}
+				rules.at = time.Now()
+			})
+		}
+		wg.Go(func() { vpn = c.measured(parent, p.api, pair.vpn, checkURL, mainProbeInterval, before) })
 		if pair.enabled {
-			wg.Go(func() { exit = testPath(parent, p.api, pair.exit, checkURL) })
+			wg.Go(func() { exit = c.measured(parent, p.api, pair.exit, checkURL, mainProbeInterval, before) })
+			if pair.exitHop != pair.vpn {
+				wg.Go(func() { first = c.measured(parent, p.api, pair.exitHop, checkURL, mainProbeInterval, before) })
+			}
 		}
 		if pair.dns {
 			wg.Go(func() {
 				start := time.Now()
-				dns.state = "bad"
+				dns = sample{state: "unknown", reason: "Служба DNS недоступна"}
 				if srv := c.lanDNS.server.Load(); srv != nil {
-					checked, ok := srv.Probe(parent, c.dnsProbeName())
-					if !checked {
-						dns.state = "unknown"
-					} else if ok {
-						dns = sample{state: "ok", ms: max(1, int(time.Since(start).Milliseconds()))}
+					for _, name := range []string{c.dnsProbeName(), secondDNSName(c.dnsProbeName())} {
+						checked, ok, busy := srv.CheckProbe(parent, name)
+						if busy {
+							dns = sample{state: "unknown", reason: "Очередь DNS занята"}
+							break
+						}
+						if !checked {
+							dns = sample{state: "unknown", reason: "Нет защищённого пути для проверки"}
+							break
+						}
+						if ok {
+							dns = sample{state: "ok", ms: max(1, int(time.Since(start).Milliseconds()))}
+							break
+						}
+						dns = sample{state: "bad", reason: "DNS не ответил на две проверки"}
 					}
 				}
+				dns.at = time.Now()
 			})
 		}
 		wg.Wait()
 		after, _ := os.Lstat(c.path)
-		if vpn.stale || exit.stale || !sameDNSFile(before, after) {
+		if vpn.stale || first.stale || exit.stale || !sameDNSFile(before, after) {
 			continue
 		}
 		if xkeen.IsRestarting() || parent.Err() != nil {
 			return unknown
 		}
-		if exit.state == "bad" && vpn.state != "ok" {
+		if pair.exitHop == pair.vpn {
+			first = vpn
+		}
+		if exit.state == "bad" && first.state != "ok" {
 			exit.state = "unknown"
+			exit.reason = "Первый участок маршрута не подтверждён"
 		}
 		result := map[string]sample{"vpn": vpn}
+		if managed {
+			result["rules"] = rules
+		}
 		if pair.enabled {
 			result["proxy"] = exit
+			if pair.exitHop != "" && pair.exitHop != pair.vpn {
+				result["proxy_vpn"] = first
+			}
 		}
 		if pair.dns {
 			result["dns"] = dns
@@ -166,21 +197,28 @@ func (c *Controller) measurePaths(parent context.Context, checkURL string) map[s
 	return unknown
 }
 
-var pathTitles = map[string]string{"vpn": "VPN", "proxy": "VPN с выходным прокси", "dns": "Защищённый DNS"}
+var pathTitles = map[string]string{"rules": "Правила Mihomo", "vpn": "VPN", "proxy_vpn": "VPN до прокси", "proxy": "VPN с выходным прокси", "dns": "Защищённый DNS"}
 
 func (c *Controller) pathChanges(states map[string]models.PathHealth, results map[string]sample, now time.Time) []models.PathHealth {
 	var rows []models.PathHealth
-	for _, id := range []string{"vpn", "proxy", "dns"} {
+	for _, id := range []string{"vpn", "proxy_vpn", "proxy", "dns", "rules"} {
 		result, ok := results[id]
 		if !ok {
 			delete(states, id)
 			continue
 		}
 		row := states[id]
-		row.ID, row.State, row.Latency, row.Checked = id, result.state, result.ms, now
+		if result.at.IsZero() {
+			result.at = now
+		}
+		row.ID, row.State, row.Latency, row.Checked, row.Reason = id, result.state, result.ms, result.at, result.reason
+		if result.state == "ok" {
+			t := result.at
+			row.LastOK = &t
+		}
 		if result.state == "bad" && row.Since == nil {
 			row.Since = &now
-			c.panelLog("%s. Первая неудачная проверка%s", pathTitles[id], c.nearby(now))
+			c.panelLog("%s. Подтверждён сбой проверки%s", pathTitles[id], c.nearby(now))
 		}
 		if result.state == "ok" && row.Since != nil {
 			c.panelLog("%s. Связь восстановлена. Между проверками %s", pathTitles[id], now.Sub(*row.Since).Round(time.Second))
@@ -195,7 +233,7 @@ func (c *Controller) pathChanges(states map[string]models.PathHealth, results ma
 
 func (c *Controller) RunPathHealth(ctx context.Context, checkURL string, publish func([]models.PathHealth)) {
 	states := map[string]models.PathHealth{}
-	ticker := time.NewTicker(20 * time.Second)
+	ticker := time.NewTicker(mainProbeInterval)
 	defer ticker.Stop()
 	timer := time.NewTimer(4 * time.Second)
 	defer timer.Stop()
@@ -205,9 +243,10 @@ func (c *Controller) RunPathHealth(ctx context.Context, checkURL string, publish
 		case <-ctx.Done():
 			return
 		case <-timer.C:
+		case <-c.recheck:
 		case <-ticker.C:
 		}
-		sub, cancel := context.WithTimeout(ctx, 14*time.Second)
+		sub, cancel := context.WithTimeout(ctx, 2*routeTimeout+3*time.Second)
 		results := c.measurePaths(sub, checkURL)
 		cancel()
 		if ctx.Err() != nil {
@@ -215,4 +254,11 @@ func (c *Controller) RunPathHealth(ctx context.Context, checkURL string, publish
 		}
 		publish(c.pathChanges(states, results, time.Now()))
 	}
+}
+
+func secondDNSName(first string) string {
+	if first == "www.cloudflare.com" {
+		return "www.gstatic.com"
+	}
+	return "www.cloudflare.com"
 }

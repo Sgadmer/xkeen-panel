@@ -18,13 +18,8 @@ import (
 	"time"
 )
 
-// PoolUDPResult describes a return datagram, not a complete HTTP/3 session.
-// Measurements are keyed by ServiceTargetID, never by a mutable list index.
-type PoolUDPResult struct {
-	QUIC             bool
-	STUN             bool
-	VisionBlocksQUIC bool
-}
+// A successful Binding reply only verifies the path to the STUN target.
+type PoolUDPResult struct{ STUN bool }
 
 const PoolUDPBatch = 16
 
@@ -36,7 +31,7 @@ type udpDestination struct {
 	port    int
 }
 
-var udpTargets = [2]udpDestination{{"1.1.1.1", 443}, {"stun.cloudflare.com", 3478}}
+var stunTarget = udpDestination{"stun.cloudflare.com", 3478}
 
 // Read the exact compiled outbounds, including the routing mark, provider
 // profile links and certificate pins. No reconstruction from a new catalogue.
@@ -137,27 +132,10 @@ func CheckPoolUDP(ctx context.Context, rt Runtime, id string, port int, members 
 	if err != nil {
 		return nil, errPoolUDP
 	}
-	return measureUDPBatch(ctx, bin, workerEnv(worker), out, udpTargets)
+	return measureUDPBatch(ctx, bin, workerEnv(worker), out, stunTarget)
 }
 
-// Plain VLESS Vision rejects UDP/443 in Xray. Distinguish that explicit
-// policy from a silent remote endpoint. Do not rewrite the provider's flow.
-func visionBlocksQUIC(node map[string]any) bool {
-	if node["protocol"] != "vless" || mapOf(node["mux"])["enabled"] == true {
-		return false
-	}
-	settings := mapOf(node["settings"])
-	if servers := asSlice(settings["vnext"]); len(servers) == 1 {
-		users := asSlice(mapOf(servers[0])["users"])
-		if len(users) != 1 {
-			return false
-		}
-		settings = mapOf(users[0])
-	}
-	return settings["flow"] == "xtls-rprx-vision"
-}
-
-func measureUDPBatch(parent context.Context, bin string, env []string, nodes []map[string]any, targets [2]udpDestination) ([]PoolUDPResult, error) {
+func measureUDPBatch(parent context.Context, bin string, env []string, nodes []map[string]any, d udpDestination) ([]PoolUDPResult, error) {
 	if len(nodes) == 0 || len(nodes) > PoolUDPBatch {
 		return nil, errPoolUDP
 	}
@@ -171,21 +149,21 @@ func measureUDPBatch(parent context.Context, bin string, env []string, nodes []m
 	}()
 	var ins, rules []map[string]any
 	outs := []map[string]any{{"tag": "reject", "protocol": "blackhole"}}
-	addrs := make([][2]*net.UDPAddr, len(nodes))
+	addrs := make([]*net.UDPAddr, len(nodes))
 	for i, n := range nodes {
 		if !permittedServiceOutbound(n) {
 			return nil, errPoolUDP
 		}
 		outs = append(outs, n)
-		for j, d := range targets {
+		{
 			s, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 			if err != nil {
 				return nil, errPoolUDP
 			}
 			listeners = append(listeners, s)
 			addr := s.LocalAddr().(*net.UDPAddr)
-			addrs[i][j] = addr
-			tag := fmt.Sprintf("test-%d-%d", i, j)
+			addrs[i] = addr
+			tag := fmt.Sprintf("test-%d", i)
 			ins = append(ins, map[string]any{"listen": "127.0.0.1", "port": addr.Port, "tag": tag, "protocol": "dokodemo-door",
 				"settings": map[string]any{"network": "udp", "address": d.address, "port": d.port}})
 			rules = append(rules, map[string]any{"type": "field", "inboundTag": []string{tag}, "network": "udp", "outboundTag": n["tag"]})
@@ -243,22 +221,21 @@ func measureUDPBatch(parent context.Context, bin string, env []string, nodes []m
 		ok  bool
 		err error
 	}
-	outcomes := make([][2]outcome, len(nodes))
-	jobs := make(chan int, len(nodes)*2)
-	for i := range len(nodes) * 2 {
+	outcomes := make([]outcome, len(nodes))
+	jobs := make(chan int, len(nodes))
+	for i := range len(nodes) {
 		jobs <- i
 	}
 	close(jobs)
 	var wg sync.WaitGroup
-	for range min(8, 2*len(nodes)) {
+	for range min(8, len(nodes)) {
 		wg.Go(func() {
 			for k := range jobs {
 				if ctx.Err() != nil {
 					return
 				}
-				i, j := k/2, k%2
-				ok, e := udpExchange(ctx, addrs[i][j], j == 0)
-				outcomes[i][j] = outcome{ok, e}
+				ok, e := udpExchange(ctx, addrs[k])
+				outcomes[k] = outcome{ok, e}
 			}
 		})
 	}
@@ -270,16 +247,16 @@ func measureUDPBatch(parent context.Context, bin string, env []string, nodes []m
 		return nil, ctx.Err()
 	default:
 	}
-	for i, pair := range outcomes {
-		if pair[0].err != nil || pair[1].err != nil {
+	for i, sample := range outcomes {
+		if sample.err != nil {
 			return nil, errPoolUDP
 		}
-		result[i] = PoolUDPResult{QUIC: pair[0].ok, STUN: pair[1].ok, VisionBlocksQUIC: !pair[0].ok && visionBlocksQUIC(nodes[i])}
+		result[i] = PoolUDPResult{STUN: sample.ok}
 	}
 	return result, nil
 }
 
-func udpExchange(ctx context.Context, addr *net.UDPAddr, quic bool) (bool, error) {
+func udpExchange(ctx context.Context, addr *net.UDPAddr) (bool, error) {
 	if !addr.IP.IsLoopback() {
 		return false, errPoolUDP
 	}
@@ -293,7 +270,7 @@ func udpExchange(ctx context.Context, addr *net.UDPAddr, quic bool) (bool, error
 	if err = c.SetDeadline(time.Now().Add(2500 * time.Millisecond)); err != nil {
 		return false, errPoolUDP
 	}
-	packet := udpRequest(quic)
+	packet := STUNRequest()
 	if _, err = c.Write(packet); err != nil {
 		return false, errPoolUDP
 	}
@@ -306,23 +283,14 @@ func udpExchange(ctx context.Context, addr *net.UDPAddr, quic bool) (bool, error
 		if err != nil {
 			return false, errPoolUDP
 		}
-		if udpAnswer(packet, reply[:n], quic) {
+		if STUNAnswer(packet, reply[:n]) {
 			return true, nil
 		}
 	}
 }
 
-func udpRequest(quic bool) []byte {
-	if quic {
-		// RFC 9000 sections 6.3 and 17.2.1. A reserved version requests
-		// version negotiation. Both random connection IDs must be echoed.
-		b := make([]byte, 1200)
-		rand.Read(b)
-		b[0] = 0xc0
-		binary.BigEndian.PutUint32(b[1:], 0x1a2a3a4a)
-		b[5], b[14] = 8, 8
-		return b
-	}
+// STUNRequest creates a Binding request with a random transaction ID.
+func STUNRequest() []byte {
 	b := make([]byte, 20)
 	b[1] = 1
 	binary.BigEndian.PutUint32(b[4:], 0x2112a442)
@@ -330,22 +298,8 @@ func udpRequest(quic bool) []byte {
 	return b
 }
 
-func udpAnswer(sent, b []byte, quic bool) bool {
-	if quic {
-		if len(sent) != 1200 || len(b) < 27 || (len(b)-23)%4 != 0 || b[0]&0x80 == 0 || binary.BigEndian.Uint32(b[1:]) != 0 ||
-			b[5] != 8 || b[14] != 8 || !bytes.Equal(b[6:14], sent[15:23]) || !bytes.Equal(b[15:23], sent[6:14]) {
-			return false
-		}
-		v1 := false
-		for pos := 23; pos < len(b); pos += 4 {
-			v := binary.BigEndian.Uint32(b[pos:])
-			if v == 0 || v == binary.BigEndian.Uint32(sent[1:]) {
-				return false
-			}
-			v1 = v1 || v == 1
-		}
-		return v1
-	}
+// STUNAnswer verifies the transaction and a mapped-address attribute.
+func STUNAnswer(sent, b []byte) bool {
 	if len(sent) != 20 || len(b) < 20 || binary.BigEndian.Uint16(b) != 0x101 || int(binary.BigEndian.Uint16(b[2:])) != len(b)-20 || !bytes.Equal(b[4:20], sent[4:20]) {
 		return false
 	}

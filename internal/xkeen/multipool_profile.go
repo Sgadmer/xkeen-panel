@@ -1,6 +1,7 @@
 package xkeen
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"sort"
@@ -68,4 +69,23 @@ func MultiPoolProfileWith(servers []models.Server, member func(server models.Ser
 	}
 	raw, err := json.Marshal(profile)
 	return models.Server{Protocol: "xray-profile", RawProfile: raw, GeneratedPool: true}, err
+}
+
+// ReuseSmallPool permits only the exact previous generation of this
+// compiled profile. Never infer worker identity from a name or member count.
+// A new worker always gets the new interval.
+func ReuseSmallPool(candidate models.Server, count int, running func(string) bool) models.Server {
+	if count < 1 || count > 8 || !candidate.GeneratedPool || !json.Valid(candidate.RawProfile) {
+		return candidate
+	}
+	current := []byte(`"probeInterval":"5m"`)
+	if bytes.Count(candidate.RawProfile, current) != 1 {
+		return candidate
+	}
+	older := candidate
+	older.RawProfile = bytes.Replace(candidate.RawProfile, current, []byte(`"probeInterval":"1m"`), 1)
+	if id := ServiceTargetID(older); id != "" && running(id) {
+		return older
+	}
+	return candidate
 }

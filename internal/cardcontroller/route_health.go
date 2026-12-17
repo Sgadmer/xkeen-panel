@@ -2,9 +2,7 @@ package cardcontroller
 
 import (
 	"context"
-	"errors"
-	"net/http"
-	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -23,23 +21,26 @@ type ServiceRouteHealth = models.ServiceRouteHealth
 // they say nothing about the routes themselves.
 func (c *Controller) ProbeServiceRoutes(ctx context.Context, checkURL string) []ServiceRouteHealth {
 	c.mu.Lock()
+	before, _ := os.Lstat(c.path)
 	p, err := c.read()
+	c.mu.Unlock()
 	var live map[string]selector
 	if err == nil {
 		live, err = p.api.selectors(ctx)
 	}
 	skip := ""
 	if err == nil {
+		c.mu.Lock()
 		skip = c.defaultRoute(p, live).probeTarget
+		c.mu.Unlock()
 	}
-	c.mu.Unlock()
 	if err != nil {
 		return nil
 	}
 	routes := map[string]*ServiceRouteHealth{}
 	order := []string{}
 	add := func(endpoint, label string, pool bool) {
-		if !strings.HasPrefix(endpoint, nodePrefix) || endpoint == skip {
+		if !strings.HasPrefix(endpoint, nodePrefix) || endpoint == skip || !isLeaf(live[endpoint]) {
 			return
 		}
 		route := routes[endpoint]
@@ -64,13 +65,14 @@ func (c *Controller) ProbeServiceRoutes(ctx context.Context, checkURL string) []
 		if strings.HasPrefix(endpoint, ispNodePrefix) {
 			// Only the independent first-hop check is allowed to schedule
 			// pool recovery. Invalid ISP credentials affect the chain alone.
-			add(endpoint, label+" (выходной прокси)", false)
+			add(endpoint, label+" (VPN + Proxy)", false)
 			endpoint = p.firstHop(endpoint)
 		}
 		add(endpoint, label, p.pool(key) != nil)
 	}
 	sort.Strings(order)
 	results := make([]ServiceRouteHealth, len(order))
+	pair := p.pathTargets(live)
 	var wg sync.WaitGroup
 	for i, endpoint := range order {
 		wg.Add(1)
@@ -78,30 +80,19 @@ func (c *Controller) ProbeServiceRoutes(ctx context.Context, checkURL string) []
 			defer wg.Done()
 			route := *routes[endpoint]
 			sort.Strings(route.Services)
-			path := "/proxies/" + url.PathEscape(endpoint) + "/delay?timeout=8000&url=" + url.QueryEscape(checkURL)
-			for attempt := 0; attempt < 2 && !route.OK; attempt++ {
-				// A miss during a reload of Mihomo fails at once; the second
-				// try waits for the reload to finish instead of failing too.
-				if attempt > 0 {
-					select {
-					case <-ctx.Done():
-						results[i] = route
-						return
-					case <-time.After(3 * time.Second):
-					}
-				}
-				var result struct{ Delay int }
-				err := p.api.request(ctx, "GET", path, nil, &result)
-				var status apiResponseError
-				if err != nil && (!errors.As(err, &status) || status != http.StatusServiceUnavailable && status != http.StatusGatewayTimeout) {
-					// A controller error or retired worker is not an outage.
-					// Do not advance the watchdog's pool recovery counter.
-					results[i] = ServiceRouteHealth{}
-					return
-				}
-				if err == nil && result.Delay > 0 {
-					route.OK, route.Latency = true, result.Delay
-				}
+			interval := serviceProbeInterval
+			if endpoint == pair.vpn || endpoint == pair.exit || endpoint == pair.exitHop {
+				interval = mainProbeInterval
+			}
+			result := c.measured(ctx, p.api, endpoint, checkURL, interval, before)
+			if result.state == "unknown" {
+				route.Unknown = true
+				results[i] = route
+				return
+			}
+			route.OK, route.Latency = result.state == "ok", result.ms
+			if !route.OK && route.Pool && time.Since(result.at) < mainProbeInterval {
+				c.requestReserve(endpoint)
 			}
 			results[i] = route
 		}(i, endpoint)

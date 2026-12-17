@@ -4,7 +4,7 @@ import { api } from '@/lib/api'
 import { safeNotice } from '@/lib/subscription'
 
 interface ServiceListsStatus {
-    adaptive_quic?: boolean
+    udp_restricted?: boolean
     enabled: boolean
     ready?: boolean
     updating: boolean
@@ -44,10 +44,8 @@ export function ServiceListsProtection() {
         {data ? <>
             <Row label='База адресов' detail={`${count.format(data.sources)} списков · ${count.format(data.domains + (data.voice_prefixes || 0))} правил`}
                 hint={data.source || undefined} />
-            <Row label='QUIC и HTTP/3' detail={!data.ready ? 'Ждём базу' : data.adaptive_quic ? 'По правилам' : 'Ограничены'}
-                hint={data.adaptive_quic
-                    ? 'Действуют маршруты сервисов и прямые исключения. Если имя сайта неизвестно и адрес не попал под правило, роутер блокирует UDP на портах 443 и 8443. Браузер может повторить запрос по TCP.'
-                    : 'Роутер блокирует UDP на портах 443 и 8443. Браузер может повторить запрос по TCP.'} />
+            <Row label='UDP на портах 443 и 8443' detail={data.udp_restricted ? 'Ограничен' : 'Не подтверждено'}
+                hint='Для внешних адресов в правилах Mihomo эти два порта закрыты, включая прямые исключения. Браузер может повторить запрос по TCP. Остальной UDP следует обычным правилам.' />
             {data.checked_at && <Row label='Проверено' detail={stamp(data.checked_at)} hint={data.next_check_at ? 'Следующая проверка · ' + stamp(data.next_check_at) : undefined} />}
             <Row label={busy ? 'Проверяем списки…' : 'Проверить обновление сейчас'} tone='tint' disabled={busy} onClick={() => update.mutate()} />
         </> : <Row label={state.isPending ? 'Загружаем…' : 'Нет данных'} />}

@@ -11,7 +11,7 @@ const domainPolicyKey = "x-xkeen-panel-domain-policy"
 const quicGuardGroup = cardPrefix + "guard-quic"
 const adaptiveQUICKey = "x-xkeen-panel-adaptive-quic"
 
-// This policy preserves names available in HTTP/TLS/QUIC handshakes. It does
+// This policy preserves names available in HTTP/TLS handshakes. It does
 // not claim ownership of the router's DNS listener or identify client apps.
 type domainPolicySnapshot struct {
 	Enabled         bool
@@ -157,7 +157,6 @@ func configureDomainPolicy(doc map[string]interface{}, enabled bool) error {
 	sniffer["sniff"] = map[string]interface{}{
 		"HTTP": map[string]interface{}{"ports": []interface{}{80, 8080}, "override-destination": false},
 		"TLS":  map[string]interface{}{"ports": []interface{}{443, 8443}, "override-destination": false},
-		"QUIC": map[string]interface{}{"ports": []interface{}{443, 8443}, "override-destination": false},
 	}
 	doc[domainPolicyKey], doc["sniffer"], doc["log-level"] = metadata, sniffer, "info"
 	return nil
@@ -168,34 +167,29 @@ func domainPolicyRules(doc map[string]interface{}) []string {
 	if err != nil || !state.Enabled {
 		return nil
 	}
-	if adaptiveQUIC(doc) {
-		// A terminal catch-all is safe only after the sniffer recovered a
-		// usable host. A bare IP (including IPv6) must not pass as SNI.
-		const missing = "(NOT,((DOMAIN-REGEX,^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*[.][a-zA-Z][a-zA-Z0-9-]+[.]?$)))"
-		return []string{
-			"AND,((NETWORK,udp),(DST-PORT,443)," + missing + ")," + quicGuardGroup,
-			"AND,((NETWORK,udp),(DST-PORT,8443)," + missing + ")," + quicGuardGroup,
-		}
-	}
+	return datagramGuards()
+}
+func datagramGuards() []string {
 	return []string{
 		"AND,((NETWORK,udp),(DST-PORT,443))," + quicGuardGroup,
 		"AND,((NETWORK,udp),(DST-PORT,8443))," + quicGuardGroup,
 	}
 }
 
-func adaptiveQUIC(doc map[string]interface{}) bool {
-	sniffer := object(doc["sniffer"])
-	quic := object(object(sniffer["sniff"])["QUIC"])
-	if doc[adaptiveQUICKey] != true || validateSniffer(sniffer) != nil || sniffer["enable"] != true || sniffer["parse-pure-ip"] != true ||
-		sniffer["override-destination"] != false || quic["override-destination"] != false {
-		return false
+// Keep local access without changing TCP or lifting internet exceptions.
+func localDatagramRules(doc map[string]any, direct string) []string {
+	const guard = "AND,((NETWORK,udp),(DST-PORT,443/8443),("
+	var rules []string
+	for _, prefix := range []string{"10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "255.255.255.255/32", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8"} {
+		rules = append(rules, guard+"IP-CIDR,"+prefix+",no-resolve)),"+direct)
 	}
-	var a, b bool
-	for _, port := range list(quic["ports"]) {
-		a = a || port == 443 || port == float64(443)
-		b = b || port == 8443 || port == float64(8443)
+	for _, zone := range []string{"lan", "local", "localhost", "home.arpa"} {
+		rules = append(rules, guard+"DOMAIN-SUFFIX,"+zone+")),"+direct)
 	}
-	return a && b
+	if panel := str(object(doc[lanDNSKey])["panel"]); validServiceDomain(panel) && strings.Contains(panel, ".") {
+		rules = append(rules, guard+"DOMAIN,"+panel+")),"+direct)
+	}
+	return rules
 }
 
 func validDomainLogLevel(level string) bool {

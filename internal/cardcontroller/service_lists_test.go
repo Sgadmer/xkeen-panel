@@ -88,7 +88,8 @@ func TestServiceListRenderingPreservesPinnedCardsAndScopesDiscord(t *testing.T) 
 		}
 	}
 	rules := namesOf(p.doc["rules"])
-	if len(rules) < 2 || !strings.Contains(rules[0], "DST-PORT,443") || !strings.HasSuffix(rules[0], quicGuardGroup) {
+	localCount := len(localDatagramRules(p.doc, cardPrefix+"direct"))
+	if len(rules) < localCount+2 || rules[localCount] != datagramGuards()[0] || rules[localCount+1] != datagramGuards()[1] {
 		t.Fatal("QUIC guard was not placed before service/direct rules", rules[:2])
 	}
 	for _, rule := range rules {

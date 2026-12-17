@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,26 +29,27 @@ const (
 )
 
 type Watchdog struct {
-	paths        []models.PathHealth
-	config       *models.Config
-	subscription *xkeen.SubscriptionManager
-	detector     *xkeen.Detector
-	mu           sync.RWMutex
-	changeMu     sync.Mutex // serializes config/runtime changes with API refreshes
-	active       bool
-	failCount    int
-	latencyHigh  int
-	lastCheck    time.Time
-	lastLatency  int
-	connected    bool
-	internet     bool
-	proxyChecked bool
-	probeAddr    string
-	startTime    time.Time
-	logs         []string
-	logFile      *os.File
-	eventBus     *sse.EventBus
-	blacklist    map[string]time.Time // keyed by RawURI, which survives reindexing
+	routesUnknown bool
+	paths         []models.PathHealth
+	config        *models.Config
+	subscription  *xkeen.SubscriptionManager
+	detector      *xkeen.Detector
+	mu            sync.RWMutex
+	changeMu      sync.Mutex // serializes config/runtime changes with API refreshes
+	active        bool
+	failCount     int
+	latencyHigh   int
+	lastCheck     time.Time
+	lastLatency   int
+	connected     bool
+	internet      bool
+	proxyChecked  bool
+	probeAddr     string
+	startTime     time.Time
+	logs          []string
+	logFile       *os.File
+	eventBus      *sse.EventBus
+	blacklist     map[string]time.Time // keyed by RawURI, which survives reindexing
 
 	health          *HealthChecker
 	ticks           int
@@ -57,18 +59,13 @@ type Watchdog struct {
 	trigger         chan struct{}
 	probeServers    func(xkeen.Runtime, []models.Server, xkeen.ProbeOptions) ([]models.Server, error)
 	mihomoProbe     func(context.Context, string) (models.RouteProbe, error)
-	mihomoRecovery  func(context.Context) (string, error)
 	mihomoName      string
 	mihomoProtocol  string
 	mihomoSelective bool
 	mihomoPool      bool
 	serviceProbe    func(context.Context, string) []models.ServiceRouteHealth
-	poolRecheck     func() bool
-	lastPoolRecheck time.Time
 	searching       bool
 	routesDown      []string
-	routesFailing   []string // cards whose route failed the last check alone
-	defaultMisses   int      // failed checks in a row of the common route
 
 	// When the route was last reported as working. A line for every check
 	// would push the events worth reading out of the journal.
@@ -127,29 +124,12 @@ func (w *Watchdog) SetMihomoProbe(probe func(context.Context, string) (models.Ro
 	w.mihomoProbe = probe
 }
 
-func (w *Watchdog) SetMihomoRecovery(recover func(context.Context) (string, error)) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.mihomoRecovery = recover
-}
-
 // SetServiceProbe wires the check of the cards' own VPN routes.
 func (w *Watchdog) SetServiceProbe(probe func(context.Context, string) []models.ServiceRouteHealth) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.serviceProbe = probe
 }
-
-// SetPoolRecheck wires the background re-check of the servers in the pools
-// in use; it reports whether a check started.
-func (w *Watchdog) SetPoolRecheck(recheck func() bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.poolRecheck = recheck
-}
-
-// A failed pool triggers at most one re-check of its servers in this period.
-const poolRecheckEvery = 5 * time.Minute
 
 // routeSummary is « · Швеция-1, 43 мс» for an event line, empty without a name.
 func routeSummary(name string, latency int) string {
@@ -162,22 +142,28 @@ func routeSummary(name string, latency int) string {
 	return " · " + name
 }
 
-// confirmedDown keeps the cards whose route failed this check and the one
-// before it. A single miss is not an outage: a route that carried Claude
-// without a hitch was reported down eight times an evening, each time for one
-// check, while the panel reloaded Mihomo or a probe got lost on the way.
-func confirmedDown(before, now []string) []string {
-	failed := make(map[string]bool, len(before))
-	for _, name := range before {
-		failed[name] = true
+// Each bad route already failed both independent controls. An unavailable
+// controller or an untested path must not create a recovery notification.
+func serviceVerdict(routes []models.ServiceRouteHealth, prior []string) ([]string, bool) {
+	if routes == nil {
+		return prior, true
 	}
-	down := []string{}
-	for _, name := range now {
-		if failed[name] {
-			down = append(down, name)
+	var down []string
+	unknown := false
+	for _, route := range routes {
+		if route.Unknown {
+			unknown = true
+		}
+		if route.OK {
+			continue
+		}
+		for _, label := range route.Services {
+			if !route.Unknown || slices.Contains(prior, label) {
+				down = append(down, label)
+			}
 		}
 	}
-	return down
+	return down, unknown
 }
 
 // logRouteChanges writes one line when cards lose their VPN route and one
@@ -201,10 +187,10 @@ func logRouteChanges(w *Watchdog, previous, current []string) {
 		}
 	}
 	if len(lost) > 0 {
-		w.logUnhealthy("[MIHOMO] VPN не отвечает · %s", strings.Join(lost, ", "))
+		w.logUnhealthy("[MIHOMO] Не прошла проверка маршрута · %s", strings.Join(lost, ", "))
 	}
 	if len(back) > 0 {
-		w.writeLog("[OK] VPN снова работает · %s", strings.Join(back, ", "))
+		w.writeLog("[OK] Маршрут снова отвечает · %s", strings.Join(back, ", "))
 	}
 }
 
@@ -245,7 +231,9 @@ func (w *Watchdog) Start(ctx context.Context) {
 	}
 
 	interval := time.Duration(w.config.CheckInterval) * time.Second
-	if interval < 10*time.Second {
+	if w.mihomoProbe != nil && w.detector.Runtime().Core == xkeen.CoreMihomo {
+		interval = 20 * time.Second
+	} else if interval < 10*time.Second {
 		interval = 120 * time.Second
 	}
 
@@ -295,102 +283,52 @@ func (w *Watchdog) check(restoreSelection bool) {
 		internet := err == nil
 		if err != nil {
 			// Never retry a user-configured VPN health URL over the uplink.
-			conn, directErr := net.DialTimeout("tcp", "1.1.1.1:443", 5*time.Second)
-			internet = directErr == nil
-			if conn != nil {
-				conn.Close()
+			for _, dest := range []string{"1.1.1.1:443", "8.8.8.8:443"} {
+				conn, directErr := net.DialTimeout("tcp", dest, 3*time.Second)
+				if directErr == nil {
+					conn.Close()
+					internet = true
+					break
+				}
 			}
 		}
 		// The cards' own routes: a card on a pool used to stay dead while
 		// only the default route was watched.
 		var routes []models.ServiceRouteHealth
 		w.mu.RLock()
-		serviceProbe, poolRecheck := w.serviceProbe, w.poolRecheck
+		serviceProbe := w.serviceProbe
 		w.mu.RUnlock()
 		if serviceProbe != nil && internet {
 			ctx, cancel := context.WithTimeout(context.Background(), 24*time.Second)
 			routes = serviceProbe(ctx, w.config.CheckURL)
 			cancel()
 		}
-		failed, onPool := []string{}, map[string]bool{}
-		for _, route := range routes {
-			if !route.OK {
-				failed = append(failed, route.Services...)
-				for _, name := range route.Services {
-					onPool[name] = route.Pool
-				}
-			}
-		}
 		w.mu.Lock()
-		// Like a card's route, the common one counts as down only after two
-		// failed checks in a row: one miss used to put «VPN не работает» and
-		// «интернет приостановлен» on screen while every site opened.
-		if err != nil {
-			w.defaultMisses++
-		} else {
-			w.defaultMisses = 0
-		}
-		confirmed := err == nil || w.defaultMisses >= 2
-		defaultPoolDown := err != nil && confirmed && result.Checked && internet && result.Pool
-		down := confirmedDown(w.routesFailing, failed)
-		w.routesFailing = failed
-		poolDown := false
-		for _, name := range down {
-			poolDown = poolDown || onPool[name]
-		}
+		confirmed := result.Checked
+		defaultPoolDown := err != nil && confirmed && internet && result.Pool
+		down, unknown := serviceVerdict(routes, w.routesDown)
 		w.lastCheck, w.mihomoName, w.mihomoProtocol = time.Now(), result.Name, result.Protocol
 		w.mihomoSelective, w.mihomoPool = result.Selective, result.Pool
-		if confirmed {
-			w.connected, w.lastLatency, w.internet = err == nil, result.Latency, internet
-			w.proxyChecked = result.Checked
-		}
-		recover := w.mihomoRecovery
-		if err != nil && result.Checked && internet && w.active && recover != nil {
-			w.failCount++
-		} else {
-			w.failCount = 0
-		}
-		tryRecovery := w.failCount > 0 && w.failCount >= w.config.MaxFails
-		if tryRecovery {
-			w.failCount = 0
-		}
-		// A dead pool server is replaced by the router within one probe
-		// round. When the whole pool stopped answering, the panel re-checks
-		// its servers, and the pool is rebuilt from those that work.
-		recheck := (defaultPoolDown || poolDown) && poolRecheck != nil && time.Since(w.lastPoolRecheck) >= poolRecheckEvery
-		if recheck {
-			w.lastPoolRecheck = time.Now()
-		}
-		w.searching = defaultPoolDown && time.Since(w.lastPoolRecheck) < poolRecheckEvery
+		w.connected, w.lastLatency, w.internet, w.proxyChecked = err == nil, result.Latency, internet, result.Checked
+		// The controller wakes the affected pool only. A second full-catalogue
+		// scan here would compete with the emergency check for the same core.
+		w.searching = defaultPoolDown
 		previous := w.routesDown
 		w.routesDown = down
+		w.routesUnknown = unknown && serviceProbe != nil
 		w.mu.Unlock()
 		switch {
 		case err == nil:
 			w.logHealthy("[OK] VPN работает · Остальные сайты%s", routeSummary(result.Name, result.Latency))
 		case !confirmed:
-			// One miss: the next check decides.
+			// API errors are not transport failures.
 		case !internet:
-			w.logUnhealthy("[FAIL] Нет интернета у провайдера — VPN тут ни при чём")
+			w.logUnhealthy("[FAIL] Нет связи с двумя внешними контрольными адресами")
 		default:
 			w.logUnhealthy("[MIHOMO] VPN не отвечает · Остальные сайты%s: %v", routeSummary(result.Name, 0), err)
 		}
 		logRouteChanges(w, previous, down)
-		if recheck && poolRecheck() {
-			w.writeLog("[MIHOMO] Сервер автовыбора не отвечает — проверяю остальные серверы пула")
-		}
 		w.publishStatus()
-		if tryRecovery {
-			attempt, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-			replacement, err := recover(attempt)
-			cancel()
-			if err != nil {
-				w.writeLog("[MIHOMO] Сервер для остальных сайтов не заменён: %v", err)
-			} else if replacement != "" {
-				w.writeLog("[MIHOMO] Выбран проверенный резерв той же страны: %s", replacement)
-				w.CheckNow()
-			}
-		}
 		return
 	}
 	// A status check while the watchdog is off may restore the owner's stored
@@ -1105,6 +1043,7 @@ func (w *Watchdog) GetStatus() models.Status {
 		status.CurrentServer, status.Protocol = w.mihomoName, w.mihomoProtocol
 		status.Selective, status.Pool = w.mihomoSelective, w.mihomoPool
 		status.Searching = w.searching && !w.connected
+		status.RoutesUnknown = w.routesUnknown
 		status.RoutesDown = append([]string(nil), w.routesDown...)
 	} else if server := w.currentServer(); server != nil {
 		status.CurrentServer = server.Name

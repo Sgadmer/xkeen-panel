@@ -13,7 +13,8 @@ import { ProtectionWarning } from '@/components/protectionWarning'
 import { useLogs, usePool, useStatus } from '@/hooks/usePanelData'
 import { useXkeenRestart } from '@/hooks/useXkeenRestart'
 import { api } from '@/lib/api'
-import { agoLabel, isSet } from '@/lib/format'
+import { RouteInspection } from '@/components/routeInspection'
+import { agoLabel, isSet, staleCheck } from '@/lib/format'
 import type { PoolSyncResult, SelfTestResult, Status } from '@/types'
 
 type Verdict = 'ok' | 'bad' | 'unknown'
@@ -63,6 +64,10 @@ export function DiagnosticsPage() {
         qc.invalidateQueries({ queryKey: ['pool'] })
     }
 
+    const recheck = useMutation({
+        mutationFn: () => api.post('/api/paths/recheck'),
+        onSuccess: () => { void qc.invalidateQueries({ queryKey: ['status'] }) },
+    })
     const restart = useXkeenRestart()
     const start = useMutation({
         mutationFn: () => api.post('/api/xkeen/start'),
@@ -97,7 +102,7 @@ export function DiagnosticsPage() {
         setTimeout(() => setConfirming(c => (c === action ? null : c)), 4000)
     }
 
-    const checked = isSet(s?.last_check)
+    const checked = isSet(s?.last_check) && (s?.core !== 'mihomo' || !staleCheck(s.last_check))
     const proxyVerdict: Verdict =
         !checked || !s?.proxy_checked ? 'unknown' : s.connected ? 'ok' : 'bad'
     const busy =
@@ -125,18 +130,31 @@ export function DiagnosticsPage() {
             </ProtectionWarning>}
             <div className='grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start'>
                 <div className='flex flex-col gap-5'>
-                    {!!s?.paths?.length && <Group title='Проверка соединения'
-                        footer='Каждые 20 секунд панель проверяет VPN, тот же маршрут с прокси, если он используется, и обработчик DNS. При сбое VPN состояние прокси может быть неизвестно. Эти проверки не переключают сервер.'>
-                        {s.paths.map(p => <Check key={p.id} verdict={p.state}
-                            label={{ vpn: 'VPN', proxy: 'VPN + Proxy', dns: 'Защищённый DNS' }[p.id]}
-                            detail={<span className='text-right'>
-                                {p.state === 'unknown' ? 'Нет данных' : p.state === 'bad' ? 'Нет ответа' : `${p.latency_ms} мс`}
-                                <span className='block text-xs text-muted-foreground'>
-                                    {p.since ? 'Сбой с ' : p.recovered ? 'Восстановлено в ' : 'Проверено в '}
-                                    {new Date(p.since ?? p.recovered ?? p.checked).toLocaleTimeString('ru-RU')}
-                                </span>
-                            </span>} />)}
+                    {s?.core === 'mihomo' && <Group title='Проверка соединения'
+                        footer='Основные маршруты проверяются каждые 20 секунд, остальные сервисы раз в 2 минуты. Если первый адрес недоступен, панель проверяет второй через тот же маршрут.'>
+                        {s.paths?.map(p => {
+                            const state = staleCheck(p.checked) ? 'unknown' : p.state
+                            const stamp = (time: string) => new Date(time).toLocaleTimeString('ru-RU')
+                            return <Check key={p.id} verdict={state}
+                                label={{ vpn: 'VPN', proxy_vpn: 'VPN до прокси', proxy: 'VPN + Proxy', dns: 'Защищённый DNS', rules: 'Правила Mihomo' }[p.id]}
+                                detail={<span className='block text-right'>
+                                    {state === 'unknown' ? 'Нет данных' : state === 'bad' ? 'Сбой' : p.latency_ms ? p.latency_ms + ' мс' : 'Проверено'}
+                                    <span className='block text-xs text-muted-foreground'>
+                                        Проверка в {stamp(p.checked)}
+                                        {state !== 'ok' && p.last_ok && <span className='block'>Последний успех в {stamp(p.last_ok)}</span>}
+                                        {state === 'bad' && p.since && <span className='block'>Сбой с {stamp(p.since)}</span>}
+                                        {state === 'ok' && p.recovered && <span className='block'>Восстановлено в {stamp(p.recovered)}</span>}
+                                        {!staleCheck(p.checked) && p.reason && <span className='block max-w-52 whitespace-normal'>{p.reason}</span>}
+                                    </span>
+                                </span>} />
+                        })}
+                        {!!s.routes_down?.length && <p className='py-2 text-sm text-warning'>Затронуты сервисы · {s.routes_down.join(', ')}</p>}
+                        <Row label={recheck.isPending ? 'Запрашиваем проверку…' : 'Проверить снова'} tone='tint'
+                            disabled={recheck.isPending} onClick={() => recheck.mutate()} />
+                        {recheck.error && <p role='alert' className='py-2 text-sm text-destructive'>{recheck.error.message}</p>}
+                        {recheck.isSuccess && <p role='status' className='pb-2 text-xs text-muted-foreground'>Проверка запрошена. Результаты обновятся автоматически.</p>}
                     </Group>}
+                    {s?.core === 'mihomo' && <RouteInspection />}
                     <Group
                         title='Проверки'
                         footer={
@@ -172,7 +190,7 @@ export function DiagnosticsPage() {
                                       ? 'ok'
                                       : 'bad'
                             }
-                            label='Интернет у провайдера'
+                            label='Внешняя связь'
                         />
                         <Check
                             verdict={
@@ -189,7 +207,7 @@ export function DiagnosticsPage() {
                                       ? 'ok'
                                       : 'bad'
                             }
-                            label='Смена упавшего сервера'
+                            label={s?.core === 'mihomo' ? 'Фоновый контроль' : 'Смена упавшего сервера'}
                             detail={s?.watchdog_active ? 'вкл.' : 'выкл.'}
                         />
                     </Group>

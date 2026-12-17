@@ -104,6 +104,11 @@ export type Tone = 'good' | 'warn' | 'bad' | 'idle'
 
 export type StatusInfo = { label: string; tone: Tone; detail?: string }
 
+export function staleCheck(at?: string, now = Date.now()) {
+    const t = Date.parse(at || '')
+    return !Number.isFinite(t) || now - t > 65_000 || t > now + 5000
+}
+
 // One vocabulary for every screen. killSwitch is the global kill switch when
 // known: it decides whether a dead VPN pauses the internet or lets it out directly.
 export function statusInfo(s?: Status, killSwitch?: boolean): StatusInfo {
@@ -118,12 +123,23 @@ export function statusInfo(s?: Status, killSwitch?: boolean): StatusInfo {
             ? { label: 'Re:filter напрямую', tone: 'warn', detail: 'Для адресов из Re:filter выбран прямой выход.' }
             : { label: 'Напрямую', tone: 'idle', detail: 'Остальные сайты открываются без VPN.' }
         if (s.current_server === 'REJECT') return { label: 'Заблокировано', tone: 'warn', detail: s.selective ? 'Адреса из Re:filter заблокированы.' : 'Остальные сайты заблокированы.' }
-        return { label: 'Проверка VPN недоступна', tone: 'warn' }
+        return { label: 'Нет данных', tone: 'idle', detail: 'Ядро не подтвердило результат проверки VPN.' }
     }
-    const problem = s.paths?.find(p => p.state === 'bad')
-    if (s.connected && problem) {
-        const label = { vpn: 'VPN не ответил', proxy: 'Прокси не ответил', dns: 'Ошибка DNS' }[problem.id]
-        return { label, tone: 'warn', detail: 'Не прошла контрольная проверка. Подробности в разделе «Диагностика».' }
+    if (s.core === 'mihomo') {
+        const recent = s.paths?.filter(p => !staleCheck(p.checked)) ?? []
+        if (!s.internet && !s.connected && !staleCheck(s.last_check))
+            return { label: 'Нет интернета', tone: 'bad', detail: 'Роутер не смог подключиться к двум независимым внешним адресам.' }
+        if (recent.some(p => p.id === 'vpn' && p.state === 'bad') && !s.connected && !staleCheck(s.last_check))
+            return { label: 'VPN недоступен', tone: 'bad', detail: 'Основной маршрут не прошёл обе проверки.' }
+        const problem = recent.find(p => p.state === 'bad')
+        if (problem || s.routes_down?.length) return {
+            label: 'Есть проблемы', tone: 'warn',
+            detail: problem?.reason || 'Проверьте маршруты сервисов в диагностике.',
+        }
+        if (!recent.some(p => p.id === 'vpn') || recent.length !== s.paths?.length || s.routes_unknown ||
+            recent.some(p => p.state === 'unknown') || staleCheck(s.last_check) || !s.connected)
+            return { label: 'Нет данных', tone: 'idle', detail: 'Ожидаем свежие результаты проверок.' }
+        return { label: 'Всё работает', tone: 'good' }
     }
     if (s.connected && s.proxy_checked) return { label: vpn + ' работает', tone: 'good' }
     if (s.connected) return { label: 'Не подтверждено', tone: 'warn' }

@@ -111,6 +111,10 @@ func loadDirectGeoSite(path string, category string) (func(string) bool, error) 
 	if !strings.EqualFold(category, "category-ru") && !strings.EqualFold(category, "private") {
 		return nil, errDirectGeoSite
 	}
+	return readGeoNames(path, category)
+}
+
+func readGeoNames(path, category string) (func(string) bool, error) {
 	st, err := os.Stat(path)
 	if err != nil || !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > directGeoFileLimit {
 		return nil, errDirectGeoSite

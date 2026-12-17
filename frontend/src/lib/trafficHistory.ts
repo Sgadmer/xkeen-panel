@@ -14,7 +14,7 @@ export type JournalEntry = {
     at: string
     kind: JournalKind
     reason?: string
-    pool_switch?: { pool: string; from?: string; to?: string }
+    pool_switch?: { pool: string; from?: string; to?: string; from_ms?: number; to_ms?: number }
     device_id?: string
     device: string
     device_name?: string

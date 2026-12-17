@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -11,6 +13,28 @@ import (
 // MountMihomoCards adds service assignments to the main authenticated API.
 func (h *Handlers) MountMihomoCards(r chi.Router, host string) {
 	h.mountExitProxy(r)
+	r.Post("/route-check", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Domain string }
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body) != nil {
+			writeJSON(w, 400, map[string]string{"error": "Укажите домен"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+		defer cancel()
+		data, err := h.Cards.InspectRoute(ctx, body.Domain)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": "Проверьте доменное имя и доступность профиля"})
+			return
+		}
+		writeJSON(w, 200, data)
+	})
+	r.Post("/paths/recheck", func(w http.ResponseWriter, r *http.Request) {
+		h.Cards.RecheckPaths()
+		if h.watchdog != nil {
+			h.watchdog.CheckNow()
+		}
+		writeJSON(w, 202, map[string]bool{"scheduled": true})
+	})
 	r.Group(func(r chi.Router) {
 		r.Use(func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

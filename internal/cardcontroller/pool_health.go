@@ -77,8 +77,12 @@ type poolWorker struct {
 func (w poolWorker) key() string { return w.id + "/" + strconv.Itoa(w.port) }
 
 type poolPin struct {
-	member string
-	at     time.Time
+	lead                advantage
+	lastSpeed, verified time.Time
+	revision            uint64
+	reserve             string
+	member              string
+	at                  time.Time
 }
 
 // SetPingRecorder sets where the router's measurements are stored. full marks
@@ -105,6 +109,7 @@ func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 	if err != nil || len(workers) == 0 {
 		if err == nil {
 			c.updateUDPMembers(nil, nil)
+			c.poolPinned = nil
 		}
 		return 0, err
 	}
@@ -130,19 +135,34 @@ func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 		members[w] = c.storePoolPings(w, observed, tried, targets.lookup(c.catalog()))
 	}
 	c.poolTried = tried
+	if c.poolPinned == nil {
+		c.poolPinned = map[string]poolPin{}
+	}
+	confirmedLookup := targets.lookup(c.catalog())
+	verifiedSpare := false
+	for _, w := range workers {
+		prev := c.poolPinned[w.key()]
+		if prev.member == "" && current[w] != "" && shownLatency(confirmedLookup(current[w])) > 0 {
+			prev.member = current[w]
+			prev.revision = w.revision
+			c.poolPinned[w.key()] = prev
+		}
+		spare := c.verifyReserve(ctx, w, members[w], current[w], confirmedLookup)
+		prev = c.poolPinned[w.key()]
+		prev.reserve = spare
+		verifiedSpare = verifiedSpare || spare != ""
+		c.poolPinned[w.key()] = prev
+	}
 	c.updateUDPMembers(workers, members)
 	// The numbers as just stored.
 	lookup := targets.lookup(c.catalog())
-	replaced, err := c.replaceSilentMembers(ctx, workers, members, lookup)
+	replaced := 0
+	// Pin a verified reserve before a membership refresh can replace the worker.
+	if !verifiedSpare {
+		replaced, err = c.replaceSilentMembers(ctx, workers, members, lookup)
+	}
 	if replaced == 0 && err == nil {
-		previous := c.poolPinned
 		selected := c.pinBestMembers(ctx, workers, members, lookup, pin)
-		for w, id := range selected {
-			if old, ok := previous[w.key()]; ok && old.member == "" && id == "" {
-				// The worker already managed its own choice when observed.
-				selected[w] = current[w]
-			}
-		}
 		c.recordPoolChoices(workers, current, selected, lookup)
 	}
 	return replaced, err
@@ -313,8 +333,8 @@ func (c *Controller) replaceSilentMembers(ctx context.Context, workers []poolWor
 	return len(fresh), nil
 }
 
-// pinBestMembers uses UDP health first, then the displayed HTTPS median. A member whose last check failed has no number
-// and is skipped; without any, the worker chooses by itself again.
+// The caller supplies fresh observations. Keep the accepted selection
+// through API errors, failed pin attempts, and unconfirmed probe misses.
 func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, members map[poolWorker][]string, lookup func(string) []models.Server, pin func(context.Context, xkeen.Runtime, string, int, string) error) map[poolWorker]string {
 	pinned := map[string]poolPin{}
 	selected := map[poolWorker]string{}
@@ -325,20 +345,28 @@ func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, m
 			continue
 		}
 		previous := c.poolPinned[key]
+		if previous.revision != w.revision {
+			previous.lead = advantage{}
+			previous.revision = w.revision
+		}
+		now := time.Now()
+		measured := usablePoolLookup(lookup, len(members[w]), now)
 		if len(members[w]) == 0 {
-			// An unreadable status socket is not a request to unpin the worker.
+			if previous.member != "" {
+				pinned[key] = previous
+			}
 			continue
 		}
 		c.mu.Lock()
 		stale := w.revision != c.poolRevision
-		scores := c.udp.penalties(members[w], lookup, time.Now())
+		scores := c.udp.penalties(members[w], measured, now)
 		c.mu.Unlock()
 		if stale {
 			continue
 		}
 		best, bestMs := "", 0
 		for _, id := range members[w] {
-			ms := shownLatency(lookup(id))
+			ms := shownLatency(measured(id))
 			if ms <= 0 {
 				continue
 			}
@@ -347,10 +375,21 @@ func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, m
 				best, bestMs = id, ms
 			}
 		}
+		best = previous.choose(best, members[w], scores, measured, now)
+		if previous.reserve != "" {
+			best = previous.reserve
+			previous.reserve = ""
+		}
+		if best == "" {
+			continue
+		}
 		if !previous.at.IsZero() && best == previous.member && time.Since(previous.at) < pinRefresh {
 			pinned[key] = previous
 			selected[w] = best
 			continue
+		}
+		if previous.member != "" {
+			pinned[key] = previous
 		}
 		err := pin(ctx, c.rt, w.id, w.port, best)
 		switch {
@@ -362,7 +401,14 @@ func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, m
 			continue
 		}
 		// Only an acknowledged pin may be reused or reported as a switch.
-		pinned[key] = poolPin{member: best, at: time.Now()}
+		if best != previous.member {
+			if previous.lead.count >= 3 && previous.lead.candidate == best {
+				previous.lastSpeed = now
+			}
+			previous.lead = advantage{}
+		}
+		previous.at, previous.member = time.Now(), best
+		pinned[key] = previous
 		selected[w] = best
 	}
 	c.poolPinned = pinned

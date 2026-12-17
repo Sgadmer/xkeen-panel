@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -56,7 +57,7 @@ var openAISharedDomains = []string{
 }
 
 type ServiceListsStatus struct {
-	AdaptiveQUIC       bool   `json:"adaptive_quic"`
+	UDPRestricted      bool   `json:"udp_restricted"`
 	Enabled            bool   `json:"enabled"`
 	Ready              bool   `json:"ready"`
 	Updating           bool   `json:"updating"`
@@ -226,7 +227,9 @@ func (c *Controller) ServiceListsStatus() (ServiceListsStatus, error) {
 	}
 	info, err := readServiceLists(p.doc)
 	status := c.serviceListStatus(info, c.serviceListsError)
-	status.AdaptiveQUIC = adaptiveQUIC(p.doc) && len(domainPolicyRules(p.doc)) != 0
+	guards := datagramGuards()
+	rules := namesOf(p.doc["rules"])
+	status.UDPRestricted = slices.Contains(rules, guards[0]) && slices.Contains(rules, guards[1])
 	return status, err
 }
 

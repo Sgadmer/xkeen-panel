@@ -18,11 +18,13 @@ func TestPoolUDPDecisionAndJournal(t *testing.T) {
 	members := map[poolWorker][]string{w: {"a", "b", "c"}}
 	c.updateUDPMembers(workers, members)
 	delays := map[string]int{"a": 80, "b": 140, "c": -1}
-	lookup := func(id string) []models.Server { return []models.Server{{Latency: delays[id], Name: id}} }
+	lookup := func(id string) []models.Server {
+		return []models.Server{{Latency: delays[id], Name: id, LastChecked: time.Now().Add(-time.Second), PingSamples: []models.PingSample{{Ms: delays[id]}, {Ms: delays[id]}}}}
+	}
 	var journal []trafficlog.Entry
 	c.SetTrafficRecorder(func() bool { return true }, func(e trafficlog.Entry) { journal = append(journal, e) })
-	both := xkeen.PoolUDPResult{QUIC: true, STUN: true}
-	partial := xkeen.PoolUDPResult{STUN: true}
+	both := xkeen.PoolUDPResult{STUN: true}
+	partial := xkeen.PoolUDPResult{}
 	off := xkeen.PoolUDPResult{}
 	current := "a"
 	pin := func(_ context.Context, _ xkeen.Runtime, _ string, _ int, id string) error { current = id; return nil }
@@ -38,22 +40,22 @@ func TestPoolUDPDecisionAndJournal(t *testing.T) {
 	}
 	check("a", both, both, both)
 	check("a", partial, both, both)
-	if len(journal) != 0 || c.PoolUDPStatus()["a"].QUIC != "retry" {
+	if len(journal) != 0 || c.PoolUDPStatus()["a"].STUN != "retry" {
 		t.Fatal("one lost packet changed the route")
 	}
 	check("b", partial, both, both)
 	if len(journal) != 1 || journal[0].Reason != "udp_unavailable" {
 		t.Fatal(journal)
 	}
-	check("b") // local test core failure is not a negative sample
-	check("a", both, both, both)
-	check("a", off, off, both)
-	check("a", off, off, both) // no usable server answers either test
-	check("b", off, partial, both)
+	check("b")                   // local test core failure is not a negative sample
+	check("b", both, both, both) // recovery is not a reason to return
+	check("b", off, off, both)
+	check("b", off, off, both) // control failure is neutral
+	check("b", off, both, both)
 	delays["b"] = -1
 	check("a", off, both, both) // UDP cannot rescue a failed HTTPS path
 	delays["a"] = -1
-	check("", both, both, both) // release the override to the same worker
+	check("a", both, both, both) // all down: keep the last confirmed selection
 }
 
 func TestPoolUDPFairnessAndGeneration(t *testing.T) {
@@ -88,8 +90,8 @@ func TestPoolUDPFairnessAndGeneration(t *testing.T) {
 		t.Fatal("incomplete sweep")
 	}
 	c.poolRevision++
-	c.finishUDP(a, ids[:1], []xkeen.PoolUDPResult{{QUIC: true}}, now)
-	if len(c.PoolUDPStatus()) != 0 || c.udp.entries[ids[0]].history.quic.answered {
+	c.finishUDP(a, ids[:1], []xkeen.PoolUDPResult{{STUN: true}}, now)
+	if len(c.PoolUDPStatus()) != 0 || c.udp.entries[ids[0]].history.stun.answered {
 		t.Fatal("accepted obsolete result")
 	}
 	b.revision = 1
@@ -123,18 +125,26 @@ func TestPoolUDPExpiryAndCommonOutage(t *testing.T) {
 		t.Fatal("expired measurements retained")
 	}
 	c.finishUDP(w, names, []xkeen.PoolUDPResult{{}, {}}, now.Add(udpMaxAge))
-	if c.udp.entries["a"].history.quic.misses != 1 {
+	if c.udp.entries["a"].history.stun.misses != 1 {
 		t.Fatal("old loss carried forward")
 	}
 }
 
-func TestPoolUDPBlockedStatus(t *testing.T) {
+func TestPoolUDPDueAndExpiry(t *testing.T) {
 	c := &Controller{}
-	w := poolWorker{pool: "profile"}
-	c.updateUDPMembers([]poolWorker{w}, map[poolWorker][]string{w: {"server"}})
-	c.finishUDP(w, []string{"server"}, []xkeen.PoolUDPResult{{VisionBlocksQUIC: true, STUN: true}}, time.Now())
-	got := c.PoolUDPStatus()["server"]
-	if got == nil || got.QUIC != "blocked" || got.STUN != "ok" {
-		t.Fatal(got)
+	w := poolWorker{id: "pool"}
+	c.poolPinned = map[string]poolPin{w.key(): {member: "a"}}
+	c.updateUDPMembers([]poolWorker{w}, map[poolWorker][]string{w: {"a", "b"}})
+	now := time.Now()
+	c.finishUDP(w, []string{"a", "b"}, []xkeen.PoolUDPResult{{STUN: true}, {STUN: true}}, now)
+	if _, ids := c.udp.batch(now.Add(time.Minute), 0); len(ids) != 1 || ids[0] != "a" {
+		t.Fatal(ids)
+	}
+	if _, ids := c.udp.batch(now.Add(5*time.Minute), 0); len(ids) != 2 {
+		t.Fatal(ids)
+	}
+	c.finishUDP(w, []string{"a"}, []xkeen.PoolUDPResult{{STUN: true}}, now.Add(-udpMaxAge))
+	if c.PoolUDPStatus()["a"].STUN != "stale" {
+		t.Fatal("stale result marked fresh")
 	}
 }

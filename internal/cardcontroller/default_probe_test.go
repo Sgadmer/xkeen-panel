@@ -2,6 +2,7 @@ package cardcontroller
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"xkeen-panel/internal/models"
 	"xkeen-panel/internal/xkeen"
@@ -42,6 +44,9 @@ func TestProbeDefaultDistinguishesControllerErrorsFromRouteFailure(t *testing.T)
 					fmt.Fprint(w, `{"proxies":{"Node":{"type":"Vmess"},"DIRECT":{"type":"Direct"},"Group":{"type":"Fallback","now":"Node","all":["Node","DIRECT"]}}}`)
 				case "/configs":
 					fmt.Fprint(w, `{"mode":"rule"}`)
+				case "/proxies/Node":
+					detail := map[string]any{"alive": true, "history": []any{map[string]any{"time": time.Now(), "delay": 32}}}
+					json.NewEncoder(w).Encode(map[string]any{"extra": map[string]any{"https://test.example/": detail, secondControl("https://test.example/"): detail}})
 				case "/proxies/Node/delay":
 					i := int(calls.Add(1)) - 1
 					if i >= len(tc.delay) {

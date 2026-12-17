@@ -154,10 +154,7 @@ func (c *Controller) probeNeutralExit(parent context.Context, p profile, s ISPSe
 	populateExitNetwork(ctx, client, &result)
 	result.UDP = "unsupported"
 	if s.Protocol == "socks5" {
-		result.UDP = "unavailable"
-		if testISPDatagram(ctx, s, worker) {
-			result.UDP = "verified"
-		}
+		result.UDP = testISPDatagram(ctx, s, worker)
 	}
 	if parent.Err() != nil {
 		return ExitProxyObservation{}, parent.Err()

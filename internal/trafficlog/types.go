@@ -47,9 +47,11 @@ type Exit struct {
 
 // PoolSwitch records a change of the selected server, independent of a flow.
 type PoolSwitch struct {
-	Pool string `json:"pool"`
-	From string `json:"from,omitempty"`
-	To   string `json:"to,omitempty"`
+	FromMS int    `json:"from_ms,omitempty"`
+	ToMS   int    `json:"to_ms,omitempty"`
+	Pool   string `json:"pool"`
+	From   string `json:"from,omitempty"`
+	To     string `json:"to,omitempty"`
 }
 
 type Entry struct {
@@ -119,7 +121,7 @@ func (e *Entry) NormalizeOutcome() {
 		}
 		if change != nil {
 			if name := clean(change.Pool, 160); name != "" {
-				e.PoolSwitch = &PoolSwitch{Pool: name, From: clean(change.From, 160), To: clean(change.To, 160)}
+				e.PoolSwitch = &PoolSwitch{FromMS: max(change.FromMS, 0), ToMS: max(change.ToMS, 0), Pool: name, From: clean(change.From, 160), To: clean(change.To, 160)}
 			}
 		}
 		return

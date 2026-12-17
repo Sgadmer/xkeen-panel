@@ -1,6 +1,6 @@
-type DatagramState = 'pending' | 'ok' | 'retry' | 'failed' | 'blocked'
+type DatagramState = 'pending' | 'ok' | 'retry' | 'failed' | 'stale'
 export type Server = {
-    udp?: { quic: DatagramState; stun: DatagramState; checked_at: string }
+    udp?: { stun: DatagramState; checked_at: string }
     id: number
     name: string
     source_id?: string
@@ -35,7 +35,8 @@ export type Server = {
 }
 
 export type Status = {
-    paths?: { id: 'vpn' | 'proxy' | 'dns'; state: 'ok' | 'bad' | 'unknown'; checked: string; since?: string; recovered?: string; latency_ms?: number }[]
+    routes_unknown?: boolean
+    paths?: { id: 'vpn' | 'proxy_vpn' | 'proxy' | 'dns' | 'rules'; reason?: string; last_ok?: string; state: 'ok' | 'bad' | 'unknown'; checked: string; since?: string; recovered?: string; latency_ms?: number }[]
     connected: boolean
     internet: boolean
     proxy_checked: boolean

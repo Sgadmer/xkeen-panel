@@ -145,3 +145,64 @@ func serviceListsFlowAffected(flow connectionTracker, enabled bool, known map[st
 	}
 	return false
 }
+
+// Persist the migration marker in the profile, so an interrupted reload
+// cannot make the next reconciliation forget old UDP associations.
+const datagramMigration = "x-xkeen-panel-datagram-transition"
+
+func (c *Controller) finishDatagramTransition(ctx context.Context, p profile) error {
+	stamp := str(p.doc[datagramMigration])
+	if stamp == "" {
+		return nil
+	}
+	_, err := time.Parse(time.RFC3339Nano, stamp)
+	if err != nil {
+		return errors.New("неверная отметка перехода UDP")
+	}
+	file := filepath.Join(c.stateDir, "udp-ports.applied")
+	if data, err := os.ReadFile(file); err == nil && string(data) == stamp {
+		return nil
+	}
+	if !p.api.ruleMode(ctx) || !p.api.rulesReady(ctx, p.doc) {
+		return errors.New("ядро не подтвердило правила UDP")
+	}
+	at := time.Now()
+	var snapshot struct{ Connections []connectionTracker }
+	if err := p.api.request(ctx, "GET", "/connections", nil, &snapshot); err != nil {
+		return errors.New("прежние маршруты UDP пока не проверены")
+	}
+	for _, flow := range snapshot.Connections {
+		if !obsoleteDatagram(flow, at) {
+			continue
+		}
+		if flow.ID == "" {
+			return errors.New("не найден идентификатор прежнего сеанса UDP")
+		}
+		if err := p.api.request(ctx, "DELETE", "/connections/"+url.PathEscape(flow.ID), nil, nil); err != nil && !errors.Is(err, apiResponseError(404)) {
+			return errors.New("не удалось завершить прежний сеанс UDP")
+		}
+	}
+	if err := os.MkdirAll(c.stateDir, 0700); err != nil {
+		return err
+	}
+	tmp, err := stage(c.stateDir, []byte(stamp))
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	return os.Rename(tmp, file)
+}
+
+func obsoleteDatagram(flow connectionTracker, cutoff time.Time) bool {
+	m := flow.Metadata
+	if !strings.EqualFold(m.Network, "udp") || m.DestinationPort != "443" && m.DestinationPort != "8443" || flow.Start.After(cutoff) {
+		return false
+	}
+	if addr, err := netip.ParseAddr(m.DestinationIP); err == nil {
+		ip := addr.Unmap()
+		if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsMulticast() {
+			return false
+		}
+	}
+	return true
+}

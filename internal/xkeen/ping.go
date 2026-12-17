@@ -10,7 +10,7 @@ import (
 
 // One number per server, measured in one place. Only the router measures,
 // with the check of its own Xray core: a GET through the server on a fresh
-// connection, timed to the answer. The pool workers run it every minute for
+// connection, timed to the answer. The pool workers run it periodically for
 // their members; a full check runs the same check for every server. The
 // panel keeps the last pingKeep results and shows their median, so one slow
 // or lucky answer moves nothing, and the pools pick by that same number.

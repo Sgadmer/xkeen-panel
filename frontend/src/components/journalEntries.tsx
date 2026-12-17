@@ -199,8 +199,8 @@ export function LogDetails({ entry, service, onClose, actions }: {
             {switching ? <Group>
                 <Row label='Время' detail={timeLabel(entry.at, true)} />
                 <Row label='Пул' hint={<span className='[overflow-wrap:anywhere]'>{entry.pool_switch?.pool || 'Название неизвестно'}</span>} />
-                <Row label='Прежний сервер' hint={<span className='[overflow-wrap:anywhere]'>{entry.pool_switch?.from || 'Название неизвестно'}</span>} />
-                <Row label='Новый сервер' hint={<span className='[overflow-wrap:anywhere]'>{entry.pool_switch?.to || 'Название неизвестно'}</span>} />
+                <Row label='Прежний сервер' hint={<span className='[overflow-wrap:anywhere]'>{entry.pool_switch?.from || 'Название неизвестно'}{entry.pool_switch?.from_ms ? ' · ' + entry.pool_switch.from_ms + ' мс' : ''}</span>} />
+                <Row label='Новый сервер' hint={<span className='[overflow-wrap:anywhere]'>{entry.pool_switch?.to || 'Название неизвестно'}{entry.pool_switch?.to_ms ? ' · ' + entry.pool_switch.to_ms + ' мс' : ''}</span>} />
                 <Row label='Причина' hint={status.explanation} />
             </Group> : <Group>
                 <Row label='Адрес' hint={<span className='break-all'>{destination(entry)}</span>} />

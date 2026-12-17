@@ -21,11 +21,9 @@ const (
 	// The same CDN the panel's check downloads from, so the router and the
 	// panel judge a server by the same thing. The file is small (a few KB).
 	defaultProbeURL = "https://cdn.jsdelivr.net/npm/jquery@3.7.1/package.json"
-	// A dead node stays selectable until the next probe round, so this is how
-	// long a pool can keep sending new connections into a hole. A small pool is
-	// what a person actually browses through, so it is probed every minute:
-	// one round costs about 13 KB of traffic per node, about 150 MB a day for 8.
-	defaultProbeEvery = "1m"
+	// Large pools use longer rounds. First-hop failures are confirmed
+	// independently of this background interval.
+	defaultProbeEvery = "5m"
 )
 
 // BuildPoolOutbounds renders one outbound per server, tagged <selector><N>.

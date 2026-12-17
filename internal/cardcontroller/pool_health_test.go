@@ -47,7 +47,7 @@ func TestSilentServerLeavesAllLocations(t *testing.T) {
 func TestPoolCarriesTrafficThroughTheBestNumber(t *testing.T) {
 	a, b := poolServer("A", "DE", "10001"), poolServer("B", "NL", "10002")
 	a.ID, b.ID = 1, 2
-	start := time.Now().Add(-time.Hour)
+	start := time.Now().Add(-6 * time.Minute)
 	for i, ms := range []int{100, 110} {
 		xkeen.ApplyPing(&a, ms, "", start.Add(time.Duration(i)*time.Minute))
 	}

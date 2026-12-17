@@ -93,7 +93,7 @@ func adaptiveClientInitial(t *testing.T, name string) []byte {
 	return packet
 }
 
-func TestAdaptiveUDPRealMihomo(t *testing.T) {
+func TestDatagramPolicyRealMihomo(t *testing.T) {
 	mihomo, xray := os.Getenv("MIHOMO_TEST_BINARY"), os.Getenv("XRAY_TEST_BINARY")
 	if mihomo == "" || xray == "" {
 		t.Skip("set MIHOMO_TEST_BINARY and XRAY_TEST_BINARY")
@@ -186,9 +186,19 @@ func TestAdaptiveUDPRealMihomo(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	newTarget := func() int {
+		sock, err := listen(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := sock.LocalAddr().(*net.UDPAddr).Port
+		targets[port] = sock
+		return port
+	}
+	one, two := newTarget(), newTarget()
 	var tunnels []string
 	ingress := map[int]*net.UDPAddr{}
-	for _, port := range []int{443, 8443, controlPort} {
+	for _, port := range []int{443, 8443, controlPort, one, two} {
 		socket, err := listen(0)
 		if err != nil {
 			t.Fatal(err)
@@ -198,7 +208,7 @@ func TestAdaptiveUDPRealMihomo(t *testing.T) {
 		tunnels = append(tunnels, fmt.Sprintf("udp,%s,127.0.0.1:%d", ingress[port], port))
 	}
 	p := profile{
-		doc:      obj{"mode": "rule", "tunnels": tunnels, "rules": []any{"MATCH,DIRECT"}, "ipv6": false},
+		doc:      obj{"mode": "rule", "tunnels": tunnels, "proxy-groups": []any{obj{"name": "GitHub", "type": "select", "proxies": []string{"REJECT"}}, obj{"name": "Discord", "type": "select", "proxies": []string{"REJECT"}}}, "rules": []any{fmt.Sprintf("DST-PORT,%d,GitHub", one), fmt.Sprintf("DST-PORT,%d,Discord", two), "MATCH,DIRECT"}, "ipv6": false},
 		assigned: map[string]string{"youtube": directTarget, "github": id, "discord": id, "spotify": strings.Repeat("b", 64)},
 		isp:      ISPSettings{Host: directIP, Port: proxyPort, Protocol: "socks5", Generation: "fixture", Services: map[string]bool{"discord": true}, KillSwitch: true},
 	}
@@ -213,6 +223,13 @@ func TestAdaptiveUDPRealMihomo(t *testing.T) {
 	if _, err := render(&p, cards, map[string]cardEndpoint{id: {CardProxy: worker, name: nodePrefix + id}}, true); err != nil {
 		t.Fatal(err)
 	}
+	// Leave one loopback address as the synthetic public destination.
+	// Other LAN prefixes remain present so the core parses the real predicates.
+	var fixture []string
+	for _, r := range namesOf(p.doc["rules"]) {
+		fixture = append(fixture, strings.ReplaceAll(r, "127.0.0.0/8", "127.0.0.8/32"))
+	}
+	p.doc["rules"] = fixture
 	var output bytes.Buffer
 	core := start("mihomo.yaml", mihomo, p.doc, &output, "-d", dir, "-f")
 	stop := sync.OnceFunc(func() { core.Process.Kill(); core.Wait() })
@@ -267,23 +284,10 @@ func TestAdaptiveUDPRealMihomo(t *testing.T) {
 		}
 	}
 	wantLogs := map[string]string{}
-	check := func(name, peer, via string) {
-		t.Helper()
-		data := adaptiveClientInitial(t, name)
-		src := send(dst, data)
-		wantLogs[src] = via
-		if !receive(dst, data, peer, 4*time.Second) {
-			t.Fatalf("%s did not reach %s", name, peer)
-		}
-	}
-	check("youtube.test", directIP, cardPrefix+"youtube[DIRECT]")
-	check("github.test", vpnIP, cardPrefix+"github["+nodePrefix)
-	check("discord.test", proxyIP, cardPrefix+"discord["+ispNodePrefix)
-	check("otherwise.test", directIP, "match Match using DIRECT")
 	for _, tc := range []struct {
 		port        int
 		host, group string
-	}{{443, directIP, quicGuardGroup}, {8443, directIP, quicGuardGroup}, {dst, "spotify.test", cardPrefix + "spotify"}} {
+	}{{443, directIP, quicGuardGroup}, {8443, directIP, quicGuardGroup}, {dst, "spotify.test", quicGuardGroup}, {dst, "youtube.test", quicGuardGroup}, {dst, "discord.test", quicGuardGroup}} {
 		if targets[tc.port] == nil {
 			continue
 		}
@@ -292,16 +296,21 @@ func TestAdaptiveUDPRealMihomo(t *testing.T) {
 		wantLogs[src] = tc.group + "[REJECT]"
 		receive(tc.port, data, "", 500*time.Millisecond)
 	}
-	// Stop one link at a time. A fresh protected datagram must never take
-	// the final MATCH,DIRECT. The following controls rule out a dead core.
+	exchange := func(port int, want string) {
+		data := xkeen.STUNRequest()
+		send(port, data)
+		if !receive(port, data, want, 1500*time.Millisecond) && want != "" {
+			t.Fatalf("missing UDP path to %d via %s", port, want)
+		}
+	}
+	exchange(one, vpnIP)
+	exchange(two, proxyIP)
 	stopProxy()
-	wantLogs[send(dst, adaptiveClientInitial(t, "discord.test"))] = cardPrefix + "discord"
-	receive(dst, nil, "", time.Second)
-	check("github.test", vpnIP, cardPrefix+"github["+nodePrefix)
+	exchange(two, "")
+	exchange(one, vpnIP)
 	stopVPN()
-	wantLogs[send(dst, adaptiveClientInitial(t, "github.test"))] = cardPrefix + "github"
-	receive(dst, nil, "", time.Second)
-	check("otherwise.test", directIP, "match Match using DIRECT")
+	exchange(one, "")
+	exchange(controlPort, directIP)
 	stop()
 	for src, match := range wantLogs {
 		confirmed := false

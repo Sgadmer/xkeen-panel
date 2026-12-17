@@ -1,18 +1,26 @@
 package monitor
 
 import (
-	"reflect"
 	"testing"
+	"xkeen-panel/internal/models"
 )
 
-func TestOneMissedCheckIsNotAnOutage(t *testing.T) {
-	if got := confirmedDown(nil, []string{"Claude"}); len(got) != 0 {
-		t.Fatalf("one missed check must not report the route down: %v", got)
+func TestServiceVerdictNeedsConfirmedProbe(t *testing.T) {
+	label := []string{"Видео"}
+	down, unknown := serviceVerdict([]models.ServiceRouteHealth{{Services: label, Unknown: true}}, nil)
+	if !unknown || len(down) > 0 {
+		t.Fatal("local API error reported as route failure")
 	}
-	if got := confirmedDown([]string{"Claude", "ChatGPT"}, []string{"Claude", "Google"}); !reflect.DeepEqual(got, []string{"Claude"}) {
-		t.Fatalf("only a route that failed twice in a row is down: %v", got)
+	down, unknown = serviceVerdict([]models.ServiceRouteHealth{{Services: label}}, down)
+	if unknown || len(down) != 1 {
+		t.Fatal("missed confirmed outage")
 	}
-	if got := confirmedDown([]string{"Claude"}, nil); len(got) != 0 {
-		t.Fatalf("a route that answered again is not down: %v", got)
+	down, unknown = serviceVerdict(nil, down)
+	if !unknown || len(down) != 1 {
+		t.Fatal("missing data reported recovery")
+	}
+	down, unknown = serviceVerdict([]models.ServiceRouteHealth{{Services: label, OK: true}}, down)
+	if unknown || len(down) != 0 {
+		t.Fatal("missed recovery")
 	}
 }

@@ -43,6 +43,7 @@ type View struct {
 type Controller struct {
 	lanDNS               lanDNSRuntime
 	poolChanged          atomic.Int64
+	probeEpoch           atomic.Uint64
 	traffic              *trafficRecorder
 	mu                   sync.Mutex
 	path                 string
@@ -68,13 +69,17 @@ type Controller struct {
 	probeURL             string
 	guard                guardJournal
 	// «Все локации» servers the router could not reach: see pool_health.go.
-	silent silentMembers
-	udp    poolUDP
+	silent  silentMembers
+	udp     poolUDP
+	probes  probeCache
+	recheck chan struct{}
 	// Where the router's measurements are stored (see SetPingRecorder) and
 	// what the pool loop already took and decided: see pool_health.go.
 	recordPings  func(samples []models.Server, full bool)
 	poolTried    map[string]time.Time
 	poolPinned   map[string]poolPin
+	poolWake     chan struct{}
+	urgent       map[string]uint64
 	poolLast     map[string]poolSelection // last confirmed selection by logical pool
 	poolRevision uint64                   // invalidates observations made during a reload
 	pinUpgrade   bool
@@ -100,7 +105,7 @@ func New(configPath, stateDir string, rt xkeen.Runtime, catalog func() []models.
 	// PrepareCardProxy owns its isolated runtime namespace and still has
 	// access to the existing Xray asset directory and sibling executable.
 	rt.MihomoConf = configPath
-	c := &Controller{path: configPath, stateDir: stateDir, rt: rt, catalog: catalog, prepare: xkeen.PrepareCardProxy, probe: xkeen.CheckCardServersHTTPS, prepareMember: xkeen.PrepareProfileMember, pending: map[string]bool{}}
+	c := &Controller{recheck: make(chan struct{}, 1), poolWake: make(chan struct{}, 1), path: configPath, stateDir: stateDir, rt: rt, catalog: catalog, prepare: xkeen.PrepareCardProxy, probe: xkeen.CheckCardServersHTTPS, prepareMember: xkeen.PrepareProfileMember, pending: map[string]bool{}}
 	c.http = &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	c.validate = func(ctx context.Context, path string) error {
 		cmd := exec.CommandContext(ctx, "/opt/sbin/mihomo", "-t", "-d", filepath.Dir(configPath), "-f", path)
@@ -598,6 +603,9 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	if err != nil {
 		return View{}, err
 	}
+	if p.doc[adaptiveQUICKey] == true {
+		p.doc[datagramMigration] = time.Now().UTC().Format(time.RFC3339Nano)
+	}
 	chosen := maps.Clone(p.assigned) // the saved choices before a refresh re-points them
 	if !c.poolsResumed {
 		if err := c.resumeActivePools(ctx, p); err != nil {
@@ -713,6 +721,20 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 			if err != nil {
 				return View{}, &poolStepError{err, "не удалось собрать профиль из серверов пула"}
 			}
+			s = xkeen.ReuseSmallPool(s, len(members), func(old string) bool {
+				for _, raw := range list(previousRoutes.doc["proxies"]) {
+					n := object(raw)
+					if str(n["name"]) != endpoint+"-"+old {
+						continue
+					}
+					port, _ := n["port"].(int)
+					probe, stop := context.WithTimeout(ctx, time.Second)
+					defer stop()
+					_, obs := xkeen.CardPoolObservations(probe, c.rt, old, port)
+					return len(obs) > 0
+				}
+				return false
+			})
 			workerID = xkeen.ServiceTargetID(s)
 			endpoint += "-" + workerID
 			for child := range profiles {
@@ -781,10 +803,14 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 			return View{}, &poolStepError{err, "не удалось применить новую конфигурацию Mihomo"}
 		}
 		c.poolRevision++
+		clear(c.urgent)
 		if !c.soft {
 			// A manual edit is not an automatic selection.
 			clear(c.poolLast)
 		}
+	}
+	if err = c.finishDatagramTransition(ctx, p); err != nil {
+		return View{}, err
 	}
 	result, err := c.view(ctx)
 	if err != nil {

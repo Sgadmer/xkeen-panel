@@ -3,10 +3,9 @@ package cardcontroller
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/url"
+	"os"
 	"strings"
-	"time"
 
 	"xkeen-panel/internal/models"
 	"xkeen-panel/internal/xkeen"
@@ -362,6 +361,7 @@ func (c *Controller) RefreshMatchingProviders(ctx context.Context, sources []str
 
 func (c *Controller) ProbeDefault(ctx context.Context, checkURL string) (models.RouteProbe, error) {
 	c.mu.Lock()
+	before, _ := os.Lstat(c.path)
 	p, state, err := c.currentDefault(ctx)
 	c.mu.Unlock()
 	probe := models.RouteProbe{Name: state.Name, Protocol: state.Protocol, Latency: -1, Selective: refilterEnabled(p.doc), Pool: state.SelectionKind == "auto"}
@@ -371,29 +371,20 @@ func (c *Controller) ProbeDefault(ctx context.Context, checkURL string) (models.
 	if state.probeTarget == "" {
 		return probe, errors.New("для остальных сайтов не выбран рабочий VPN-сервер")
 	}
-	var result struct{ Delay int }
-	path := "/proxies/" + url.PathEscape(state.probeTarget) + "/delay?timeout=8000&url=" + url.QueryEscape(checkURL)
-	for attempt := 0; attempt < 2; attempt++ {
-		err = p.api.request(ctx, "GET", path, nil, &result)
-		if err == nil {
-			if result.Delay <= 0 {
-				return probe, errors.New("ядро не вернуло результат проверки задержки")
-			}
-			probe.Latency, probe.Checked = result.Delay, true
-			return probe, nil
+	result := c.measured(ctx, p.api, state.probeTarget, checkURL, mainProbeInterval, before)
+	switch result.state {
+	case "ok":
+		probe.Latency, probe.Checked = result.ms, true
+		return probe, nil
+	case "bad":
+		probe.Checked = true
+		if probe.Pool {
+			c.requestReserve(state.probeTarget)
 		}
-		// Mihomo returns 503 or 504 when the outbound URL test fails.
-		// Authentication, a disappearing group, or a lost controller response
-		// do not establish a data-plane failure.
-		var status apiResponseError
-		if !errors.As(err, &status) || (status != http.StatusServiceUnavailable && status != http.StatusGatewayTimeout) {
-			return probe, err
-		}
+		return probe, errors.New("оба контрольных адреса не ответили")
+	default:
+		return probe, errors.New("нет данных от локального API")
 	}
-	// The core's own status code means nothing to the owner: the server failed
-	// two URL tests in a row.
-	probe.Checked = true
-	return probe, errors.New("сервер не ответил на проверку")
 }
 
 // A batched probe uses a temporary Xray process, like the workers that serve
@@ -403,65 +394,4 @@ func (c *Controller) CheckServers(servers []models.Server, options xkeen.ProbeOp
 		return xkeen.CheckCardServersHTTPS(c.rt, servers, options)
 	}
 	return c.probe(c.rt, servers, options)
-}
-
-// Automatic groups already check their members. Complete provider profiles
-// have their own selection rules and must not be flattened to a member node.
-func (c *Controller) RecoverDefault(ctx context.Context) (string, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	p, state, err := c.currentDefault(ctx)
-	if err != nil || state.Pinned == "" {
-		return "", err
-	}
-	servers := c.catalog()
-	var country string
-	for _, s := range servers {
-		if xkeen.ServiceTargetID(s) == state.Pinned {
-			if source := str(p.doc[defaultSourceKey]); source != "" && s.SourceID != source {
-				continue
-			}
-			if len(s.RawProfile) > 0 {
-				return "", nil
-			}
-			country = xkeen.ServerCountry(s)
-			break
-		}
-	}
-	if country == "" {
-		return "", nil
-	}
-	var candidates []models.Server
-	for _, s := range servers {
-		if len(s.RawProfile) != 0 || !strings.EqualFold(xkeen.ServerCountry(s), country) {
-			continue
-		}
-		if c.avoidCountries != nil && len(c.avoidCountries()) > 0 && !c.autoAllowed(s) {
-			continue
-		}
-		if key := xkeen.ServiceTargetID(s); key != "" && key != state.Pinned {
-			candidates = append(candidates, s)
-		}
-	}
-	if len(candidates) == 0 {
-		return "", errors.New("резерв того же региона отсутствует")
-	}
-	checked, err := c.CheckServers(candidates, xkeen.ProbeOptions{Context: ctx, Timeout: 8 * time.Second, Concurrency: 3, StateDir: c.stateDir})
-	if err != nil {
-		return "", err
-	}
-	best := -1
-	for i, s := range checked {
-		if s.ProbeKind == "https" && s.Latency >= 0 && (best < 0 || s.Latency < checked[best].Latency) {
-			best = i
-		}
-	}
-	if best < 0 {
-		return "", errors.New("резерв того же региона не прошёл HTTPS-проверку")
-	}
-	err = c.setDefault(ctx, xkeen.ServiceTargetID(checked[best]), checked[best].SourceID, true)
-	if err != nil {
-		return "", err
-	}
-	return checked[best].Name, nil
 }

@@ -16,7 +16,6 @@ import (
 
 	"xkeen-panel/installer"
 	"xkeen-panel/internal/landns"
-	"xkeen-panel/internal/xkeen"
 )
 
 // Opt-in, paired with the LAN-only redirect in installer/lan-dns-redirect.sh.
@@ -52,10 +51,12 @@ func (r *lanDNSRuntime) status(doc map[string]interface{}) *lanDNSStatus {
 }
 
 type lanDNSRule struct {
-	target string
-	match  func(string) bool
+	group, description string
+	target             string
+	match              func(string) bool
 }
 type lanDNSPlan struct {
+	fallback  string
 	cache     landns.Cache
 	rules     []lanDNSRule
 	clients   map[string]*http.Client
@@ -93,15 +94,7 @@ func localDNSName(host, panel string) bool {
 }
 
 func (d *lanDNSPlan) target(host string) string {
-	if localDNSName(host, d.localName) {
-		return dnsLocal
-	}
-	for _, r := range d.rules {
-		if r.match(host) {
-			return r.target
-		}
-	}
-	return cardPrefix + defaultID
+	return d.first(host).target
 }
 
 // A generated rule can use a service's own worker or inherit the default.
@@ -175,7 +168,17 @@ func (a *lanDNSAssets) category(path, category string) func(string) bool {
 	if fn, found := a.geo[category]; found {
 		return fn
 	}
-	fn, err := loadDirectGeoSite(path, category)
+	var fn func(string) bool
+	if category == "category-ru" || category == "private" {
+		fn, err = loadDirectGeoSite(path, category)
+	} else {
+		// Other categories are only projected for protected cards. They must
+		// never grant an extra DIRECT exception or load arbitrary external files.
+		if !validServiceDomain(category) || len(category) > 64 || len(a.geo) >= 32 {
+			return nil
+		}
+		fn, err = readGeoNames(path, category)
+	}
 	if err != nil {
 		return nil
 	}
@@ -285,44 +288,8 @@ func (a *lanDNSAssets) compile(dir string, p profile) (*lanDNSPlan, error) {
 		targets[tag] = tag
 		return tag
 	}
-	route(cardPrefix + defaultID)
-	for _, rule := range namesOf(p.doc["rules"]) {
-		fields, end := targetPart(rule)
-		if fields[0] == "MATCH" {
-			break
-		}
-		if end != 2 {
-			continue
-		}
-		tag, value := fields[end], strings.ToLower(fields[1])
-		if strings.HasPrefix(tag, cardPrefix+"guard-") || tag == cardPrefix+"reject" {
-			continue
-		}
-		var fn func(string) bool
-		switch fields[0] {
-		case "DOMAIN":
-			fn = func(h string) bool { return h == value }
-		case "DOMAIN-SUFFIX":
-			fn = func(h string) bool { return h == value || strings.HasSuffix(h, "."+value) }
-		case "DOMAIN-REGEX":
-			if _, ok := xkeen.PatternFromRegex(fields[1]); ok {
-				if re, e := regexp.Compile(fields[1]); e == nil {
-					fn = re.MatchString
-				}
-			}
-		case "RULE-SET":
-			if set := sets[fields[1]]; set != nil {
-				fn = func(h string) bool { return inDNSSet(h, set) }
-			}
-		case "GEOSITE":
-			if (tag == dnsLocal || tag == cardPrefix+"direct") && (value == "category-ru" || value == "private") {
-				fn = a.category(filepath.Join(dir, "GeoSite.dat"), value)
-			}
-		}
-		if fn != nil {
-			plan.rules = append(plan.rules, lanDNSRule{route(tag), fn})
-		}
-	}
+	plan.fallback = route(cardPrefix + defaultID)
+	plan.rules = (domainIndex{assets: a, dir: dir, sets: sets}).project(namesOf(p.doc["rules"]), route)
 	return plan, nil
 }
 
@@ -442,6 +409,15 @@ func (c *Controller) RunLANDNS(ctx context.Context) {
 	if cfg["version"] != 1 || !regexp.MustCompile("^br[0-9]{1,3}$").MatchString(iface) {
 		return
 	}
+	// The independent FORWARD guard remains necessary while the DNS
+	// socket is unavailable or being rebound. Do not tie it to a listener.
+	go installer.WatchForward(ctx, iface, func(ok bool) {
+		if ok {
+			c.panelLog("Защита UDP при обновлении сетевых правил восстановлена")
+		} else {
+			c.panelLog("Не удалось подтвердить защиту UDP. Проверьте правила XKeen и ограничения по портам")
+		}
+	})
 	r := &lanDNSResolver{reader: reader, iface: iface}
 	defer func() {
 		r.mu.Lock()
@@ -458,13 +434,6 @@ func (c *Controller) RunLANDNS(ctx context.Context) {
 			c.lanDNS.listening.Store(true)
 			watch, stop := context.WithCancel(ctx)
 			go func() { <-server.Done(); stop() }()
-			go installer.WatchForward(watch, iface, func(ok bool) {
-				if ok {
-					c.panelLog("Защита UDP при обновлении сетевых правил восстановлена")
-				} else {
-					c.panelLog("Не удалось подтвердить защиту UDP. Проверьте правила XKeen и ограничения по портам")
-				}
-			})
 			installer.WatchLANDNS(watch, iface, func(family string, ok bool) {
 				if ok {
 					c.panelLog("DNS %s. Восстановлено перенаправление UDP/53 после изменения сетевых правил", family)

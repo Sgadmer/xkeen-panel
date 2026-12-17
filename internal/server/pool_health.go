@@ -22,6 +22,7 @@ func maintainPools(ctx context.Context, cards *cardcontroller.Controller, watchd
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-cards.PoolWake():
 		}
 		if cards.PoolUpdatePending() {
 			if watchdog != nil {

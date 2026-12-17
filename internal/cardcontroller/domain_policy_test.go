@@ -36,7 +36,7 @@ func TestDomainPolicyPreservesMissingSettingsAndDoesNotOwnDNS(t *testing.T) {
 		t.Fatal("the safe destination/logging policy is absent")
 	}
 	protocols := object(sniffer["sniff"])
-	for _, protocol := range []string{"HTTP", "TLS", "QUIC"} {
+	for _, protocol := range []string{"HTTP", "TLS"} {
 		want := []interface{}{443, 8443}
 		if protocol == "HTTP" {
 			want = []interface{}{80, 8080}

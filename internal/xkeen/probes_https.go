@@ -84,6 +84,9 @@ func probeLikeRouter(ctx context.Context, client *http.Client) int {
 		return -1
 	}
 	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return -1
+	}
 	return max(int(time.Since(start)/time.Millisecond), 1)
 }
 

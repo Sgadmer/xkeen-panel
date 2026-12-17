@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -137,4 +138,20 @@ func TestMultiPoolWorkerUsesMeasuredMember(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("measured member did not carry test traffic, observed=%v", observed.Load())
+}
+
+func TestReuseSmallPoolOnlyForExactRunningProfile(t *testing.T) {
+	raw := []byte(`{"protocol":"http","settings":{"servers":[{"address":"127.0.0.1","port":8080}]}}`)
+	candidate, err := MultiPoolProfile([]models.Server{{RawOutbound: raw}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := ReuseSmallPool(candidate, 1, func(string) bool { return true })
+	if ServiceTargetID(old) == ServiceTargetID(candidate) || !strings.Contains(string(old.RawProfile), `"probeInterval":"1m"`) {
+		t.Fatal("matching live worker replaced")
+	}
+	newer := ReuseSmallPool(candidate, 1, func(string) bool { return false })
+	if !strings.Contains(string(newer.RawProfile), `"probeInterval":"5m"`) {
+		t.Fatal("new pool did not adopt five-minute checks")
+	}
 }

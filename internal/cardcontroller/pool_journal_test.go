@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"xkeen-panel/internal/models"
 	"xkeen-panel/internal/trafficlog"
@@ -16,8 +17,8 @@ func TestPoolSwitchJournalUsesConfirmedMembers(t *testing.T) {
 	var events []trafficlog.Entry
 	c.SetTrafficRecorder(func() bool { return true }, func(e trafficlog.Entry) { events = append(events, e) })
 	nodes := map[string]models.Server{
-		"a": {Name: "North", SourceName: "One", Latency: 35},
-		"b": {Name: "West", SourceName: "Two", Latency: 60},
+		"a": {Name: "North", SourceName: "One", Latency: 135, LastChecked: time.Now().Add(-2 * time.Minute)},
+		"b": {Name: "West", SourceName: "Two", Latency: 160, LastChecked: time.Now().Add(-2 * time.Minute)},
 	}
 	lookup := func(id string) []models.Server {
 		if node, ok := nodes[id]; ok {
@@ -42,24 +43,31 @@ func TestPoolSwitchJournalUsesConfirmedMembers(t *testing.T) {
 	w.id = "second"
 	round("a", false)
 	nodes["b"] = models.Server{Name: "West", SourceName: "Two", Latency: 12}
-	round("a", true)
+	now := time.Now().Add(-time.Minute)
+	for i := range 3 {
+		for id, s := range nodes {
+			s.LastChecked = now.Add(time.Duration(i) * time.Second)
+			nodes[id] = s
+		}
+		round("a", true)
+	}
 	if len(events) != 0 {
 		t.Fatalf("startup, repeated pin, same member or failed pin logged: %+v", events)
 	}
 	round("a", false)
 	round("b", false)
 	if len(events) != 1 || events[0].Reason != "faster" || events[0].Kind != "pool_switch" || events[0].PoolSwitch == nil ||
-		*events[0].PoolSwitch != (trafficlog.PoolSwitch{Pool: "Все локации", From: "One (North)", To: "Two (West)"}) {
+		*events[0].PoolSwitch != (trafficlog.PoolSwitch{Pool: "Все локации", From: "One (North)", To: "Two (West)", FromMS: 135, ToMS: 12}) {
 		t.Fatalf("bad switch: %+v", events)
 	}
-	nodes["b"] = models.Server{Name: "West", Latency: -1}
+	nodes["b"] = models.Server{Name: "West", Latency: -1, LastChecked: time.Now().Add(-time.Second), PingSamples: []models.PingSample{{Ms: -1}, {Ms: -1}}}
 	round("b", false)
 	if len(events) != 2 || events[1].Reason != "unavailable" {
 		t.Fatalf("availability: %+v", events)
 	}
 	w.id = "third"
 	delete(nodes, "a")
-	nodes["b"] = models.Server{Name: "West", Latency: 110}
+	nodes["b"] = models.Server{Name: "West", Latency: 110, LastChecked: time.Now().Add(-time.Second)}
 	round("b", false)
 	if len(events) != 3 || events[2].Reason != "pool_update" || events[2].PoolSwitch.From != "One (North)" {
 		t.Fatalf("pool replacement: %+v", events)

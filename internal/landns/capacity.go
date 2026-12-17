@@ -173,12 +173,16 @@ func (s *Server) wait(name string, route Route) (Route, bool) {
 
 // Probe uses the same policy and admission as a LAN query. Never issue an
 // active diagnostic on a direct exception or include it in client counters.
-func (s *Server) Probe(ctx context.Context, name string) (checked, ok bool) {
+func (s *Server) Probe(ctx context.Context, name string) (bool, bool) {
+	checked, ok, _ := s.CheckProbe(ctx, name)
+	return checked, ok
+}
+func (s *Server) CheckProbe(ctx context.Context, name string) (checked, ok, busy bool) {
 	packet := []byte{0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0}
 	rand.Read(packet[:2])
 	for label := range strings.SplitSeq(name, ".") {
 		if len(label) < 1 || len(label) > 63 {
-			return false, false
+			return false, false, false
 		}
 		packet = append(packet, byte(len(label)))
 		packet = append(packet, label...)
@@ -186,16 +190,16 @@ func (s *Server) Probe(ctx context.Context, name string) (checked, ok bool) {
 	packet = append(packet, 0, 0, 1, 0, 1)
 	q, valid := parseQuery(packet)
 	if !valid || s.ctx.Err() != nil {
-		return false, false
+		return false, false, false
 	}
 	r, admitted := s.reserve(q.name)
 	if !admitted {
-		return true, false
+		return false, false, r.Kind == VPN || r.Kind == Proxy
 	}
 	defer s.release(r)
 	if r.Kind != VPN && r.Kind != Proxy {
-		return false, false
+		return false, false, false
 	}
 	response, err := r.Resolve(ctx, q.name, packet)
-	return true, err == nil && q.matches(response) && response[3]&15 == 0 && word(response, 6) > 0
+	return true, err == nil && q.matches(response) && response[3]&15 == 0 && word(response, 6) > 0, false
 }

@@ -480,7 +480,7 @@ export function ServersPage() {
                             footer={
                                 isAuto
                                     ? mihomo
-                                        ? 'Панель проверяет QUIC и STUN через каждый сервер активного пула. Нажмите UDP, чтобы увидеть результаты. Если проверка дважды не прошла, приоритет получит сервер с ответом. При равных условиях решает пинг.'
+                                        ? 'Панель проверяет STUN через участника пула без выходного прокси. Нажмите UDP, чтобы увидеть результаты. Если проверка дважды не прошла, приоритет получит сервер с ответом. Смена ради скорости требует трёх подтверждений.'
                                         : 'Роутер выбирает доступный сервер по задержке.'
                                     : mihomo ? 'Выбор пула включит автоматический режим.' : 'Включите автовыбор, чтобы панель снова выбирала сервер сама.'
                             }
@@ -795,17 +795,15 @@ function siteLabel(domains: string[]) {
 
 function PoolUDP({ udp }: Pick<Server, 'udp'>) {
     if (!udp) return null
-    const words = { ok: 'есть ответ', retry: 'повторная проверка', failed: 'нет ответа', pending: 'ожидание', blocked: 'закрыт профилем Vision' }
-    const states = [udp.quic, udp.stun]
-    const waiting = states.includes('pending')
-    const retry = states.includes('retry')
-    const count = states.filter(v => v === 'ok').length
-    const label = waiting ? 'Ожидается проверка UDP через этот сервер'
-        : `QUIC (UDP/443) — ${words[udp.quic]}. STUN (UDP/3478) — ${words[udp.stun]}. Проверка в ${new Date(udp.checked_at).toLocaleTimeString('ru-RU')}.`
+    const words = { ok: 'есть ответ', retry: 'повторная проверка', failed: 'нет ответа', pending: 'ожидание', stale: 'замер устарел' }
+    const waiting = udp.stun === 'pending' || udp.stun === 'stale'
+    const retry = udp.stun === 'retry'
+    const label = udp.stun === 'pending' ? 'Ожидается проверка UDP через этот сервер'
+        : `STUN (UDP/3478) — ${words[udp.stun]}. Проверка в ${new Date(udp.checked_at).toLocaleTimeString('ru-RU')}. Выходной прокси не участвует.`
     return <Hint round={false} label={label}
         className={cn('rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums',
-            waiting || retry ? 'bg-fill text-muted-foreground' : count === 2 ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning')}>
-        {waiting ? 'UDP …' : retry ? 'UDP ↻' : `UDP ${count}/2`}
+            waiting || retry ? 'bg-fill text-muted-foreground' : udp.stun === 'ok' ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning')}>
+        {waiting ? 'UDP …' : retry ? 'UDP ↻' : udp.stun === 'ok' ? 'UDP ✓' : 'UDP ×'}
     </Hint>
 }
 

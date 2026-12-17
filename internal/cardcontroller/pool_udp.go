@@ -11,17 +11,17 @@ import (
 )
 
 // State is volatile. A target ID covers the complete outbound configuration,
-// so aliases in several active pools only require one pair of measurements.
+// so aliases in several active pools only require one measurement.
 const (
-	udpEvery  = time.Minute
-	udpRetry  = 20 * time.Second
-	udpMaxAge = 6 * time.Minute
+	udpEvery   = time.Minute
+	udpRetry   = 20 * time.Second
+	udpReserve = 5 * time.Minute
+	udpMaxAge  = 8 * time.Minute
 )
 
 type udpHistory struct {
-	at         time.Time
-	quic, stun udpLoss
-	limited    bool
+	at   time.Time
+	stun udpLoss
 }
 type udpLoss struct {
 	misses   int
@@ -53,20 +53,20 @@ func (h udpHistory) next(now time.Time, r xkeen.PoolUDPResult) udpHistory {
 	if !h.fresh(now) {
 		h = udpHistory{}
 	}
-	return udpHistory{at: now, quic: h.quic.next(r.QUIC), stun: h.stun.next(r.STUN), limited: r.VisionBlocksQUIC}
+	return udpHistory{at: now, stun: h.stun.next(r.STUN)}
 }
 
 // The owner sees only check types, status and time. Never send the test
 // payloads, addresses or profile to the browser.
 type UDPStatus struct {
-	QUIC string    `json:"quic"`
 	STUN string    `json:"stun"`
 	At   time.Time `json:"checked_at"`
 }
 type udpEntry struct {
-	worker  poolWorker
-	tried   time.Time
-	history udpHistory
+	selected bool
+	worker   poolWorker
+	tried    time.Time
+	history  udpHistory
 }
 type poolUDP struct {
 	entries     map[string]udpEntry
@@ -85,13 +85,11 @@ func (c *Controller) PoolUDPStatus() map[string]*UDPStatus {
 		}
 		h := e.history
 		if h.fresh(now) {
-			quic := h.quic.label()
-			if h.limited {
-				quic = "blocked"
-			}
-			out[id] = &UDPStatus{quic, h.stun.label(), h.at}
+			out[id] = &UDPStatus{h.stun.label(), h.at}
+		} else if !h.at.IsZero() {
+			out[id] = &UDPStatus{STUN: "stale", At: h.at}
 		} else {
-			out[id] = &UDPStatus{QUIC: "pending", STUN: "pending"}
+			out[id] = &UDPStatus{STUN: "pending"}
 		}
 	}
 	return out
@@ -104,6 +102,10 @@ func (c *Controller) updateUDPMembers(workers []poolWorker, members map[poolWork
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	next := map[string]udpEntry{}
+	selected := map[string]bool{}
+	for _, w := range workers {
+		selected[c.poolPinned[w.key()].member] = true
+	}
 	for _, w := range workers {
 		if w.revision != c.poolRevision {
 			return
@@ -114,6 +116,7 @@ func (c *Controller) updateUDPMembers(workers []poolWorker, members map[poolWork
 			}
 			item := c.udp.entries[id]
 			item.worker = w
+			item.selected = selected[id]
 			next[id] = item
 		}
 	}
@@ -129,8 +132,11 @@ func (u *poolUDP) batch(now time.Time, revision uint64) (poolWorker, []string) {
 		if e.worker.revision != revision {
 			continue
 		}
-		interval := udpEvery
-		if e.history.quic.misses == 1 || e.history.stun.misses == 1 {
+		interval := udpReserve
+		if e.selected {
+			interval = udpEvery
+		}
+		if e.history.stun.misses == 1 {
 			interval = udpRetry
 		}
 		if e.tried.IsZero() || now.Sub(e.tried) >= interval {
@@ -180,7 +186,7 @@ func (c *Controller) finishUDP(w poolWorker, ids []string, results []xkeen.PoolU
 	}
 	notify := c.udp.unavailable == ok
 	c.udp.unavailable = !ok
-	total, quic, stun, limited := len(c.udp.entries), 0, 0, 0
+	total, stun := len(c.udp.entries), 0
 	report := ok && !c.udp.reported && total > 0
 	if report {
 		for _, entry := range c.udp.entries {
@@ -189,15 +195,10 @@ func (c *Controller) finishUDP(w poolWorker, ids []string, results []xkeen.PoolU
 				report = false
 				break
 			}
-			if h.quic.misses == 0 {
-				quic++
-			}
 			if h.stun.misses == 0 {
 				stun++
 			}
-			if h.limited {
-				limited++
-			}
+
 		}
 	}
 	if report {
@@ -205,7 +206,7 @@ func (c *Controller) finishUDP(w poolWorker, ids []string, results []xkeen.PoolU
 	}
 	c.mu.Unlock()
 	if report {
-		c.panelLog("Проверка UDP в активных пулах · серверов %d · QUIC %d · STUN %d · ограничение UDP/443 в профиле %d", total, quic, stun, limited)
+		c.panelLog("Проверка UDP в активных пулах · серверов %d · STUN %d", total, stun)
 	}
 	if notify {
 		if ok {
@@ -251,15 +252,13 @@ func (c *Controller) RunPoolUDP(ctx context.Context) {
 // eligible member of this pool. Loss of a common control site is neutral.
 func (u *poolUDP) penalties(ids []string, lookup func(string) []models.Server, now time.Time) map[string]int {
 	scores := map[string]int{}
-	var quicOK, quicBad, stunOK, stunBad bool
+	var stunOK, stunBad bool
 	for _, id := range ids {
 		h := u.entries[id].history
 		if !h.fresh(now) || shownLatency(lookup(id)) <= 0 {
 			continue
 		}
-		quicOK = quicOK || h.quic.answered
-		stunOK = stunOK || h.stun.answered
-		quicBad = quicBad || h.quic.misses >= 2
+		stunOK = stunOK || h.stun.answered && h.stun.misses == 0
 		stunBad = stunBad || h.stun.misses >= 2
 	}
 	// Until there is both a working alternative and a confirmed failure,
@@ -269,9 +268,6 @@ func (u *poolUDP) penalties(ids []string, lookup func(string) []models.Server, n
 		h := u.entries[id].history
 		if !h.fresh(now) {
 			h = udpHistory{}
-		}
-		if quicOK && quicBad {
-			scores[id] += 3 * h.quic.penalty()
 		}
 		if stunOK && stunBad {
 			scores[id] += h.stun.penalty()

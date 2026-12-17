@@ -166,7 +166,6 @@ func main() {
 	}
 	if cards != nil {
 		watchdog.SetMihomoProbe(cards.ProbeDefault)
-		watchdog.SetMihomoRecovery(cards.RecoverDefault)
 		watchdog.SetServiceProbe(cards.ProbeServiceRoutes)
 	}
 

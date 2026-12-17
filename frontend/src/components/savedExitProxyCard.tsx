@@ -6,7 +6,9 @@ import { countryLabel } from '@/lib/format'
 import { ProxyLabel } from '@/components/exitProxyLabel'
 
 const udpStatus: Record<NonNullable<ExitProxyCheck['udp']>, string> = {
-    verified: 'ответ получен',
+    verified: 'получен ответ STUN',
+    refused: 'прокси отклонил UDP ASSOCIATE',
+    no_reply: 'прокси принял UDP, ответ STUN не получен',
     unsupported: 'недоступен через HTTP CONNECT',
     unavailable: 'ответ не получен',
     untested: 'не проверен',

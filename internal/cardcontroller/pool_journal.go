@@ -82,6 +82,7 @@ func (c *Controller) recordPoolChoices(workers []poolWorker, observed, selected 
 		}
 		if prev.member != "" && prev.member != member {
 			c.poolChanged.Store(time.Now().Unix())
+			c.probeEpoch.Add(1)
 		}
 		r := c.traffic
 		if prev.member == "" || prev.member == member || r == nil || r.record == nil || r.active == nil || !r.active() {
@@ -103,7 +104,7 @@ func (c *Controller) recordPoolChoices(workers []poolWorker, observed, selected 
 		}
 		r.record(trafficlog.Entry{
 			At: time.Now().UTC(), Count: 1, Kind: "pool_switch", Reason: reason, Route: []string{},
-			PoolSwitch: &trafficlog.PoolSwitch{Pool: label, From: prev.label, To: next.label},
+			PoolSwitch: &trafficlog.PoolSwitch{Pool: label, From: prev.label, To: next.label, FromMS: max(0, shownLatency(lookup(prev.member))), ToMS: max(0, shownLatency(lookup(member)))},
 		})
 	}
 }

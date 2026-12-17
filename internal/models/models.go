@@ -217,6 +217,8 @@ type RouteProbe struct {
 
 // PathHealth never drives recovery or changes a service's selected route.
 type PathHealth struct {
+	LastOK    *time.Time `json:"last_ok,omitempty"`
+	Reason    string     `json:"reason,omitempty"`
 	ID        string     `json:"id"`
 	State     string     `json:"state"`
 	Checked   time.Time  `json:"checked"`
@@ -225,6 +227,7 @@ type PathHealth struct {
 	Latency   int        `json:"latency_ms,omitempty"`
 }
 type Status struct {
+	RoutesUnknown  bool         `json:"routes_unknown,omitempty"`
 	Paths          []PathHealth `json:"paths,omitempty"`
 	Connected      bool         `json:"connected"`
 	Internet       bool         `json:"internet"`      // the router's own uplink works
@@ -261,6 +264,7 @@ type Status struct {
 // ServiceRouteHealth is one check of a VPN route that one or more service
 // cards share.
 type ServiceRouteHealth struct {
+	Unknown  bool     `json:"unknown,omitempty"`
 	Services []string `json:"services"`
 	// Pool marks a route through an automatic pool: the router replaces a
 	// dead server there by itself.

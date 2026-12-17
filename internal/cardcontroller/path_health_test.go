@@ -29,6 +29,9 @@ func TestStaleHealthProbeRetriesWithoutReportingOutage(t *testing.T) {
 		case "/proxies":
 			reads.Add(1)
 			json.NewEncoder(w).Encode(map[string]any{"proxies": map[string]selector{group: {Now: hop, Type: "Selector"}, hop: {Type: "Vless"}}})
+		case "/proxies/" + hop:
+			detail := map[string]any{"alive": true, "history": []any{map[string]any{"time": time.Now(), "delay": 90}}}
+			json.NewEncoder(w).Encode(map[string]any{"extra": map[string]any{"https://test.example": detail, secondControl("https://test.example"): detail}})
 		case "/proxies/" + hop + "/delay":
 			if hits.Add(1) == 1 {
 				w.WriteHeader(404)

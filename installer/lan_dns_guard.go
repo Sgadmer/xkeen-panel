@@ -66,6 +66,8 @@ func WatchLANDNS(ctx context.Context, iface string, notify func(string, bool)) {
 		return
 	}
 	failures := map[string]bool{}
+	opted := installedDNSMark(iface) != ""
+	missing := false
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
 	for {
@@ -76,7 +78,16 @@ func WatchLANDNS(ctx context.Context, iface string, notify func(string, bool)) {
 		}
 		mark := installedDNSMark(iface)
 		if mark == "" {
+			if opted && !missing {
+				notify("IPv4/IPv6", false)
+				missing = true
+			}
 			continue
+		}
+		opted = true
+		if missing {
+			failures["iptables"], failures["ip6tables"] = true, true
+			missing = false
 		}
 		for _, family := range []struct {
 			tool, label string

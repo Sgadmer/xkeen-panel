@@ -136,9 +136,7 @@ func (s *Server) Handler() http.Handler {
 		go runBackgroundChecks(lifetime, handlers.Checks, s.Cards.PoolMemberIDs, s.subscription.GetServers)
 		go maintainPools(lifetime, s.Cards, s.watchdog)
 		go s.Cards.RunPoolUDP(lifetime)
-		if s.watchdog != nil {
-			s.watchdog.SetPoolRecheck(func() bool { return handlers.Checks.StartBackground(s.Cards.PoolMemberIDs()) })
-		}
+
 	}
 	if s.Cards != nil {
 		handlers.FaceID = api.NewPanelFaceID(s.config, s.CardsListen, devicesHandler)
