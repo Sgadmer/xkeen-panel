@@ -207,6 +207,16 @@ type ServiceRoutesView struct {
 }
 
 func ReadServiceRoutes(rt Runtime, servers []models.Server) (ServiceRoutesView, error) {
+	return readServiceRoutes(rt, servers, rt.Core == CoreMihomo)
+}
+
+// The Mihomo card controller uses Xray workers internally; the card catalogue
+// belongs to the controller, regardless of the worker runtime.
+func ReadCardServiceRoutes(rt Runtime, servers []models.Server) (ServiceRoutesView, error) {
+	return readServiceRoutes(rt, servers, true)
+}
+
+func readServiceRoutes(rt Runtime, servers []models.Server, includeCustom bool) (ServiceRoutesView, error) {
 	state, err := loadServiceRoutes(rt)
 	view := ServiceRoutesView{Active: ServiceRoutesArmed(rt), GuardReady: ServiceGuardReady(rt), Targets: []ServiceTarget{}}
 	if err != nil {
@@ -241,7 +251,7 @@ func ReadServiceRoutes(rt Runtime, servers []models.Server) (ServiceRoutesView, 
 	}
 	// The owner's cards exist for the Mihomo card controller only; it fills in
 	// their route. They follow the built-in cards, so their rules do too.
-	if rt.Core == CoreMihomo {
+	if includeCustom {
 		for _, custom := range CustomServices() {
 			view.Services = append(view.Services, ServiceRouteView{RoutingService: RoutingService{custom.ID, custom.Name, custom.Domains}, Custom: true, Networks: custom.Networks})
 		}

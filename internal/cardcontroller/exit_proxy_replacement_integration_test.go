@@ -3,7 +3,6 @@ package cardcontroller
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -230,22 +229,32 @@ func TestISPReplacementRealConnections(t *testing.T) {
 		return ExitProxyObservation{}, errExitProxyUnreachable
 	}
 	c.probeSwitch = checkHold
-	if _, err := c.switchExitProxyLocked(f.ctx, f.read(c), f.next); !errors.Is(err, errExitProxyUnreachable) {
-		t.Fatalf("switch: %v", err)
-	}
-	if _, err := f.readPeer(f.fresh, f.origin); err == nil {
-		t.Fatal("strict failed candidate allowed traffic")
-	}
-	c.probeSwitch = func(ctx context.Context, p profile, s ISPSettings) (ExitProxyObservation, error) {
-		checkHold(ctx, p, s)
-		return ExitProxyObservation{IP: newIP}, nil
-	}
-	if _, err := c.finishExitSwitch(f.ctx, f.read(c)); err != nil {
-		t.Fatal(err)
+	if checked, err := c.switchExitProxyLocked(f.ctx, f.read(c), f.next); err != nil || checked.probeErr != errExitProxyUnreachable {
+		t.Fatalf("selection must survive a failed control check: %v", err)
 	}
 	after := f.waitPeer(f.existing, f.origin, newIP)
 	if sock := f.waitPeer(f.existing, f.ordinary, "127.0.0.1"); sock != f.directSocket {
 		t.Fatal("unrelated direct socket lost after activation")
+	}
+	// This endpoint is deliberately unreachable inside the fixture VPN,
+	// although the same VPN can still reach the protected origin by itself.
+	unreachable := f.next
+	unreachable.Host = "192.0.2.11"
+	unreachable.Generation = strings.Repeat("3", 32)
+	if checked, err := c.switchExitProxyLocked(f.ctx, f.read(c), unreachable); err != nil || checked.probeErr != errExitProxyUnreachable {
+		t.Fatalf("unavailable proxy should remain selected: %v", err)
+	}
+	if _, err := f.readPeer(f.fresh, f.origin); err == nil {
+		t.Fatal("strict route bypassed the selected unavailable proxy")
+	}
+	f.waitPeer(f.fresh, f.ordinary, "127.0.0.1")
+	if _, err := c.switchExitProxyLocked(f.ctx, f.read(c), f.next); err != nil {
+		t.Fatal(err)
+	}
+	f.waitPeer(f.fresh, f.origin, newIP)
+	f.stopVPN()
+	if _, err := f.readPeer(f.fresh, f.origin); err == nil {
+		t.Fatal("strict route bypassed the failed VPN + Proxy chain")
 	}
 	t.Logf("protected source %s -> held -> %s; same direct socket %s", f.protectedSocket, after, f.directSocket)
 }

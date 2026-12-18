@@ -792,7 +792,7 @@ func (h *Handlers) HandlePoolStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, map[string]interface{}{"mode": mode, "balancer_tag": state.Auto, "pool_tags": tags, "nodes": state.Nodes, "pinned_tag": state.Pinned, "pin_manual": state.Pinned != "", "current_tag": current, "api_available": true, "core": xkeen.CoreMihomo,
 			"auto_scope_id": state.ScopeID, "selection_kind": state.SelectionKind, "selection_name": state.SelectionName, "source_name": state.SourceName,
-			"selective": state.Selective, "current_name": state.Name})
+			"selective": state.Selective, "current_name": state.Name, "pool_exit": state.PoolExit})
 		return
 	}
 	rt := h.detector.Runtime()

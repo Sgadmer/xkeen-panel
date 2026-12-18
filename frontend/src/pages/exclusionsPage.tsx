@@ -2,11 +2,26 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { IconLoader2, IconPencil, IconPlus, IconRouteOff, IconShieldExclamation, IconTrash } from '@tabler/icons-react'
-import { Group, PageTitle, Row, Switch } from '@/components/ios'
+import { Group, PageTitle, Row, Segmented, Switch } from '@/components/ios'
 import { RouterBypass } from '@/components/routerBypass'
 import { Sheet } from '@/components/sheet'
 import { useStatus } from '@/hooks/usePanelData'
 import { api } from '@/lib/api'
+
+type ExclusionMode = 'direct' | 'vpn'
+
+const exclusionModes: { value: ExclusionMode; label: string }[] = [
+    { value: 'direct', label: 'Напрямую' },
+    { value: 'vpn', label: 'Только VPN' },
+]
+
+function ExclusionModeControl({ value, onChange, disabled, label }: {
+    value: ExclusionMode; onChange: (value: ExclusionMode) => void; disabled: boolean; label: string
+}) {
+    return <fieldset disabled={disabled} className='min-w-0 disabled:opacity-50'>
+        <Segmented options={exclusionModes} value={value} onChange={onChange} label={label} />
+    </fieldset>
+}
 
 interface ExclusionEntry {
     id: string
@@ -14,6 +29,7 @@ interface ExclusionEntry {
     value: string
     comment: string
     disabled?: boolean
+    mode?: ExclusionMode
 }
 
 interface Exclusions {
@@ -46,6 +62,7 @@ export function ExclusionsPage() {
     const [params] = useSearchParams()
     const [value, setValue] = useState(() => params.get('add') ?? '')
     const [comment, setComment] = useState('')
+    const [mode, setMode] = useState<ExclusionMode>('direct')
     const [notice, setNotice] = useState('')
     const [removed, setRemoved] = useState<ExclusionEntry | null>(null)
     const [editing, setEditing] = useState<ExclusionEntry | null>(null)
@@ -63,8 +80,9 @@ export function ExclusionsPage() {
     }
 
     const add = useMutation({
-        mutationFn: (entry: { value: string; comment: string; disabled?: boolean }) =>
+        mutationFn: (entry: { value: string; comment: string; disabled?: boolean; mode?: ExclusionMode }) =>
             api.post<Exclusions>('/api/exclusions', entry),
+        onError: () => { void qc.invalidateQueries({ queryKey: ['exclusions'] }) },
         onSuccess: (data, entry) => {
             applied(data, 'Исключение добавлено и применено.')
             if (entry.value === value.trim()) {
@@ -76,14 +94,16 @@ export function ExclusionsPage() {
     const remove = useMutation({
         mutationFn: (entry: ExclusionEntry) =>
             api.del<Exclusions>(`/api/exclusions/${encodeURIComponent(entry.id)}`),
+        onError: () => { void qc.invalidateQueries({ queryKey: ['exclusions'] }) },
         onSuccess: (data, entry) => {
             applied(data, '')
             setRemoved(entry)
         },
     })
     const change = useMutation({
-        mutationFn: ({ id, ...patch }: { id: string; value?: string; comment?: string; disabled?: boolean }) =>
+        mutationFn: ({ id, ...patch }: { id: string; value?: string; comment?: string; disabled?: boolean; mode?: ExclusionMode }) =>
             api.put<Exclusions>(`/api/exclusions/${encodeURIComponent(id)}`, patch),
+        onError: () => { void qc.invalidateQueries({ queryKey: ['exclusions'] }) },
         onSuccess: (data, patch) => {
             applied(data, patch.disabled === undefined ? 'Исключение изменено.' : patch.disabled ? 'Исключение выключено: адрес идёт по общим правилам.' : 'Исключение включено.')
             setEditing(null)
@@ -114,7 +134,7 @@ export function ExclusionsPage() {
         if (busy || !value.trim()) return
         reset()
         setRemoved(null)
-        add.mutate({ value: value.trim(), comment: comment.trim() })
+        add.mutate({ value: value.trim(), comment: comment.trim(), ...(mihomo ? { mode } : {}) })
     }
 
     function restore() {
@@ -124,7 +144,7 @@ export function ExclusionsPage() {
         setRemoved(null)
         // A switched-off entry comes back switched off: its address never goes
         // direct on the way back.
-        add.mutate({ value: entry.value, comment: entry.comment, ...(entry.disabled ? { disabled: true } : {}) })
+        add.mutate({ value: entry.value, comment: entry.comment, ...(entry.disabled ? { disabled: true } : {}), ...(mihomo ? { mode: entry.mode ?? 'direct' } : {}) })
     }
 
     function edit(entry: ExclusionEntry) {
@@ -142,7 +162,7 @@ export function ExclusionsPage() {
         <>
             <PageTitle
                 title='Исключения'
-                subtitle='Указанные адреса открываются напрямую через провайдера.'
+                subtitle={mihomo ? 'Укажите, какие адреса открывать напрямую или через VPN без выходного прокси.' : 'Указанные адреса открываются напрямую через провайдера.'}
             />
 
             <Group
@@ -182,6 +202,11 @@ export function ExclusionsPage() {
                             className={inputClass}
                         />
                     </label>
+                    {mihomo && <div>
+                        <p className='mb-1.5 text-[15px] font-medium'>Маршрут</p>
+                        <ExclusionModeControl value={mode} onChange={setMode} disabled={busy || !query.data} label='Маршрут нового исключения' />
+                        <p className='mt-1.5 text-[13px] text-muted-foreground'>{mode === 'vpn' ? 'Через основной VPN-сервер или пул без выходного прокси.' : 'Через интернет-провайдера в обход VPN и прокси.'}</p>
+                    </div>}
                     <button
                         type='submit'
                         disabled={busy || !query.data || !value.trim()}
@@ -233,11 +258,12 @@ export function ExclusionsPage() {
                     <Row
                         icon={<IconRouteOff className='size-6 shrink-0 text-muted-foreground' />}
                         label='Пока нет исключений'
-                        hint='Добавьте адрес выше, чтобы открывать его без VPN.'
+                        hint={mihomo ? 'Добавьте адрес выше и выберите маршрут.' : 'Добавьте адрес выше, чтобы открывать его без VPN.'}
                     />
                 ) : (
                     entries.map(entry => (
-                        <div key={entry.id} className='flex min-w-0 items-center gap-2 py-3'>
+                        <div key={entry.id} className='min-w-0 space-y-2 py-3'>
+                          <div className='flex min-w-0 items-center gap-2'>
                             <div className={'min-w-0 flex-1' + (entry.disabled ? ' opacity-55' : '')}>
                                 <p className='break-all text-[16px] font-medium'>{shown(entry)}</p>
                                 {entry.comment && (
@@ -287,6 +313,15 @@ export function ExclusionsPage() {
                                     <IconTrash className='size-5' />
                                 )}
                             </button>
+                          </div>
+                          {mihomo && <div className='max-w-sm'>
+                              <ExclusionModeControl value={entry.mode ?? 'direct'} label={`Маршрут исключения ${shown(entry)}`}
+                                  disabled={busy} onChange={mode => {
+                                      if (mode !== (entry.mode ?? 'direct')) {
+                                          reset(); setRemoved(null); change.mutate({ id: entry.id, mode })
+                                      }
+                                  }} />
+                          </div>}
                         </div>
                     ))
                 )}

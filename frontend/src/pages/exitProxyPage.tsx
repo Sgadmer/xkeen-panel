@@ -111,8 +111,8 @@ export function ExitProxyPage() {
             client.setQueryData(exitCardsKey, next)
             if (next.active_id === card.id) {
                 const failedProbe = next.cards.find(item => item.id === card.id)?.last_check?.ok === false
-                setNotice(failedProbe && !policy?.kill_switch
-                    ? 'Прокси выбран. До восстановления связи разрешён резерв через VPN.'
+                setNotice(failedProbe
+                    ? 'Прокси выбран. Автопулы подбирают совместимые VPN-серверы.' + (policy?.kill_switch === false ? ' Для маршрутов без Kill switch доступен резерв через VPN.' : '')
                     : 'Выбран прокси ' + proxyAddress(card) + '.')
             }
             closeDialogs()

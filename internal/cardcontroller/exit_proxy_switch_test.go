@@ -2,7 +2,6 @@ package cardcontroller
 
 import (
 	"context"
-	"errors"
 	"net"
 	"os"
 	"os/exec"
@@ -120,21 +119,11 @@ func TestExitSwitchRunningCore(t *testing.T) {
 		return ExitProxyObservation{}, errExitProxyUnreachable
 	}
 	c.probeSwitch = check
-	_, err = c.switchExitProxyLocked(ctx, read(), next)
-	if !errors.Is(err, errExitProxyUnreachable) {
-		t.Fatalf("strict failure: %v", err)
+	checked, err := c.switchExitProxyLocked(ctx, read(), next)
+	if err != nil || checked.probeErr != errExitProxyUnreachable {
+		t.Fatalf("selection should succeed despite the failed check: %v", err)
 	}
 	c = controller()
-	if read().switching == nil {
-		t.Fatal("restart lost pending state")
-	}
-	c.probeSwitch = func(ctx context.Context, p profile, settings ISPSettings) (ExitProxyObservation, error) {
-		check(ctx, p, settings)
-		return ExitProxyObservation{IP: "198.51.100.24"}, nil
-	}
-	if _, err = c.finishExitSwitch(ctx, read()); err != nil {
-		t.Fatal(err)
-	}
 	p = read()
 	live, err := p.api.selectors(ctx)
 	if err != nil {
@@ -142,7 +131,7 @@ func TestExitSwitchRunningCore(t *testing.T) {
 	}
 	want := ispTag(ispNodePrefix, next.Generation, nodePrefix+key)
 	if p.switching != nil || live[cardPrefix+"claude"].Now != want {
-		t.Fatal("working endpoint not selected")
+		t.Fatal("selected endpoint lost or strict route has an alternative")
 	}
 	old.KillSwitch = false
 	c.probeSwitch = check

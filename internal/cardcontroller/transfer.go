@@ -44,6 +44,7 @@ type PortableExclusion struct {
 	Value    string `json:"value"`
 	Comment  string `json:"comment,omitempty"`
 	Disabled bool   `json:"disabled,omitempty"`
+	Mode     string `json:"mode,omitempty"`
 }
 
 type PortableRoute struct {
@@ -158,7 +159,7 @@ func (c *Controller) ExportPortable(dataDir string) (Portable, error) {
 		return Portable{}, err
 	}
 	for _, entry := range entries.Entries {
-		result.Exclusions = append(result.Exclusions, PortableExclusion{Value: entry.Value, Comment: entry.Comment, Disabled: entry.Disabled})
+		result.Exclusions = append(result.Exclusions, PortableExclusion{Value: entry.Value, Comment: entry.Comment, Disabled: entry.Disabled, Mode: entry.Mode})
 	}
 	servers := c.catalog()
 	for id, target := range p.assigned {
@@ -333,6 +334,10 @@ func (c *Controller) planImport(p profile, dataDir string, file Portable) ([]imp
 			continue
 		}
 		entry.Disabled = wanted.Disabled
+		if err := entry.SetMode(wanted.Mode); err != nil {
+			skip("exclusions", fmt.Sprintf("%s: %v", shortText(wanted.Value), err))
+			continue
+		}
 		if have[exclusionRule(entry)] {
 			continue
 		}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,42 @@ import (
 	"xkeen-panel/internal/models"
 	"xkeen-panel/internal/xkeen"
 )
+
+func TestVPNOnlyExclusionReconnectsMatchingFlows(t *testing.T) {
+	var closed []string
+	flows := []connectionTracker{
+		{ID: "previous-direct", Chains: []string{"DIRECT"}},
+		{ID: "previous-proxy", Chains: []string{"proxy"}},
+		{ID: "already-vpn", Chains: []string{exclusionVPNGroup}},
+		{ID: "unrelated", Chains: []string{"DIRECT"}},
+	}
+	flows[0].Metadata.Host = "a.vpn.example.org"
+	flows[1].Metadata.DestinationIP = "203.0.113.20"
+	flows[2].Metadata.SniffHost = "vpn.example.org"
+	flows[3].Metadata.Host = "other.example.org"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "DELETE" {
+			closed = append(closed, strings.TrimPrefix(r.URL.Path, "/connections/"))
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"connections": flows})
+	}))
+	defer server.Close()
+	domain := exclusion(t, "vpn.example.org")
+	network := exclusion(t, "203.0.113.0/24")
+	old := xkeen.Exclusions{Entries: []xkeen.Exclusion{domain}}
+	domain.Mode, network.Mode = xkeen.ExclusionVPN, xkeen.ExclusionVPN
+	next := xkeen.Exclusions{Entries: []xkeen.Exclusion{domain, network}}
+	api := coreAPI{base: server.URL, client: server.Client()}
+	if err := drainVPNExclusions(t.Context(), api, old, next); err != nil || !slices.Equal(closed, []string{"previous-direct", "previous-proxy"}) {
+		t.Fatalf("unexpected reconnects: %v, %v", closed, err)
+	}
+	closed = nil
+	if err := drainVPNExclusions(t.Context(), api, next, old); err != nil || !slices.Equal(closed, []string{"already-vpn"}) {
+		t.Fatalf("unexpected reconnects when restoring direct mode: %v, %v", closed, err)
+	}
+}
 
 func TestLiveCardExclusions(t *testing.T) {
 	core := os.Getenv("MIHOMO_TEST_BINARY")
@@ -111,6 +148,27 @@ func TestLiveCardExclusions(t *testing.T) {
 	v, err := xkeen.LoadExclusions(dir)
 	if err != nil || len(v.Entries) != 1 || v.Entries[0].Comment != "test" {
 		t.Fatal("legacy mirror incomplete", v, err)
+	}
+	id := v.Entries[0].ID
+	if code, state := ask("PUT", "/api/exclusions/"+id, `{"mode":"vpn"}`); code != 200 || len(state.Entries) != 1 || state.Entries[0].Mode != xkeen.ExclusionVPN {
+		t.Fatal("failed to switch to VPN-only", code, state)
+	}
+	afterVPN, err := c.read()
+	if err != nil || strings.Contains(string(afterVPN.raw), "DOMAIN-SUFFIX,direct.example.org,DIRECT") ||
+		!strings.Contains(string(afterVPN.raw), "DOMAIN-SUFFIX,direct.example.org,"+exclusionVPNGroup) {
+		t.Fatal("VPN-only exception retained a direct rule")
+	}
+	if live, err := afterVPN.api.selectors(ctx); err != nil || live[exclusionVPNGroup].Now != "REJECT" {
+		t.Fatal("missing default VPN must block the exception", err)
+	}
+	if err = c.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if code, state := ask("PUT", "/api/exclusions/"+id, `{"disabled":true}`); code != 200 || !state.Entries[0].Disabled || state.Entries[0].Mode != xkeen.ExclusionVPN {
+		t.Fatal("disabling lost the exclusion mode", code)
+	}
+	if code, state := ask("PUT", "/api/exclusions/"+id, `{"mode":"direct","disabled":false}`); code != 200 || state.Entries[0].Mode != "" || state.Entries[0].Disabled {
+		t.Fatal("failed to restore direct exception", code)
 	}
 	previous, _ := os.ReadFile(config)
 	previousMirror, _ := os.ReadFile(xkeen.ExclusionsPath(dir))

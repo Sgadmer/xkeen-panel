@@ -85,7 +85,7 @@ export function SavedExitProxyCard({ card, pending, busy, testing, error, onTest
                 <span className={'block break-all font-mono ' + (card.label ? 'font-normal text-muted-foreground' : 'text-base')}>{proxyAddress(card)}</span>
             </h3>
             {pending ? <span role='status' className='font-medium text-warning'>Ожидает подключения</span>
-                : card.active && <span className='font-medium text-success'>Активный прокси</span>}
+                : card.active && <span className='font-medium text-tint'>Выбранный прокси</span>}
         </header>
         <dl className='grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] items-center gap-x-4 gap-y-1.5'>
             <dt className='text-muted-foreground'>Протокол</dt><dd>{proxyProtocol(card)}</dd>
@@ -94,7 +94,7 @@ export function SavedExitProxyCard({ card, pending, busy, testing, error, onTest
         </dl>
         {check && <div role='status' className='space-y-2 rounded-xl bg-fill px-3 py-2.5'>
             <div className='flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1'>
-                <p className={'font-medium ' + (check.ok ? 'text-success' : 'text-warning')}>{check.ok ? 'Проверка пройдена' : 'Проверка не пройдена'}</p>
+                <p className={'font-medium ' + (check.ok ? 'text-success' : 'text-warning')}>{check.ok ? 'Проверка пройдена' : 'Последняя проверка не пройдена'}</p>
                 {checkedAt && <time className='text-xs text-muted-foreground' dateTime={check.checked_at}>{checkedAt}</time>}
             </div>
             {check.ok && <dl className='grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1'>

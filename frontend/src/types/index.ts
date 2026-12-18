@@ -65,7 +65,14 @@ export type Status = {
     generation: number
 }
 
+export type PoolExitCheck = { ok: boolean; checked_at: string }
+export type PoolExitStatus = {
+    label?: import('@/hooks/useExitProxy').ExitProxyLabel
+    checks: Record<string, PoolExitCheck>
+}
+
 export type PoolStatus = {
+    pool_exit?: PoolExitStatus | null
     mode: 'single' | 'pool'
     core: string
     auto_scope_id?: string

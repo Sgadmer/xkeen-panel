@@ -188,7 +188,7 @@ func TestLiveCustomServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { cancel(); proc.Wait() }()
-	c := New(config, dir, xkeen.Runtime{Core: xkeen.CoreMihomo, XrayConfDir: filepath.Join(dir, "xray")}, func() []models.Server { return nil })
+	c := New(config, dir, xkeen.Runtime{Core: xkeen.CoreXray, XrayConfDir: filepath.Join(dir, "xray")}, func() []models.Server { return nil })
 	c.validate = func(ctx context.Context, p string) error {
 		return exec.CommandContext(ctx, core, "-t", "-d", dir, "-f", p).Run()
 	}
@@ -238,6 +238,12 @@ func TestLiveCustomServices(t *testing.T) {
 		t.Fatalf("the card was not created: %d %s", code, problem)
 	}
 	id := services[0].ID
+	view, err := c.View(ctx)
+	if err != nil || !slices.ContainsFunc(view.Services, func(service xkeen.ServiceRouteView) bool {
+		return service.ID == id && service.Custom
+	}) {
+		t.Fatalf("saved custom card is missing from the service view: %v", err)
+	}
 	if rules := rulesOf(id); !slices.Contains(rules, "DOMAIN-SUFFIX,bank.example.org") || !slices.Contains(rules, "IP-CIDR,203.0.113.0/24") {
 		t.Fatalf("the core has no rules of the new card: %v", rules)
 	}

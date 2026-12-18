@@ -121,6 +121,35 @@ func TestPoolExitRecoveryAndJournal(t *testing.T) {
 	}
 }
 
+func TestPoolExitSearchStartsOnNewSelection(t *testing.T) {
+	c, w, old, lookup, now := exitTestFixture(t)
+	// There is no live path sample yet. A newly selected proxy must start
+	// searching even when the ordinary VPN is considered healthy.
+	c.probePoolExit = func(_ context.Context, _ xkeen.Runtime, _ string, _ int, members []string, _ xkeen.PoolExit) ([]bool, error) {
+		if !reflect.DeepEqual(members, []string{"a", "c"}) {
+			t.Fatal("search left the selected pool or ignored its candidate", members)
+		}
+		return []bool{false, true}, nil
+	}
+	c.poolExit.remember("b", exitVerdict{at: now, ok: true})
+	if got, recovered := c.choosePoolExit(t.Context(), w, old, "a", []string{"a", "c"}, nil, lookup, now); got != "c" || !recovered {
+		t.Fatal("new proxy did not trigger a scoped search", got, recovered)
+	}
+}
+
+func TestPoolExitRecoveryPrioritizesConfirmedAndUntestedMembers(t *testing.T) {
+	c, _, _, lookup, now := exitTestFixture(t)
+	c.poolExit.remember("b", exitVerdict{at: now.Add(-exitFailureAge - time.Second), ok: false})
+	c.poolExit.begin(c.poolExit.endpoint, now)
+	if got := c.poolExit.rankCompatible([]string{"b", "c"}, "a", nil, lookup, now); !reflect.DeepEqual(got, []string{"c", "b"}) {
+		t.Fatal("expired failure starved an untested server", got)
+	}
+	c.poolExit.remember("c", exitVerdict{at: now, ok: true})
+	if got := c.poolExit.rankCompatible([]string{"b", "c"}, "a", nil, lookup, now); !reflect.DeepEqual(got, []string{"c", "b"}) {
+		t.Fatal("known working candidate did not receive priority", got)
+	}
+}
+
 func TestPoolExitRecoveredAndStaleChecks(t *testing.T) {
 	c, w, old, lookup, now := exitTestFixture(t)
 	ids := []string{"a", "b"}
@@ -169,8 +198,25 @@ func TestPoolExitHonorsIndividualAndInheritedRoutes(t *testing.T) {
 	if hops := p.poolExitHops(); hops[hop] != str(exit["name"]) {
 		t.Fatal("individual inherited proxy route did not mark the shared VPN pool", hops)
 	}
+	c := &Controller{stateDir: t.TempDir()}
+	now := time.Now()
+	c.poolExit.begin(exitEndpoint(p.isp), now)
+	c.poolExit.remember("a", exitVerdict{at: now.Add(-time.Second), ok: true})
+	c.poolExit.remember("b", exitVerdict{at: now.Add(-time.Second), ok: false})
+	c.poolExit.remember("c", exitVerdict{at: now.Add(-exitFailureAge), ok: false})
+	c.poolExit.remember("outside", exitVerdict{at: now, ok: true})
+	c.publishPoolExit()
+	state := DefaultRoute{ScopeID: key, SelectionKind: "auto", Nodes: []xkeen.PoolNodeView{{Tag: "a"}, {Tag: "b"}, {Tag: "c"}}}
+	view := c.poolExitView(p, state)
+	if view == nil || view.Label == nil || len(view.Checks) != 2 || !view.Checks["a"].OK || view.Checks["b"].OK {
+		t.Fatalf("expected fresh verdicts for this pool, got %+v", view)
+	}
+	c.poolExitPublished.endpoint.Password = "different"
+	if view := c.poolExitView(p, state); view == nil || len(view.Checks) != 0 {
+		t.Fatal("verdicts from another proxy endpoint were exposed")
+	}
 	p.isp.Services["github"] = false
-	if len(p.poolExitHops()) != 0 {
+	if len(p.poolExitHops()) != 0 || c.poolExitView(p, state) != nil {
 		t.Fatal("VPN-only pool was marked as using a proxy")
 	}
 }

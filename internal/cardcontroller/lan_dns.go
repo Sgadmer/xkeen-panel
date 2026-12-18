@@ -100,6 +100,19 @@ func (d *lanDNSPlan) target(host string) string {
 // A generated rule can use a service's own worker or inherit the default.
 // Never substitute a random reachable worker or a VPN-only reserve on error.
 func (p profile) dnsHop(group string) (string, bool) {
+	if group == exclusionVPNGroup {
+		key := p.assigned[defaultID]
+		for _, raw := range list(p.doc["proxy-groups"]) {
+			g := object(raw)
+			if str(g["name"]) == group && str(g["type"]) == "select" {
+				if members := namesOf(g["proxies"]); len(members) == 1 && validHash(key) && p.endpointName(key, members[0]) && !strings.HasPrefix(members[0], ispNodePrefix) {
+					return members[0], false
+				}
+				break
+			}
+		}
+		return "", false
+	}
 	if group == dnsLocal || group == cardPrefix+"direct" {
 		return dnsLocal, false
 	}

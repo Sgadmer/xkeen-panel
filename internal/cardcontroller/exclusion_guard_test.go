@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +112,62 @@ func TestMihomoAcceptsPatternExclusionRule(t *testing.T) {
 	defer cancel()
 	if out, err := exec.CommandContext(ctx, core, "-t", "-d", dir, "-f", path).CombinedOutput(); err != nil {
 		t.Fatalf("the core refused pattern rules: %v\n%s", err, out)
+	}
+}
+
+func TestVPNOnlyExclusionsUseDefaultHopAndBlockWithoutIt(t *testing.T) {
+	key := strings.Repeat("a", 64)
+	other := strings.Repeat("b", 64)
+	entries := xkeen.Exclusions{Entries: []xkeen.Exclusion{
+		exclusion(t, "vpn.example.org"), exclusion(t, "203.0.113.16/28"), exclusion(t, "2001:db8::/48"),
+		exclusion(t, "www.shop.*"), exclusion(t, "direct.example.org"),
+	}}
+	for i := 0; i < 4; i++ {
+		entries.Entries[i].Mode = xkeen.ExclusionVPN
+	}
+	p := profile{
+		assigned: map[string]string{defaultID: key, "github": other},
+		isp:      ISPSettings{AllTraffic: true, KillSwitch: true, Protocol: "socks5", Host: "192.0.2.1", Port: 1080, Generation: "fixture"},
+		doc:      map[string]interface{}{"rules": []interface{}{"DOMAIN-SUFFIX,direct.example.org,DIRECT", "MATCH,DIRECT"}, exclusionKey: entries},
+	}
+	services := cardCatalogForTest(t)
+	peers := map[string]cardEndpoint{key: {name: nodePrefix + key}, other: {name: nodePrefix + other}}
+	groups, err := render(&p, services, peers, true)
+	if err != nil || groups[exclusionVPNGroup] != nodePrefix+key || !strings.HasPrefix(groups[cardPrefix+defaultID], ispNodePrefix) {
+		t.Fatalf("VPN-only exception did not bypass only the exit proxy: %v", err)
+	}
+	for _, entry := range entries.Entries[:4] {
+		fields, end := targetPart(exclusionRule(entry))
+		fields[end] = exclusionVPNGroup
+		rule := strings.Join(fields, ",")
+		fields[end] = cardPrefix + "reject"
+		terminal := strings.Join(fields, ",")
+		rules := namesOf(p.doc["rules"])
+		at := slices.Index(rules, rule)
+		if at < 0 || at+1 >= len(rules) || rules[at+1] != terminal || slices.Contains(rules, exclusionRule(entry)) {
+			t.Fatalf("exception has no strict VPN rule and terminal: %s", entry.Value)
+		}
+	}
+	if hop, proxy := p.dnsHop(exclusionVPNGroup); hop != nodePrefix+key || proxy {
+		t.Fatal("DNS did not follow the VPN-only exception")
+	}
+	// Re-render from the resulting persisted profile for a new default server.
+	raw, _ := json.Marshal(p.doc)
+	if err = json.Unmarshal(raw, &p.doc); err != nil {
+		t.Fatal(err)
+	}
+	p.assigned[defaultID] = other
+	groups, err = render(&p, services, peers, true)
+	if err != nil || groups[exclusionVPNGroup] != nodePrefix+other {
+		t.Fatalf("VPN-only exceptions did not follow the new default server: %v", err)
+	}
+	raw, _ = json.Marshal(p.doc)
+	if err = json.Unmarshal(raw, &p.doc); err != nil {
+		t.Fatal(err)
+	}
+	groups, err = render(&p, services, peers, false)
+	if err != nil || groups[exclusionVPNGroup] != "REJECT" {
+		t.Fatalf("unavailable VPN must block the exception: %v", err)
 	}
 }
 

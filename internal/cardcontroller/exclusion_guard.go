@@ -203,6 +203,9 @@ func (g exclusionGuard) conflict(e xkeen.Exclusion) (id, name string, refusal er
 		if e.Type == "pattern" {
 			return card.id, card.name, fmt.Errorf("шаблон задевает адреса карточки «%s». Маршрут этих адресов выбирается в самой карточке; уточните шаблон", card.name)
 		}
+		if e.Mode == xkeen.ExclusionVPN {
+			return card.id, card.name, fmt.Errorf("адрес относится к защищённой карточке «%s». Для её адресов выберите «Только VPN» в карточке сервиса", card.name)
+		}
 		return card.id, card.name, fmt.Errorf("адрес относится к карточке «%s», у которой включён kill switch. Исключение увело бы его мимо VPN. Выберите маршрут в карточке или сначала выключите её kill switch", card.name)
 	}
 	return "", "", nil

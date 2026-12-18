@@ -392,6 +392,36 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		leading = append(leading, rule)
 		analyticsBypasses = append(analyticsBypasses, "("+ruleCondition(fields, target)+")")
 	}
+	// VPN-only exceptions are generated from metadata each time, so changes
+	// to the default server/pool update them in the same transaction.
+	entries, _, err := managedExclusions(p.doc)
+	if err != nil {
+		return nil, err
+	}
+	var vpnExceptions, vpnPatterns []string
+	for _, entry := range entries.Entries {
+		if entry.Disabled || entry.Mode != xkeen.ExclusionVPN {
+			continue
+		}
+		fields, end := targetPart(exclusionRule(entry))
+		fields[end] = exclusionVPNGroup
+		rule := strings.Join(fields, ",")
+		fields[end] = rejectGroup
+		pair := []string{rule, strings.Join(fields, ",")}
+		if entry.Type == "pattern" {
+			vpnPatterns = append(vpnPatterns, pair...)
+		} else {
+			vpnExceptions = append(vpnExceptions, pair...)
+		}
+	}
+	if len(vpnExceptions)+len(vpnPatterns) > 0 {
+		route := "REJECT"
+		if validHash(p.assigned[defaultID]) && strings.HasPrefix(defaultTarget, nodePrefix) && !strings.HasPrefix(defaultTarget, ispNodePrefix) {
+			route = defaultTarget
+		}
+		groups = append(groups, map[string]interface{}{"name": exclusionVPNGroup, "type": "select", "proxies": []string{route}})
+		expected[exclusionVPNGroup] = route
+	}
 	priority := []string{}
 	var analyticsRules, dedicatedRules []string
 	var specific []string
@@ -605,9 +635,11 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 	rules = append(rules, analyticsRules...)
 	rules = append(rules, priority[:claudeRuleCount]...)
 	rules = append(rules, leading...)
+	rules = append(rules, vpnExceptions...)
 	rules = append(rules, specific...)
 	rules = append(rules, priority[claudeRuleCount:]...)
 	rules = append(rules, patterns...)
+	rules = append(rules, vpnPatterns...)
 	defaultKey := p.assigned[defaultID]
 	if defaultKey != "" || registry.Enabled || protectedRouting {
 		if registry.Enabled && defaultKey == "" && !native[defaultTarget] {

@@ -92,7 +92,7 @@ func (c *Controller) publishExitSwitch(ctx context.Context, before profile, next
 	}
 	after := before
 	after.isp, after.switching = next, hold
-	return c.withClaudeFirewall(ctx, before.protectsClaude(policy), after.protectsClaude(policy), func() (View, error) {
+	view, err := c.withClaudeFirewall(ctx, before.protectsClaude(policy), after.protectsClaude(policy), func() (View, error) {
 		return c.apply(ctx, "", "", func(p *profile) error {
 			if !bytes.Equal(before.raw, p.raw) {
 				return errors.New("конфигурация изменилась во время переключения прокси")
@@ -113,6 +113,13 @@ func (c *Controller) publishExitSwitch(ctx context.Context, before profile, next
 			return nil
 		})
 	})
+	if err == nil && hold == nil && next.Configured() {
+		select {
+		case c.poolWake <- struct{}{}:
+		default:
+		}
+	}
+	return view, err
 }
 
 func (c *Controller) checkSwitchCandidate(ctx context.Context, p profile, next ISPSettings) (ExitProxyObservation, error) {
@@ -122,18 +129,22 @@ func (c *Controller) checkSwitchCandidate(ctx context.Context, p profile, next I
 	return c.probeNeutralExit(ctx, p, next)
 }
 
-// Before the first selection the owner can decline or test a card without
-// interrupting an existing VPN route. Replacements deliberately break old flows
-// before contacting the new endpoint, including flows on a previous VPN reserve.
-func (c *Controller) switchExitProxyLocked(ctx context.Context, before profile, next ISPSettings) (ExitProxyObservation, error) {
-	var empty ExitProxyObservation
+// Keep the connectivity verdict independent of the routing transaction. A
+// failed check through one VPN is not grounds to reject the owner's selection.
+type exitSwitchCheck struct {
+	observation ExitProxyObservation
+	probeErr    error
+}
+
+func (c *Controller) switchExitProxyLocked(ctx context.Context, before profile, next ISPSettings) (exitSwitchCheck, error) {
+	var empty exitSwitchCheck
 	if !before.isp.Configured() {
-		obs, err := c.checkSwitchCandidate(ctx, before, next)
-		if err != nil {
-			return obs, err
+		obs, probeErr := c.checkSwitchCandidate(ctx, before, next)
+		if err := ctx.Err(); err != nil {
+			return empty, err
 		}
-		_, err = c.publishExitSwitch(ctx, before, next, nil)
-		return obs, err
+		_, err := c.publishExitSwitch(ctx, before, next, nil)
+		return exitSwitchCheck{observation: obs, probeErr: probeErr}, err
 	}
 	// A repeated selection after an interrupted attempt must also re-verify
 	// the actual live reject selectors: saved metadata alone is insufficient.
@@ -151,8 +162,8 @@ func (c *Controller) switchExitProxyLocked(ctx context.Context, before profile, 
 	return c.finishExitSwitch(ctx, guarded)
 }
 
-func (c *Controller) finishExitSwitch(ctx context.Context, p profile) (ExitProxyObservation, error) {
-	var empty ExitProxyObservation
+func (c *Controller) finishExitSwitch(ctx context.Context, p profile) (exitSwitchCheck, error) {
+	var empty exitSwitchCheck
 	if p.switching == nil {
 		return empty, errors.New("переключение прокси уже завершено")
 	}
@@ -163,15 +174,15 @@ func (c *Controller) finishExitSwitch(ctx context.Context, p profile) (ExitProxy
 		return empty, err
 	}
 	obs, probeErr := c.checkSwitchCandidate(ctx, p, p.isp)
-	if probeErr != nil {
-		if ctx.Err() != nil || p.isp.KillSwitch || !errors.Is(probeErr, errExitProxyUnreachable) {
-			return obs, probeErr
-		}
-		// With a confirmed refusal and an explicit VPN reserve, publish the
-		// normal fallback group. The original ISP is never re-selected.
+	if err := ctx.Err(); err != nil {
+		return empty, err
 	}
+	// The old sockets are closed. Publish the exact selected exit regardless
+	// of the check result: strict routes have only the new proxy adapter,
+	// while explicitly non-strict routes retain their selected VPN reserve.
+	// Live probes and automatic pools can now recover the actual route.
 	_, err := c.publishExitSwitch(ctx, p, p.isp, nil)
-	return obs, err
+	return exitSwitchCheck{observation: obs, probeErr: probeErr}, err
 }
 
 func (api coreAPI) checkExitSocketsClosed(ctx context.Context) error {
@@ -194,12 +205,9 @@ func (c *Controller) resumeExitSwitch(ctx context.Context) error {
 	if err != nil || p.switching == nil {
 		return err
 	}
-	obs, err := c.finishExitSwitch(ctx, p)
+	checked, err := c.finishExitSwitch(ctx, p)
 	if err != nil {
 		return err
 	}
-	if obs.IP != "" {
-		return c.recordExitObservationLocked(p.isp.Generation, obs)
-	}
-	return nil
+	return c.recordExitCheckLocked(p.isp.Generation, cardCheck(checked.observation, checked.probeErr))
 }

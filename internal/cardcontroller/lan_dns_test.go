@@ -21,8 +21,8 @@ func TestLANPolicyUsesAssignedWorkerAndNoDirectFallback(t *testing.T) {
 	p := profile{assigned: map[string]string{defaultID: key, "github": key, "steam": directTarget, "youtube": key}, isp: proxy,
 		doc: map[string]interface{}{
 			"proxies":      []interface{}{node, isp},
-			"proxy-groups": []interface{}{build(defaultID, exit), build("github", worker), build("steam", "DIRECT"), build("youtube", "REJECT")},
-			"rules":        []string{"DOMAIN,keep.example,DIRECT", "DOMAIN-SUFFIX,allowed.example,DIRECT", "DOMAIN-SUFFIX,service.example,XKP-card-github", "DOMAIN,game.example,XKP-card-steam", "DOMAIN,blocked.example,XKP-card-youtube", "MATCH,XKP-card-default", "DOMAIN,secret.example,DIRECT"},
+			"proxy-groups": []interface{}{build(defaultID, exit), build("github", worker), build("steam", "DIRECT"), build("youtube", "REJECT"), build("exclusion-vpn", worker)},
+			"rules":        []string{"DOMAIN,keep.example,DIRECT", "DOMAIN-SUFFIX,allowed.example,DIRECT", "DOMAIN-SUFFIX,only-vpn.example," + exclusionVPNGroup, "DOMAIN-SUFFIX,service.example,XKP-card-github", "DOMAIN,game.example,XKP-card-steam", "DOMAIN,blocked.example,XKP-card-youtube", "MATCH,XKP-card-default", "DOMAIN,secret.example,DIRECT"},
 			lanDNSKey:      map[string]interface{}{"panel": "panel.test"},
 		}}
 	if name, through := p.dnsHop(cardPrefix + defaultID); name != worker || !through {
@@ -47,11 +47,14 @@ func TestLANPolicyUsesAssignedWorkerAndNoDirectFallback(t *testing.T) {
 	for name, want := range map[string]string{
 		"panel.test": dnsLocal, "workstation": dnsLocal, "printer.home.arpa": dnsLocal, "2.1.168.192.in-addr.arpa": dnsLocal, "4.1.16.172.in-addr.arpa": dnsLocal,
 		"8.8.8.8.in-addr.arpa": cardPrefix + defaultID, "keep.example": dnsLocal, "foo.allowed.example": dnsLocal, "unallowed.example": cardPrefix + defaultID,
-		"service.example": cardPrefix + "github", "game.example": dnsLocal, "blocked.example": "", "secret.example": cardPrefix + defaultID,
+		"only-vpn.example": exclusionVPNGroup, "a.only-vpn.example": exclusionVPNGroup, "service.example": cardPrefix + "github", "game.example": dnsLocal, "blocked.example": "", "secret.example": cardPrefix + defaultID,
 	} {
 		if got := plan.target(name); got != want {
 			t.Errorf("name %q got %q want %q", name, got, want)
 		}
+	}
+	if plan.clients[exclusionVPNGroup] == nil || plan.clients[exclusionVPNGroup] != plan.clients[cardPrefix+"github"] {
+		t.Fatal("VPN-only exclusion must reuse the VPN resolver")
 	}
 	if plan.clients[cardPrefix+defaultID] == nil || plan.clients[cardPrefix+"github"] == nil || plan.clients[cardPrefix+defaultID] == plan.clients[cardPrefix+"github"] {
 		t.Fatal("incorrect sharing of VPN and proxy clients")
@@ -61,6 +64,9 @@ func TestLANPolicyUsesAssignedWorkerAndNoDirectFallback(t *testing.T) {
 		t.Fatal("stale proxy allowed")
 	}
 	delete(p.assigned, defaultID)
+	if name, _ := p.dnsHop(exclusionVPNGroup); name != "" {
+		t.Fatal("VPN-only exclusion must block without assigned VPN")
+	}
 	if name, _ := p.dnsHop(cardPrefix + defaultID); name != "" {
 		t.Fatal("arbitrary spare allowed")
 	}

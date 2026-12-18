@@ -233,7 +233,7 @@ export function ExitProxyPolicySettings({ controls, disabled }: { controls: Exit
                 </button>
             </div>
             <p className='text-[13px] leading-snug text-muted-foreground'>
-                Чтобы отключить прокси для сервиса, выберите «Только VPN» в его карточке. Чтобы подключаться напрямую, добавьте сайт, IP-адрес или порт в раздел <Link to='/exclusions' className='text-tint'>«Исключения»</Link>. Прямые исключения обходят и VPN, и прокси.
+                Чтобы отключить прокси для сервиса, выберите «Только VPN» в его карточке. Чтобы задать маршрут для отдельного адреса, добавьте его в раздел <Link to='/exclusions' className='text-tint'>«Исключения»</Link>. «Напрямую» обходит VPN и прокси, «Только VPN» отключает выходной прокси.
             </p>
             <div id={batchId} hidden={!expanded} className='mt-3 space-y-2'>
                 <p>Выберите режим для всех сервисов с VPN. Карточки «Напрямую» сохранят свои настройки.</p>

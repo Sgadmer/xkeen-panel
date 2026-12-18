@@ -70,7 +70,7 @@ func validateProtectedExclusions(doc map[string]interface{}) error {
 		return err
 	}
 	for _, entry := range entries.Entries {
-		if prefix, err := netip.ParsePrefix(entry.Value); err == nil && prefix.Bits() == 0 && !entry.Disabled {
+		if prefix, err := netip.ParsePrefix(entry.Value); err == nil && prefix.Bits() == 0 && !entry.Disabled && entry.Mode != xkeen.ExclusionVPN {
 			return errors.New("исключение для всех IP несовместимо с защищённым режимом; сначала удалите это исключение")
 		}
 	}

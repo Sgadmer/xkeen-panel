@@ -21,6 +21,7 @@ type DefaultRoute struct {
 	CurrentSource                                     string
 	Selective                                         bool
 	Nodes                                             []xkeen.PoolNodeView
+	PoolExit                                          *PoolExitView
 	probeTarget                                       string
 }
 
@@ -231,7 +232,10 @@ func (c *Controller) currentDefault(ctx context.Context) (profile, DefaultRoute,
 func (c *Controller) Default(ctx context.Context) (DefaultRoute, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_, state, err := c.currentDefault(ctx)
+	p, state, err := c.currentDefault(ctx)
+	if err == nil {
+		state.PoolExit = c.poolExitView(p, state)
+	}
 	return state, err
 }
 

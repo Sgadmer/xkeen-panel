@@ -2,7 +2,6 @@ package cardcontroller
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 )
@@ -29,10 +28,10 @@ func TestDeletingSelectedExitRealConnections(t *testing.T) {
 			survivor := backup.ID
 			wantAfterRecovery := newIP
 			if tc.pending {
-				c.probeSwitch = func(context.Context, profile, ISPSettings) (ExitProxyObservation, error) {
-					return ExitProxyObservation{}, errExitProxyUnreachable
-				}
-				if _, err = c.ApplyExitProxyCard(f.ctx, backup.ID, "keep"); !errors.Is(err, errExitProxyUnreachable) {
+				before := f.read(c)
+				next := f.next
+				next.Generation = backup.ID
+				if _, err = c.publishExitSwitch(f.ctx, before, next, holdPreviousScope(before, next)); err != nil {
 					t.Fatalf("prepare pending: %v", err)
 				}
 				id, state, survivor = backup.ID, "pending", f.old.Generation
@@ -90,15 +89,9 @@ func TestDeletingSelectedExitRealConnections(t *testing.T) {
 				c.probeSwitch = func(context.Context, profile, ISPSettings) (ExitProxyObservation, error) {
 					return ExitProxyObservation{}, errExitProxyUnreachable
 				}
-				if _, err = c.ApplyExitProxyCard(f.ctx, survivor, "keep"); !errors.Is(err, errExitProxyUnreachable) {
-					t.Fatalf("failed replacement: %v", err)
-				}
-				assertTraffic()
-				c.probeSwitch = func(context.Context, profile, ISPSettings) (ExitProxyObservation, error) {
-					return ExitProxyObservation{IP: wantAfterRecovery}, nil
-				}
-				if _, err = c.ApplyExitProxyCard(f.ctx, survivor, "keep"); err != nil {
-					t.Fatal(err)
+				selected, err := c.ApplyExitProxyCard(f.ctx, survivor, "keep")
+				if err != nil || selected.ActiveID != survivor || selected.Cards[0].LastCheck == nil || selected.Cards[0].LastCheck.OK {
+					t.Fatalf("replacement selection or check status: %v", err)
 				}
 				after := f.waitPeer(f.fresh, f.origin, wantAfterRecovery)
 				if s := f.read(c).isp; s.ServiceEnabled("openai") || !s.ServiceEnabled("claude") || s.AllTraffic {

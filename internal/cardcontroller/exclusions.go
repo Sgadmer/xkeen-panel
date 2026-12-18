@@ -8,8 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -17,6 +19,7 @@ import (
 )
 
 const exclusionKey = "x-xkeen-panel-exclusions"
+const exclusionVPNGroup = cardPrefix + "exclusion-vpn"
 
 // Convert only direct rules the legacy UI can represent without changing their
 // meaning. Complex conditional rules, categories and MATCH are not editable here.
@@ -113,7 +116,9 @@ func currentExclusions(p profile, dataDir string) (xkeen.Exclusions, error) {
 	}
 	known := map[string]xkeen.Exclusion{}
 	for _, e := range old.Entries {
-		known[exclusionRule(e)] = e
+		if e.Mode != xkeen.ExclusionVPN {
+			known[exclusionRule(e)] = e
+		}
 	}
 	entries := xkeen.Exclusions{Entries: []xkeen.Exclusion{}}
 	seen := map[string]bool{}
@@ -151,12 +156,14 @@ func currentExclusions(p profile, dataDir string) (xkeen.Exclusions, error) {
 func replaceExclusionRules(p *profile, old, next xkeen.Exclusions) {
 	previous := map[string]bool{}
 	for _, e := range old.Entries {
-		previous[exclusionRule(e)] = true
+		if e.Mode != xkeen.ExclusionVPN {
+			previous[exclusionRule(e)] = true
+		}
 	}
 	rules := []interface{}{}
 	for _, e := range next.Entries {
 		// An entry that is switched off stays in the list without its rule.
-		if !e.Disabled {
+		if !e.Disabled && e.Mode != xkeen.ExclusionVPN {
 			rules = append(rules, exclusionRule(e))
 		}
 	}
@@ -256,7 +263,77 @@ func (c *Controller) changeExclusions(ctx context.Context, dir string, p profile
 	if err = os.Rename(tmp, mirror); err != nil {
 		return next, errors.New("исключения применены в Mihomo, копию для старой панели сохранить не удалось")
 	}
+	if err = drainVPNExclusions(ctx, p.api, old, next); err != nil {
+		return next, errors.New("исключение применено, прежние соединения не подтверждены")
+	}
 	return next, nil
+}
+
+// Reconnect only flows whose VPN-only exception changed. An ordinary direct
+// exclusion edit keeps its established behavior.
+func drainVPNExclusions(ctx context.Context, api coreAPI, old, next xkeen.Exclusions) error {
+	active := func(entries xkeen.Exclusions) map[string]xkeen.Exclusion {
+		found := map[string]xkeen.Exclusion{}
+		for _, e := range entries.Entries {
+			if !e.Disabled && e.Mode == xkeen.ExclusionVPN {
+				found[e.ID] = e
+			}
+		}
+		return found
+	}
+	previous, current := active(old), active(next)
+	type change struct {
+		match  func(connectionTracker) bool
+		useVPN bool
+	}
+	var changes []change
+	for id, e := range previous {
+		if _, exists := current[id]; !exists {
+			changes = append(changes, change{match: exclusionFlowMatcher(e)})
+		}
+	}
+	for id, e := range current {
+		if _, exists := previous[id]; !exists {
+			changes = append(changes, change{match: exclusionFlowMatcher(e), useVPN: true})
+		}
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	var snapshot struct{ Connections []connectionTracker }
+	if err := api.request(ctx, "GET", "/connections", nil, &snapshot); err != nil {
+		return err
+	}
+	var failure error
+	for _, flow := range snapshot.Connections {
+		viaVPNException := slices.Contains(flow.Chains, exclusionVPNGroup)
+		for _, ch := range changes {
+			if viaVPNException == ch.useVPN || !ch.match(flow) {
+				continue
+			}
+			if err := api.request(ctx, "DELETE", "/connections/"+url.PathEscape(flow.ID), nil, nil); err != nil {
+				failure = err
+			}
+			break
+		}
+	}
+	return failure
+}
+
+func exclusionFlowMatcher(e xkeen.Exclusion) func(connectionTracker) bool {
+	fields, end := targetPart(exclusionRule(e))
+	if e.Type == "ip" {
+		prefix, _ := netip.ParsePrefix(fields[1])
+		return func(flow connectionTracker) bool {
+			ip, err := netip.ParseAddr(flow.Metadata.DestinationIP)
+			return err == nil && prefix.Contains(ip.Unmap())
+		}
+	}
+	match := (domainIndex{}).matcher(parseCondition(strings.Join(fields[:end], ","), 0))
+	return func(flow connectionTracker) bool {
+		return match != nil && (match(strings.ToLower(hostOnly(flow.Metadata.Host))) ||
+			match(strings.ToLower(hostOnly(flow.Metadata.SniffHost))))
+	}
 }
 
 // MountExclusions belongs inside the companion's authenticated API router.
@@ -280,7 +357,8 @@ func (c *Controller) MountExclusions(r chi.Router, dir string) {
 			Value   string `json:"value"`
 			Comment string `json:"comment"`
 			// «Вернуть» brings back a switched-off entry switched off.
-			Disabled bool `json:"disabled"`
+			Disabled bool   `json:"disabled"`
+			Mode     string `json:"mode"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 		dec.DisallowUnknownFields()
@@ -294,6 +372,10 @@ func (c *Controller) MountExclusions(r chi.Router, dir string) {
 			return
 		}
 		entry.Disabled = req.Disabled
+		if err = entry.SetMode(req.Mode); err != nil {
+			send(w, exclusionsView{}, err)
+			return
+		}
 		v, e := c.updateExclusions(r.Context(), dir, func(p profile, s *xkeen.Exclusions) error {
 			if len(s.Entries) >= xkeen.MaxExclusions {
 				return errors.New("достигнут предел в 500 исключений")
@@ -317,10 +399,11 @@ func (c *Controller) MountExclusions(r chi.Router, dir string) {
 			Value    *string `json:"value"`
 			Comment  *string `json:"comment"`
 			Disabled *bool   `json:"disabled"`
+			Mode     *string `json:"mode"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&req) != nil || dec.Decode(new(interface{})) != io.EOF || req.Value == nil && req.Comment == nil && req.Disabled == nil {
+		if dec.Decode(&req) != nil || dec.Decode(new(interface{})) != io.EOF || req.Value == nil && req.Comment == nil && req.Disabled == nil && req.Mode == nil {
 			send(w, exclusionsView{}, errors.New("неверный формат запроса"))
 			return
 		}
@@ -348,6 +431,12 @@ func (c *Controller) MountExclusions(r chi.Router, dir string) {
 				return err
 			}
 			next.Disabled = current.Disabled
+			next.Mode = current.Mode
+			if req.Mode != nil {
+				if err := next.SetMode(*req.Mode); err != nil {
+					return err
+				}
+			}
 			if req.Disabled != nil {
 				next.Disabled = *req.Disabled
 			}
@@ -361,7 +450,7 @@ func (c *Controller) MountExclusions(r chi.Router, dir string) {
 			}
 			// A new address, or an entry coming back into force, is checked like
 			// a new exclusion. Editing the note of an old entry is not.
-			if !next.Disabled && (next.ID != current.ID || current.Disabled) {
+			if !next.Disabled && (next.ID != current.ID || next.Mode != current.Mode || current.Disabled) {
 				if _, _, refusal := c.newExclusionGuard(p).conflict(next); refusal != nil {
 					return refusal
 				}

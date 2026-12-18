@@ -2,9 +2,12 @@ package cardcontroller
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"os"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"xkeen-panel/internal/models"
@@ -52,7 +55,9 @@ func (s *poolExitState) begin(endpoint xkeen.PoolExit, now time.Time) {
 		*s = poolExitState{endpoint: endpoint, cache: map[string]exitVerdict{}, retry: map[string]exitRetry{}, last: map[string]time.Time{}}
 	}
 	for id, result := range s.cache {
-		if !result.fresh(now) {
+		// Keep recent expired verdicts as search history, so a long scan
+		// does not repeatedly test the same fast but incompatible servers.
+		if now.Sub(result.at) >= 10*time.Minute {
 			delete(s.cache, id)
 		}
 	}
@@ -150,6 +155,11 @@ func (c *Controller) probeExitMembers(ctx context.Context, w poolWorker, ids []s
 	probeCtx, cancel := context.WithTimeout(ctx, 19*time.Second)
 	defer cancel()
 	results, err := probe(probeCtx, c.rt, w.id, w.port, ids, s.endpoint)
+	if errors.Is(err, xkeen.ErrPoolUDPBusy) {
+		// A busy shared test slot is not a network attempt. Let the next
+		// maintenance round try again without a full probe cooldown.
+		s.next = time.Now()
+	}
 	c.mu.Lock()
 	stale = w.revision != c.poolRevision
 	c.mu.Unlock()
@@ -207,7 +217,8 @@ func (c *Controller) choosePoolExit(ctx context.Context, w poolWorker, previous 
 		delete(s.retry, w.key())
 	}
 	active := s.cache[old]
-	bad := health.state == "bad" && (!active.ok || !active.at.After(health.at))
+	bad := health.state != "ok" && (health.state == "bad" && (!active.ok || !active.at.After(health.at)) ||
+		active.fresh(now) && !active.ok || !active.fresh(now))
 	if !bad {
 		if best == "" || best == old {
 			return old, false
@@ -260,6 +271,18 @@ func (s *poolExitState) rankCompatible(ids []string, old string, score map[strin
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
 		a, b := candidates[i], candidates[j]
+		av, bv := s.cache[a], s.cache[b]
+		aGood, bGood := av.ok && av.fresh(now), bv.ok && bv.fresh(now)
+		if aGood != bGood {
+			return aGood
+		}
+		// Prefer untested members over previously failed ones during a scan.
+		if !aGood && av.at.IsZero() != bv.at.IsZero() {
+			return av.at.IsZero()
+		}
+		if !aGood && !av.at.Equal(bv.at) {
+			return av.at.Before(bv.at)
+		}
 		if score[a] != score[b] {
 			return score[a] < score[b]
 		}
@@ -288,4 +311,59 @@ func (c *Controller) recoverVPNWithExit(ctx context.Context, w poolWorker, best 
 		}
 	}
 	return best
+}
+
+// The maintenance goroutine owns its working cache. Publish a copy for API
+// readers, without sharing maps or performing network tests on page loads.
+type poolExitSnapshot struct {
+	endpoint xkeen.PoolExit
+	cache    map[string]exitVerdict
+}
+
+type PoolExitCheck struct {
+	OK bool      `json:"ok"`
+	At time.Time `json:"checked_at"`
+}
+
+type PoolExitView struct {
+	Label  *ExitProxyLabel          `json:"label,omitempty"`
+	Checks map[string]PoolExitCheck `json:"checks"`
+}
+
+func (c *Controller) publishPoolExit() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.poolExitPublished = poolExitSnapshot{endpoint: c.poolExit.endpoint, cache: maps.Clone(c.poolExit.cache)}
+}
+
+// Called under mu with the current configuration. A service sharing the default
+// pool may require the proxy even when the general proxy switch is disabled.
+func (c *Controller) poolExitView(p profile, state DefaultRoute) *PoolExitView {
+	if state.SelectionKind != "auto" || state.ScopeID == "" {
+		return nil
+	}
+	prefix := nodePrefix + state.ScopeID + "-"
+	usesProxy := false
+	for hop := range p.poolExitHops() {
+		if strings.HasPrefix(hop, prefix) {
+			usesProxy = true
+			break
+		}
+	}
+	if !usesProxy {
+		return nil
+	}
+	view := &PoolExitView{Label: c.activeExitLabel(p), Checks: map[string]PoolExitCheck{}}
+	snapshot := c.poolExitPublished
+	if snapshot.endpoint != exitEndpoint(p.isp) {
+		return view
+	}
+	now := time.Now()
+	for _, node := range state.Nodes {
+		v := snapshot.cache[node.Tag]
+		if v.fresh(now) {
+			view.Checks[node.Tag] = PoolExitCheck{OK: v.ok, At: v.at}
+		}
+	}
+	return view
 }

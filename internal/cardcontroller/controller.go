@@ -69,11 +69,12 @@ type Controller struct {
 	probeURL             string
 	guard                guardJournal
 	// «Все локации» servers the router could not reach: see pool_health.go.
-	silent   silentMembers
-	udp      poolUDP
-	poolExit poolExitState
-	probes   probeCache
-	recheck  chan struct{}
+	silent            silentMembers
+	udp               poolUDP
+	poolExit          poolExitState
+	poolExitPublished poolExitSnapshot // protected by mu
+	probes            probeCache
+	recheck           chan struct{}
 	// Where the router's measurements are stored (see SetPingRecorder) and
 	// what the pool loop already took and decided: see pool_health.go.
 	recordPings  func(samples []models.Server, full bool)
@@ -328,7 +329,7 @@ func (c *Controller) view(ctx context.Context) (View, error) {
 		return View{}, err
 	}
 	servers := c.catalog()
-	view, err := xkeen.ReadServiceRoutes(c.rt, servers)
+	view, err := xkeen.ReadCardServiceRoutes(c.rt, servers)
 	if err != nil {
 		return View{}, err
 	}
@@ -762,7 +763,7 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 		}
 		peers[key] = cardEndpoint{CardProxy: peer, name: endpoint}
 	}
-	view, err := xkeen.ReadServiceRoutes(c.rt, servers)
+	view, err := xkeen.ReadCardServiceRoutes(c.rt, servers)
 	if err != nil {
 		return View{}, &poolStepError{err, "не удалось прочитать маршруты сервисов"}
 	}

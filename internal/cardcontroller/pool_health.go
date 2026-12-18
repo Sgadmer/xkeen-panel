@@ -105,6 +105,7 @@ func (c *Controller) SetPingRecorder(record func(samples []models.Server, full b
 // call through the pool on each replacement.
 func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 	workers, err := c.runningPoolWorkers(ctx)
+	defer c.publishPoolExit()
 	if err != nil {
 		c.panelLog("Не удалось проверить состав пулов. Причина — %s", poolUpdateReason(err))
 	}

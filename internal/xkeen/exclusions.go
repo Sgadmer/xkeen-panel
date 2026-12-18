@@ -21,6 +21,7 @@ import (
 // Xray replaces (rather than appends) routing when merging config fragments.
 const exclusionRulePrefix = "panel-exclusion-"
 const MaxExclusions = 500
+const ExclusionVPN = "vpn"
 
 type Exclusion struct {
 	ID      string `json:"id"`
@@ -28,7 +29,8 @@ type Exclusion struct {
 	Value   string `json:"value"`
 	Comment string `json:"comment"`
 	// Kept in the list but not applied: the address follows the usual rules.
-	Disabled bool `json:"disabled,omitempty"`
+	Disabled bool   `json:"disabled,omitempty"`
+	Mode     string `json:"mode,omitempty"` // empty is the original direct exclusion, vpn uses the default VPN
 }
 
 // Stored reports whether the entry is exactly what NormalizeExclusion makes of
@@ -37,6 +39,10 @@ type Exclusion struct {
 func (e Exclusion) Stored() bool {
 	normalized, err := NormalizeExclusion(e.Value, e.Comment)
 	normalized.Disabled = e.Disabled
+	if e.Mode != "" && e.Mode != ExclusionVPN {
+		return false
+	}
+	normalized.Mode = e.Mode
 	return err == nil && normalized == e
 }
 
@@ -125,6 +131,19 @@ func NormalizeExclusion(value, comment string) (Exclusion, error) {
 	return Exclusion{ID: hex.EncodeToString(hash[:16]), Type: kind, Value: value, Comment: comment}, nil
 }
 
+// SetMode normalizes the public direct label to the original stored form.
+func (e *Exclusion) SetMode(mode string) error {
+	switch mode {
+	case "", "direct":
+		e.Mode = ""
+	case ExclusionVPN:
+		e.Mode = mode
+	default:
+		return fmt.Errorf("неизвестный режим исключения")
+	}
+	return nil
+}
+
 func LoadExclusions(dataDir string) (Exclusions, error) {
 	result := Exclusions{Entries: []Exclusion{}}
 	raw, err := os.ReadFile(ExclusionsPath(dataDir))
@@ -202,6 +221,9 @@ func BuildExclusionsConfig(rt Runtime, entries Exclusions) (map[string]interface
 		}
 		if entry.Disabled {
 			continue
+		}
+		if entry.Mode == ExclusionVPN {
+			return nil, fmt.Errorf("режим «Только VPN» поддерживается контроллером Mihomo")
 		}
 		field := "domain"
 		if entry.Type == "ip" {

@@ -402,6 +402,10 @@ func cardCheck(obs ExitProxyObservation, probeErr error) *exitCardCheck {
 
 // Called with c.mu held, after committing a previously saved selection.
 func (c *Controller) recordExitObservationLocked(id string, obs ExitProxyObservation) error {
+	return c.recordExitCheckLocked(id, cardCheck(obs, nil))
+}
+
+func (c *Controller) recordExitCheckLocked(id string, check *exitCardCheck) error {
 	file, err := c.readExitCards(ISPSettings{})
 	if err != nil {
 		return err
@@ -410,7 +414,7 @@ func (c *Controller) recordExitObservationLocked(id string, obs ExitProxyObserva
 	if card == nil {
 		return errors.New("карточка проверки прокси не найдена")
 	}
-	card.Check = cardCheck(obs, nil)
+	card.Check = check
 	return c.saveExitCards(file)
 }
 
@@ -520,14 +524,14 @@ func (c *Controller) switchSavedExitLocked(ctx context.Context, p profile, file 
 	if err := c.saveExitCards(file); err != nil {
 		return err
 	}
-	obs, switchErr := c.switchExitProxyLocked(ctx, p, next)
+	checked, switchErr := c.switchExitProxyLocked(ctx, p, next)
 	card := file.find(next.Generation)
 	if card == nil {
 		return errors.New("выбранная карточка не сохранена")
 	}
-	card.Check = cardCheck(obs, switchErr)
-	if err := c.saveExitCards(file); err != nil && switchErr == nil {
-		return err
+	if switchErr != nil {
+		return switchErr
 	}
-	return switchErr
+	card.Check = cardCheck(checked.observation, checked.probeErr)
+	return c.saveExitCards(file)
 }

@@ -17,7 +17,7 @@ export function ProtectionPage() {
                 <Group footer='Kill switch отдельной карточки и её маршрут меняются в самой карточке.'>
                     <Row label='Карточки сервисов' hint='Маршрут и kill switch каждого сервиса' to='/services' />
                     <Row label='Устройства' hint='Кому из домашних устройств нужен VPN' to='/devices' />
-                    <Row label='Исключения' hint='Адреса, которые открываются напрямую' to='/exclusions' />
+                    <Row label='Исключения' hint='Адреса напрямую или через VPN без прокси' to='/exclusions' />
                 </Group>
             </div>
             <div className='flex min-w-0 flex-col gap-5'>

@@ -20,6 +20,7 @@ import {
     IconWorldWww,
 } from '@tabler/icons-react'
 import { Hint } from '@/components/hint'
+import { ProxyLabel } from '@/components/exitProxyLabel'
 import { checkInfo, type CheckInfo, GroupPing, ProbeButton, ProbeStatus, ServerProbe } from '@/components/serverProbe'
 import { poolGroup, type ProbeGroup } from '@/lib/probeGroups'
 import { ExcludedLocations } from '@/components/serverAutomation'
@@ -62,7 +63,7 @@ import {
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { importWarnings, safeNotice } from '@/lib/subscription'
-import type { AutoScope, PoolNode, Server } from '@/types'
+import type { AutoScope, PoolExitCheck, PoolNode, Server } from '@/types'
 
 const OTHER = '—'
 
@@ -157,6 +158,7 @@ export function ServersPage() {
     const customScopes = scopes.filter(scope => scope.kind === 'custom')
     const sourceScopes = scopes.filter(scope => scope.kind === 'source')
     const shownScope = isAuto ? selectedScope ?? allLocations : undefined
+    const poolExit = isAuto && mihomo ? pool?.pool_exit : undefined
     const activePool: ProbeGroup | undefined = mihomo ? poolGroup(shownScope) : isPool ? {
         kind: 'list', id: 'xray-pool',
         ids: [...new Set((pool?.nodes ?? []).map(node => node.server_id).filter(id => Number.isInteger(id) && id >= 0))],
@@ -557,6 +559,15 @@ export function ServersPage() {
                                     mutation={setPoolLimit}
                                 />
                             )}
+                            {poolExit && (
+                                <div className='py-3'>
+                                    <div className='flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1'>
+                                        <span className='text-[15px] font-medium'>Подбор под прокси</span>
+                                        <span className='min-w-0 text-[13px] text-tint'>{poolExit.label ? <ProxyLabel label={poolExit.label} /> : 'Выходной прокси'}</span>
+                                    </div>
+                                    <p className='mt-1 text-[13px] text-muted-foreground'>Роутер учитывает доступность всей цепочки VPN + Proxy при выборе сервера этого пула.</p>
+                                </div>
+                            )}
                             {!!activePool?.ids.length && <div className='flex items-center gap-2 py-1.5'>
                                 <span className='min-w-0 flex-1 text-[15px] font-medium'>Пинг пула · {activePool.ids.length}</span>
                                 <GroupPing group={activePool} name={shownScope ? scopeLabel(shownScope) : 'Автовыбор'}
@@ -566,6 +577,8 @@ export function ServersPage() {
                                 <PoolRow
                                     key={r.node.tag}
                                     node={r.node}
+                                    proxyEnabled={!!poolExit}
+                                    proxyCheck={poolExit?.checks[r.node.tag]}
                                     country={r.country}
                                     protocol={r.protocol}
                                     source={r.source}
@@ -807,8 +820,21 @@ function PoolUDP({ udp }: Pick<Server, 'udp'>) {
     </Hint>
 }
 
+function PoolProxyCheck({ check }: { check?: PoolExitCheck }) {
+    const label = check
+        ? `VPN + Proxy — ${check.ok ? 'есть ответ' : 'нет ответа'}. Проверка в ${new Date(check.checked_at).toLocaleTimeString('ru-RU')}.`
+        : 'Нет актуальной проверки цепочки VPN + Proxy для этого сервера.'
+    return <Hint round={false} label={label}
+        className={cn('rounded-full px-1.5 py-0.5 text-[11px] font-medium',
+            !check ? 'bg-fill text-muted-foreground' : check.ok ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning')}>
+        {check ? check.ok ? 'Proxy ✓' : 'Proxy ×' : 'Proxy …'}
+    </Hint>
+}
+
 function PoolRow({
     node,
+    proxyEnabled,
+    proxyCheck,
     server,
     country,
     protocol,
@@ -824,6 +850,8 @@ function PoolRow({
     onSelect,
 }: {
     node: PoolNode
+    proxyEnabled: boolean
+    proxyCheck?: PoolExitCheck
     server?: Server
     country?: string
     protocol?: string
@@ -847,6 +875,7 @@ function PoolRow({
             chips={<>
                 {protocol && <ProtocolBadge protocol={protocol} className='' />}
                 <PoolUDP udp={server?.udp} />
+                {proxyEnabled && <PoolProxyCheck check={proxyCheck} />}
                 {excludedUntil && <Hint label={`Не отвечал роутеру. Вернётся в пул в ${back}`} className='text-warning'>
                     <IconClockPause aria-hidden className='size-[13px]' stroke={2.2} />
                 </Hint>}
