@@ -70,6 +70,27 @@ func (c *Controller) ProbeServiceRoutes(ctx context.Context, checkURL string) []
 		}
 		add(endpoint, label, p.pool(key) != nil)
 	}
+	// An unassigned card can still explicitly require the default pool's
+	// exit proxy. Cover that actual leaf too, sharing its cached probe with
+	// every other card on the same chain.
+	for _, raw := range list(p.doc["proxy-groups"]) {
+		group := str(object(raw)["name"])
+		id, inherited := strings.CutSuffix(strings.TrimPrefix(group, cardPrefix), "-inherited")
+		if !inherited || !strings.HasPrefix(group, cardPrefix) || !knownCard(id) {
+			continue
+		}
+		hop, proxy := p.dnsHop(group)
+		if !proxy {
+			continue
+		}
+		exit := ispTag(ispNodePrefix, p.isp.Generation, hop)
+		if p.routePrimary(id, live[group].Now) != exit {
+			continue
+		}
+		label := serviceTitle(id)
+		add(exit, label+" (VPN + Proxy)", false)
+		add(hop, label, p.pool(p.assigned[defaultID]) != nil)
+	}
 	sort.Strings(order)
 	results := make([]ServiceRouteHealth, len(order))
 	pair := p.pathTargets(live)

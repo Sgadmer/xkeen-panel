@@ -102,6 +102,9 @@ func (c *Controller) recordPoolChoices(workers []poolWorker, observed, selected 
 		if c.silent.has(prev.member) && w.pool == allPoolID {
 			reason = "unavailable"
 		}
+		if c.poolExit.switched[w.key()] {
+			reason = "proxy_unavailable"
+		}
 		r.record(trafficlog.Entry{
 			At: time.Now().UTC(), Count: 1, Kind: "pool_switch", Reason: reason, Route: []string{},
 			PoolSwitch: &trafficlog.PoolSwitch{Pool: label, From: prev.label, To: next.label, FromMS: max(0, shownLatency(lookup(prev.member))), ToMS: max(0, shownLatency(lookup(member)))},

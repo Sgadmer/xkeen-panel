@@ -69,10 +69,11 @@ type Controller struct {
 	probeURL             string
 	guard                guardJournal
 	// «Все локации» servers the router could not reach: see pool_health.go.
-	silent  silentMembers
-	udp     poolUDP
-	probes  probeCache
-	recheck chan struct{}
+	silent   silentMembers
+	udp      poolUDP
+	poolExit poolExitState
+	probes   probeCache
+	recheck  chan struct{}
 	// Where the router's measurements are stored (see SetPingRecorder) and
 	// what the pool loop already took and decided: see pool_health.go.
 	recordPings  func(samples []models.Server, full bool)
@@ -84,8 +85,9 @@ type Controller struct {
 	poolRevision uint64                   // invalidates observations made during a reload
 	pinUpgrade   bool
 	// Tests replace the pool workers' report and API; nil uses the real ones.
-	observePool func(ctx context.Context, rt xkeen.Runtime, id string, port int) (string, map[string]xkeen.PoolObservation)
-	pinMember   func(ctx context.Context, rt xkeen.Runtime, id string, port int, member string) error
+	observePool   func(ctx context.Context, rt xkeen.Runtime, id string, port int) (string, map[string]xkeen.PoolObservation)
+	pinMember     func(ctx context.Context, rt xkeen.Runtime, id string, port int, member string) error
+	probePoolExit func(context.Context, xkeen.Runtime, string, int, []string, xkeen.PoolExit) ([]bool, error)
 	// Automatic refresh only. An explicit policy or route edit stays strict.
 	soft         bool
 	retired      map[string]retiredWorker

@@ -114,7 +114,7 @@ func (e *Entry) NormalizeOutcome() {
 		change := e.PoolSwitch
 		*e = Entry{ID: e.ID, At: e.At, Kind: e.Kind, Reason: e.Reason, Count: 1, Route: []string{}}
 		switch e.Reason {
-		case "faster", "unavailable", "udp_unavailable", "pool_update", "auto_select":
+		case "faster", "unavailable", "udp_unavailable", "proxy_unavailable", "pool_update", "auto_select":
 		default:
 			e.Reason = ""
 			return

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -72,6 +73,7 @@ type poolWorker struct {
 	port     int
 	name     string
 	revision uint64
+	exitTag  string
 }
 
 func (w poolWorker) key() string { return w.id + "/" + strconv.Itoa(w.port) }
@@ -82,7 +84,7 @@ type poolPin struct {
 	revision            uint64
 	reserve             string
 	member              string
-	at                  time.Time
+	at, memberSince     time.Time
 }
 
 // SetPingRecorder sets where the router's measurements are stored. full marks
@@ -144,6 +146,7 @@ func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 		prev := c.poolPinned[w.key()]
 		if prev.member == "" && current[w] != "" && shownLatency(confirmedLookup(current[w])) > 0 {
 			prev.member = current[w]
+			prev.memberSince = time.Now()
 			prev.revision = w.revision
 			c.poolPinned[w.key()] = prev
 		}
@@ -218,6 +221,10 @@ func (c *Controller) runningPoolWorkers(ctx context.Context) ([]poolWorker, erro
 			delete(c.poolLast, id)
 		}
 	}
+	// Shared worker instances must meet the requirements of every card using them.
+	hops := p.poolExitHops()
+	c.poolExit.begin(exitEndpoint(p.isp), time.Now())
+	exitByWorker := map[string]string{}
 	var workers []poolWorker
 	for _, raw := range list(p.doc["proxies"]) {
 		proxy := object(raw)
@@ -225,8 +232,29 @@ func (c *Controller) runningPoolWorkers(ctx context.Context) ([]poolWorker, erro
 		for pool, label := range used {
 			if prefix := nodePrefix + pool + "-"; strings.HasPrefix(name, prefix) {
 				port, _ := proxy["port"].(int)
-				workers = append(workers, poolWorker{pool: pool, id: strings.TrimPrefix(name, prefix), port: port, name: label, revision: c.poolRevision})
+				w := poolWorker{pool: pool, id: strings.TrimPrefix(name, prefix), port: port, name: label, revision: c.poolRevision}
+				workers = append(workers, w)
+				if tag := hops[name]; tag != "" {
+					exitByWorker[w.key()] = tag
+				}
 			}
+		}
+	}
+	for i := range workers {
+		workers[i].exitTag = exitByWorker[workers[i].key()]
+	}
+	// Let the least recently tested pool use the shared probe budget first.
+	sort.SliceStable(workers, func(i, j int) bool {
+		return c.poolExit.last[workers[i].key()].Before(c.poolExit.last[workers[j].key()])
+	})
+	for key := range c.poolExit.last {
+		if !slices.ContainsFunc(workers, func(w poolWorker) bool { return w.key() == key }) {
+			delete(c.poolExit.last, key)
+		}
+	}
+	for key := range c.poolExit.retry {
+		if !slices.ContainsFunc(workers, func(w poolWorker) bool { return w.key() == key }) {
+			delete(c.poolExit.retry, key)
 		}
 	}
 	return workers, nil
@@ -367,7 +395,7 @@ func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, m
 		best, bestMs := "", 0
 		for _, id := range members[w] {
 			ms := shownLatency(measured(id))
-			if ms <= 0 {
+			if ms <= 0 || w.exitTag != "" && id != previous.member && c.poolExit.failed(id, now) && !confirmedVPNFailure(measured(previous.member)) {
 				continue
 			}
 			faster := ms < bestMs || ms == bestMs && id == previous.member
@@ -380,6 +408,7 @@ func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, m
 			best = previous.reserve
 			previous.reserve = ""
 		}
+		best, proxyRecovery := c.choosePoolExit(ctx, w, previous, best, members[w], scores, measured, now)
 		if best == "" {
 			continue
 		}
@@ -391,7 +420,15 @@ func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, m
 		if previous.member != "" {
 			pinned[key] = previous
 		}
+		// A proxy probe can take several seconds. Serialize the final pin with
+		// route edits and check the revision again before calling the worker.
+		c.mu.Lock()
+		if w.revision != c.poolRevision || ctx.Err() != nil {
+			c.mu.Unlock()
+			continue
+		}
 		err := pin(ctx, c.rt, w.id, w.port, best)
+		c.mu.Unlock()
 		switch {
 		case errors.Is(err, xkeen.ErrPoolNoAPI):
 			c.upgradePoolWorkers(ctx)
@@ -401,7 +438,14 @@ func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, m
 			continue
 		}
 		// Only an acknowledged pin may be reused or reported as a switch.
+		if previous.at.IsZero() || best != previous.member {
+			previous.memberSince = time.Now()
+		}
 		if best != previous.member {
+			if proxyRecovery {
+				c.poolExit.switched[w.key()] = true
+				c.panelLog("Пул %s: выбран сервер, подтвердивший связь через VPN + Proxy", journalLabel(w.name))
+			}
 			if previous.lead.count >= 3 && previous.lead.candidate == best {
 				previous.lastSpeed = now
 			}

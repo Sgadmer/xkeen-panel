@@ -39,6 +39,7 @@ function switchReason(reason?: string) {
         case 'faster': return 'У нового сервера меньше задержка'
         case 'unavailable': return 'Прежний сервер недоступен'
         case 'udp_unavailable': return 'На прежнем сервере дважды подряд не прошла проверка UDP'
+        case 'proxy_unavailable': return 'Прежняя цепочка VPN + Proxy не ответила, новая цепочка проверена'
         case 'pool_update': return 'Изменился состав пула'
         case 'auto_select': return 'Сервер выбран автоматически'
         default: return 'Причина смены неизвестна'
