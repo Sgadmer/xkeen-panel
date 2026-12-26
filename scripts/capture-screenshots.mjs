@@ -23,6 +23,8 @@ if (!browser) {
 
 const wide = [1280, 720], tall = [1440, 1360], phone = [375, 812]
 // click: the visible text of a button or link; scroll: the text of a heading to bring into view.
+// theme: the look of the panel; hour: the time of day its picture shows.
+// sheet: several such pages on one picture, two in a row.
 const shots = [
     { file: 'overview', core: 'mihomo', path: '/', size: wide },
     { file: 'servers', core: 'mihomo', path: '/servers', size: wide, steps: [{ click: 'Автовыбор ·' }] },
@@ -50,6 +52,15 @@ const shots = [
     { file: 'mobile', core: 'mihomo', path: '/', size: phone, mobile: true },
     { file: 'xray-routing', core: 'xray', path: '/settings/protection', size: wide },
     { file: 'ports', core: 'xray', path: '/exclusions', size: wide, steps: [{ click: 'Полный обход VPN' }] },
+    { file: 'appearance', core: 'mihomo', path: '/settings/appearance', size: tall },
+    { file: 'theme-pass', core: 'mihomo', path: '/', size: [1280, 860], theme: 'pass', hour: 11, settle: 1900 },
+    { file: 'themes', core: 'mihomo', path: '/', size: [1280, 860], sheet: [
+        { theme: 'pass', hour: 15, settle: 6000 }, { theme: 'pixel', hour: 11, steps: [{ click: 'Диагностика' }], settle: 3600 },
+        { theme: 'skyrim', path: '/services', steps: [{ click: 'Главная' }], settle: 6500 }, { theme: 'cyberpunk', steps: [{ click: 'Устройства' }], settle: 3600 },
+        { theme: 'steampunk', hour: 17, steps: [{ click: 'Диагностика' }], settle: 3600 }, { theme: 'steel', path: '/services', steps: [{ click: 'Главная' }], settle: 6500 },
+        { theme: 'princess', hour: 12, settle: 5000 }, { theme: 'matte', path: '/services', steps: [{ click: 'Главная' }], settle: 6500 },
+        { theme: 'glossy', steps: [{ click: 'Устройства' }], settle: 3600 }, { theme: 'light', hour: 10, settle: 5000 },
+    ] },
     // notifications.jpg and wizard.jpg need a browser with push support and an
     // unfinished setup; the demo has neither, so those two are kept as they are.
     { file: 'geobases', core: 'xray', path: '/settings/components', size: wide, steps: [{ scroll: 'Источники геобаз' }] },
@@ -116,7 +127,7 @@ const scroller = text => `(() => {
     return true
 })()`
 
-async function capture(shot) {
+async function picture(shot) {
     const created = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' }).then(response => response.json())
     const page = await connect(created.webSocketDebuggerUrl)
     try {
@@ -124,8 +135,10 @@ async function capture(shot) {
         await page.send('Page.enable')
         await page.send('Runtime.enable')
         await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: !!shot.mobile })
-        const storage = Object.entries(shot.storage ?? {}).map(([key, value]) => `localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(value)});`).join('')
-        await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { ${storage} } catch {}` })
+        const storage = Object.entries({ ...shot.storage, ...(shot.theme && { 'xkeen-theme': shot.theme }) }).map(([key, value]) => `localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(value)});`).join('')
+        // Tabs share the storage: what one picture has chosen must not reach the next.
+        const clock = shot.hour === undefined ? '' : `Date.prototype.getHours = () => ${shot.hour};`
+        await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `${clock} try { localStorage.removeItem('xkeen-theme'); ${storage} } catch {}` })
         await page.send('Page.navigate', { url: `http://127.0.0.1:3300${shot.path}` })
         await until(async () => (await page.send('Runtime.evaluate', { expression: 'document.readyState === "complete" && !!document.querySelector("main, h1")', returnByValue: true })).result.value, shot.file)
         await sleep(1600)
@@ -136,13 +149,36 @@ async function capture(shot) {
             await sleep(700)
         }
         await sleep(shot.settle ?? 400)
-        const image = await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 86 })
-        writeFileSync(join(out, shot.file + '.jpg'), Buffer.from(image.data, 'base64'))
-        console.log('saved', shot.file + '.jpg', `${width}x${height}`)
+        return (await page.send('Page.captureScreenshot', { format: 'jpeg', quality: shot.quality ?? 86 })).data
     } finally {
         page.close()
         await fetch(`http://127.0.0.1:${port}/json/close/${created.id}`).catch(() => {})
     }
+}
+
+// Lays the pages out two in a row, each at half its size.
+async function sheet(shot) {
+    const pages = []
+    for (const item of shot.sheet) pages.push(await picture({ ...shot, ...item, quality: 95 }))
+    const [width, height] = shot.size, gap = 12, half = width / 2, rows = Math.ceil(pages.length / 2)
+    const created = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' }).then(response => response.json())
+    const page = await connect(created.webSocketDebuggerUrl)
+    try {
+        const size = { width: width + gap, height: Math.round(rows * (height / 2) + (rows - 1) * gap) }
+        await page.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: false })
+        const images = pages.map(data => `<img width="${half}" height="${height / 2}" src="data:image/jpeg;base64,${data}">`).join('')
+        const html = `<body style="margin:0;background:#fff;display:grid;grid-template-columns:repeat(2,${half}px);gap:${gap}px">${images}</body>`
+        await page.send('Runtime.evaluate', { expression: `document.documentElement.innerHTML = ${JSON.stringify(html)}; Promise.all([...document.images].map(image => image.decode()))`, awaitPromise: true })
+        return (await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 84 })).data
+    } finally {
+        page.close()
+        await fetch(`http://127.0.0.1:${port}/json/close/${created.id}`).catch(() => {})
+    }
+}
+
+async function capture(shot) {
+    writeFileSync(join(out, shot.file + '.jpg'), Buffer.from(await (shot.sheet ? sheet(shot) : picture(shot)), 'base64'))
+    console.log('saved', shot.file + '.jpg', shot.size.join('x'))
 }
 
 mkdirSync(out, { recursive: true })
