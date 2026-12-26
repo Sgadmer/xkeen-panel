@@ -57,7 +57,6 @@ html:not([data-theme='classic']) {
     .page-head .page-head { margin-bottom: 0; }
     .page-head.contents { display: block; }
     .wizard { display: flex; flex: 1; flex-direction: column; align-self: center; width: min(36rem, 100% - 20px); margin-block: 14px; }
-    [data-slot='voice'] { margin-top: 2px; font-size: 14px; line-height: 1.35; color: var(--muted-foreground); }
 
     [data-slot='instrument'] dl { display: grid; gap: 7px; padding: 10px 4px 8px; font-size: 12px; }
     [data-slot='instrument'] dl > div { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: baseline; }

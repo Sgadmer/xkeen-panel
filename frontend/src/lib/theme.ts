@@ -19,14 +19,14 @@ export type Theme = {
 export const THEMES: Theme[] = [
     { id: 'classic', name: 'Обычная', hint: 'Тёмно-фиолетовая, со стеклянным меню', dark: true, bar: '#07061a', lens: true },
     { id: 'cyberpunk', name: 'Киберпанк', hint: 'Дождливая улица и голограммы', dark: true, bar: '#07060f', scene: () => import('@/themes/scenes/cyberpunk') },
-    { id: 'steampunk', name: 'Стимпанк', hint: 'Мастерская дирижабля с приборами', dark: true, bar: '#2c1710', scene: () => import('@/themes/scenes/steampunk') },
-    { id: 'steel', name: 'Сталь', hint: 'Литейный цех, всё ещё горячий', dark: true, bar: '#0a0d10', scene: () => import('@/themes/scenes/steel') },
-    { id: 'princess', name: 'Принцесса', hint: 'Единорог скачет по радуге в замок', dark: false, bar: '#ffd9ef', scene: () => import('@/themes/scenes/princess') },
+    { id: 'steampunk', name: 'Стимпанк', hint: 'Мастерская, приборы и шестерни', dark: true, bar: '#2c1710', scene: () => import('@/themes/scenes/steampunk') },
+    { id: 'steel', name: 'Сталь', hint: 'Литейный цех и расплавленный металл', dark: true, bar: '#0a0d10', scene: () => import('@/themes/scenes/steel') },
+    { id: 'princess', name: 'Принцесса', hint: 'Единорог, радуга и замок', dark: false, bar: '#ffd9ef', scene: () => import('@/themes/scenes/princess') },
     { id: 'matte', name: 'Тёмная матовая', hint: 'Прибор с ручкой, лампами и гнёздами', dark: true, bar: '#1c1c1b', scene: () => import('@/themes/scenes/matte') },
     { id: 'glossy', name: 'Тёмная глянцевая', hint: 'Чёрное зеркало с лентой света', dark: true, bar: '#000000', scene: () => import('@/themes/scenes/glossy') },
     { id: 'light', name: 'Светлая', hint: 'Утреннее солнце и тени листьев', dark: false, bar: '#f7f5f0', scene: () => import('@/themes/scenes/light') },
-    { id: 'skyrim', name: 'Skyrim', hint: 'Разделы стали созвездиями', dark: true, bar: '#05080c', scene: () => import('@/themes/scenes/skyrim') },
-    { id: 'pixel', name: 'Пиксельная', hint: 'Крот возит письма по тоннелю', dark: true, bar: '#000000', scene: () => import('@/themes/scenes/pixel') },
+    { id: 'skyrim', name: 'Skyrim', hint: 'Ночное небо и созвездия', dark: true, bar: '#05080c', scene: () => import('@/themes/scenes/skyrim') },
+    { id: 'pixel', name: 'Пиксельная', hint: 'Подземный мир в духе старых игр', dark: true, bar: '#000000', scene: () => import('@/themes/scenes/pixel') },
 ]
 
 const THEME_KEY = 'xkeen-theme'

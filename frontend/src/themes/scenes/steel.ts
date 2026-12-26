@@ -59,21 +59,6 @@ export default function steel(): Scene {
     const chain = (ctx: Ctx, x: number, y0: number, y1: number) => { ctx.strokeStyle = '#4a545c'; ctx.lineWidth = 1.4; for (let y = y0, i = 0; y < y1; y += 5, i++) { ctx.beginPath(); ctx.ellipse(x, y + 2.5, i % 2 ? 0.8 : 2.2, 3.2, 0, 0, TAU); ctx.stroke() } }
 
     return {
-        voice: (info, place) => {
-            if (info.tone === 'bad') return 'Линия стоит.'
-            if (info.tone === 'warn') return 'Один участок греется. Следим.'
-            if (info.tone === 'idle') return 'Печь выходит на режим.'
-            return [
-                place ? `Плавка идёт. Отгрузка: ${place}.` : 'Плавка идёт. Отгрузка по плану.',
-                'Каждой детали свой пресс.',
-                'Цеха на связи. Заказ берёт самый быстрый.',
-                'Сменный журнал. Записи не стирать.',
-                'Пропуска проверены. Смена на местах.',
-                'Этот груз идёт мимо проходной.',
-                'Стучим молотком по швам. Звенит чисто.',
-                'Дальше только в каске.',
-            ][info.page] ?? ''
-        },
         tile: () => ({
             size: 380,
             image: sheet(760, 760, ctx => {

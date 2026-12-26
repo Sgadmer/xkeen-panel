@@ -46,21 +46,6 @@ export default function light(): Scene {
     }
 
     return {
-        voice: (info, place) => {
-            if (info.tone === 'bad') return 'Ветер стих. Самолётик лежит на полке.'
-            if (info.tone === 'warn') return 'Сквозит. Придерживаю листки.'
-            if (info.tone === 'idle') return 'Открываю окно.'
-            return [
-                place ? `Окно открыто. Письма улетели: ${place}.` : 'Окно открыто. Письма улетели.',
-                'Каждому листку своя папка.',
-                'Попутный ветер сегодня оттуда, где ближе.',
-                'Записано карандашом, но не стирается.',
-                'Дома сейчас хорошо.',
-                'А это можно отдать через дверь.',
-                'Дышит ровно, листья не дрожат.',
-                'Порядок на столе, порядок в проводах.',
-            ][info.page] ?? ''
-        },
         // Sun on the wall: panes of the window and a branch that sways in it.
         back: {
             fps: 15,
@@ -115,7 +100,7 @@ export default function light(): Scene {
                     ctx.drawImage(image, index * 200 * k, 0, 200 * k, 200 * k, x - s, shelf - s * 1.5 - lift, s * 2, s * 2)
                 }
                 // The open section hops onto the shelf; the others wait behind it, small.
-                const drop = info.still ? 1 : clamp(since / 0.6), bounce = drop < 1 ? Math.abs(Math.cos(drop * Math.PI * 1.5)) * (1 - drop) * 46 : 0
+                const drop = info.still ? 1 : clamp(since / 0.35), bounce = drop < 1 ? Math.abs(Math.cos(drop * Math.PI * 1.5)) * (1 - drop) * 46 : 0
                 const mid = phone ? (x0 + x1) / 2 : lerp(x0, x1, 0.52)
                 if (!phone) for (const [shift, s] of [[-1, 0.44], [1, 0.4]] as const) { ctx.globalAlpha = 0.85; place((info.page + shift + 8) % 8, mid + shift * 128, size * s); ctx.globalAlpha = 1 }
                 place(info.page, mid, size, bounce)

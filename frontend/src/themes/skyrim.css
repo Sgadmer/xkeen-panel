@@ -50,7 +50,6 @@ html[data-theme='skyrim'] {
     .page-head h1 { font-size: 42px; font-weight: 400; line-height: 1.1; letter-spacing: 0.05em; text-transform: uppercase; text-shadow: 0 0 22px rgb(170 225 250 / 0.5), 0 2px 4px #000; }
     .page-head h1::after { content: ''; display: block; width: min(300px, 78vw); height: 18px; margin: 5px auto 0; background: url('./art/nord-title.svg') center / 300px 18px no-repeat; }
     .page-head p { text-shadow: 0 1px 3px #000, 0 0 8px #000; }
-    [data-slot='voice'] { color: #e6ecef; font-size: 17px; }
     main > div > :is(p, section > p) , main section > p.px-4 { text-shadow: 0 1px 3px #000; }
 
     main h2.uppercase { padding-left: 24px; font-size: 16px; letter-spacing: 0.07em; color: #dfe5e8; text-shadow: 0 1px 3px #000; background: url('./art/nord-mark.svg') 2px center / 14px no-repeat; }
@@ -123,9 +122,8 @@ html[data-theme='skyrim'] {
 }
 
 html[data-theme='skyrim'][data-effects='on'] {
-    /* The name comes out of the mist after the camera has found its stars. */
-    h1 { animation: nord-name 1.5s ease-out; }
-    [data-slot='voice'] { animation: nord-name 1.2s ease-out 0.5s backwards; }
+    /* The name comes out of the mist while the camera flies to its stars. */
+    h1 { animation: nord-name 0.35s ease-out; }
     @media (hover: hover) {
         :is(button, a).bg-primary:not([role='switch'], :disabled):hover { border-image-source: url('./art/nord-button-on.svg'); filter: drop-shadow(0 0 12px rgb(150 215 245 / 0.6)); }
         nav.flex-col > [data-tab]:hover { color: #fff; }

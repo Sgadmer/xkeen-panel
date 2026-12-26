@@ -22,7 +22,7 @@
 }
 
 html[data-theme='cyberpunk'] {
-    --stage: 118px;
+    --stage: 134px;
     --rest: 96px;
     .bg-page { background:
         repeating-linear-gradient(0deg, rgb(0 0 0 / 0.22) 0 1px, transparent 1px 3px),
@@ -31,13 +31,10 @@ html[data-theme='cyberpunk'] {
         radial-gradient(90% 60% at 80% 100%, rgb(255 42 120 / 0.14), transparent 65%), #07070e; }
     .rounded-full:not(.size-1\.5, .size-2, .size-2\.5), .rounded-xl, .rounded-lg, .rounded-2xl, .rounded-\[10px\] { border-radius: 0; }
 
-    .page-head:not(.flex-wrap)::before { content: '// УЗЕЛ XKP-NET \00a0 » » »'; display: block; padding-inline: 4px; font-size: 10px; letter-spacing: 0.22em; color: #ff6470; }
+    .page-head:not(.flex-wrap)::before { content: ''; display: block; width: 92px; height: 5px; margin: 2px 4px 4px; background: repeating-linear-gradient(90deg, #ff6470 0 20px, transparent 20px 24px); }
     h1 { text-transform: uppercase; letter-spacing: 0.03em; font-weight: 800; color: #fcee0a; }
     .page-head p { text-shadow: 0 1px 2px #07070e, 0 0 6px #07070e; }
     .page-head p { color: #d5dbe4; }
-    .page-head [data-slot='voice'] { color: #29e6f5; letter-spacing: 0.02em; }
-    [data-slot='voice']::before { content: '> '; color: #ff6470; }
-    [data-slot='voice']::after { content: '▮'; margin-left: 4px; color: #fcee0a; }
 
     main h2.uppercase {
         width: fit-content; padding: 4px 20px 4px 11px; border-left: 3px solid #29e6f5;
@@ -89,12 +86,11 @@ html[data-theme='cyberpunk'] {
 }
 
 @media (width < 64rem) {
-    html[data-theme='cyberpunk'] { --stage: 128px; }
+    html[data-theme='cyberpunk'] { --stage: 142px; }
 }
 
 html[data-theme='cyberpunk'][data-effects='on'] {
     h1 { animation: cyber-glitch 7s steps(1) infinite; }
-    [data-slot='voice']::after { animation: cyber-caret 1s steps(1) infinite; }
     :is(.rounded-card, .wide-card, [data-slot='card']) { animation: cyber-boot 380ms steps(5) backwards; }
     @media (hover: hover) {
         :is(button, a).bg-primary:not([role='switch'], :disabled):hover { border-image-source: url('./art/cyber-button-on.svg'); filter: drop-shadow(-4px 0 0 rgb(255 72 84 / 0.7)); }
@@ -103,7 +99,6 @@ html[data-theme='cyberpunk'][data-effects='on'] {
     }
 }
 
-@keyframes cyber-caret { 50% { opacity: 0; } }
 @keyframes cyber-boot { 0% { opacity: 0; clip-path: inset(0 0 100% 0); } 40% { opacity: 0.4; } 60% { opacity: 1; clip-path: inset(0 0 30% 0); } 100% { clip-path: inset(0); } }
 @keyframes cyber-glitch {
     0%, 91%, 100% { text-shadow: 2px 0 rgb(255 42 120 / 0.6), -2px 0 rgb(41 230 245 / 0.6); transform: none; clip-path: none; }

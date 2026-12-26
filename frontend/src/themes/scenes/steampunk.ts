@@ -149,21 +149,6 @@ export default function steampunk(): Scene {
     })
 
     return {
-        voice: (info, place) => {
-            if (info.tone === 'bad') return 'Гроза на маршруте, дирижабль у мачты, тчк'
-            if (info.tone === 'warn') return 'Боковой ветер, держим курс, тчк'
-            if (info.tone === 'idle') return 'Ждём депешу с вышки, тчк'
-            return [
-                place ? `Дирижабль на линии, порт ${place}, груз цел, тчк` : 'Дирижабль на линии, груз цел, тчк',
-                'У каждого цеха своя пневмопочта, тчк',
-                'Причалы открыты, идём к ближайшему, тчк',
-                'Всё записано пером и промокнуто, тчк',
-                'Экипаж в сборе, чай горячий, тчк',
-                'Этот груз идёт по земле, тчк',
-                'Давление в норме, стук в трубе прекратился, тчк',
-                'Красный вентиль без нужды не крутить, тчк',
-            ][info.page] ?? ''
-        },
         tile: () => ({
             size: 320,
             image: sheet(640, 640, ctx => {
@@ -284,11 +269,11 @@ export default function steampunk(): Scene {
                 const k = dense(ctx, info)
                 const { w } = info
                 const cx = w / 2
-                const gauges = [[cx, 68, 62, info.cpu, 'НАГРУЗКА'], [cx - 72, 118, 28, info.ram, ''], [cx + 72, 118, 28, info.temp, '']] as const
+                const gauges = [[cx, 68, 62, info.cpu], [cx - 72, 118, 28, info.ram], [cx + 72, 118, 28, info.temp]] as const
                 ctx.setTransform(1, 0, 0, 1, 0, 0)
                 ctx.drawImage(face([w, k].join(), () => sheet(w * k, 150 * k, inner => {
                     inner.setTransform(k, 0, 0, k, 0, 0)
-                    for (const [x, y, r, , name] of gauges) {
+                    for (const [x, y, r] of gauges) {
                         inner.fillStyle = 'rgb(0 0 0 / 0.5)'; inner.beginPath(); inner.arc(x, y + 3, r + 1, 0, TAU); inner.fill()
                         inner.fillStyle = linear(inner, x - r, y - r, x + r, y + r, BRASS); inner.beginPath(); inner.arc(x, y, r, 0, TAU); inner.fill()
                         inner.strokeStyle = '#2a1608'; inner.lineWidth = 1; inner.stroke()
@@ -298,7 +283,7 @@ export default function steampunk(): Scene {
                         inner.strokeStyle = '#3c1f0c'
                         const ticks = r > 40 ? 40 : 10
                         for (let i = 0; i <= ticks; i++) { const a = -Math.PI / 2 + lerp(-2.2, 2.2, i / ticks), big = i % (r > 40 ? 4 : 5) === 0; inner.lineWidth = big ? 1.6 : 0.7; inner.beginPath(); inner.moveTo(x + Math.cos(a) * inside * 0.93, y + Math.sin(a) * inside * 0.93); inner.lineTo(x + Math.cos(a) * inside * (big ? 0.78 : 0.86), y + Math.sin(a) * inside * (big ? 0.78 : 0.86)); inner.stroke() }
-                        if (r > 40) { inner.fillStyle = '#3c1f0c'; inner.textAlign = 'center'; inner.font = '600 9px Georgia, serif'; for (let i = 0; i <= 5; i++) { const a = -Math.PI / 2 + lerp(-2.2, 2.2, i / 5); inner.fillText(String(i * 20), x + Math.cos(a) * inside * 0.63, y + Math.sin(a) * inside * 0.63 + 3) } inner.font = '600 6.5px Georgia, serif'; inner.fillText(name, x, y + inside * 0.32) }
+                        if (r > 40) { inner.fillStyle = '#3c1f0c'; inner.textAlign = 'center'; inner.font = '600 9px Georgia, serif'; for (let i = 0; i <= 5; i++) { const a = -Math.PI / 2 + lerp(-2.2, 2.2, i / 5); inner.fillText(String(i * 20), x + Math.cos(a) * inside * 0.63, y + Math.sin(a) * inside * 0.63 + 3) } }
                         for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + 0.3; rivet(inner, x + Math.cos(a) * r * 0.92, y + Math.sin(a) * r * 0.92, r > 40 ? 1.9 : 1.1) }
                     }
                 })), 0, 0)

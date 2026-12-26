@@ -11,7 +11,7 @@ export default function glossy(): Scene {
     const track = (info: Info) => { if (info.page !== shown) { from = shown; shown = info.page } }
     const hue = (info: Info, since: number): [RGB, RGB] => {
         track(info)
-        const go = info.still ? 1 : ease(since / 1.2), a = HUES[from] ?? HUES[0], b = HUES[shown] ?? HUES[0]
+        const go = info.still ? 1 : ease(since / 0.4), a = HUES[from] ?? HUES[0], b = HUES[shown] ?? HUES[0]
         if (info.tone === 'bad') return [rgb('#c81e2c'), rgb('#ff9a8a')]
         return [mix(rgb(a[0]), rgb(b[0]), go), mix(rgb(a[1]), rgb(b[1]), go)]
     }
@@ -37,21 +37,6 @@ export default function glossy(): Scene {
 
     return {
         pointer: 'shine',
-        voice: (info, place) => {
-            if (info.tone === 'bad') return 'Свет погас.'
-            if (info.tone === 'warn') return 'Свет дрожит, но не гаснет.'
-            if (info.tone === 'idle') return 'Экран прогревается.'
-            return [
-                place ? `Свет дошёл: ${place}${info.ping ? `, ${info.ping} мс` : ''}.` : 'Свет дошёл.',
-                'Каждому сервису своя волна.',
-                'Далёкие огни. Ближайший горит ярче.',
-                'Всё, что отразилось сегодня.',
-                'Кто светится рядом.',
-                'Мимо зеркала, напрямик.',
-                'Ровный блеск, ни царапины.',
-                'Отпечатки пальцев видны только здесь.',
-            ][info.page] ?? ''
-        },
         // The far reflection: the same ribbon, wide and dim, over the whole window.
         back: {
             fps: 20,

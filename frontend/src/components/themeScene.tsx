@@ -10,9 +10,9 @@ import { cn } from '@/lib/utils'
 import { FLAG_FONT, type Info, type Layer, type Scene } from '@/themes/scenes/kit'
 import type { DevicesResponse, Status } from '@/types'
 
-type Stage = { scene?: Scene; info?: Omit<Info, 'w' | 'h'>; place: string }
+type Stage = { scene?: Scene; info?: Omit<Info, 'w' | 'h'> }
 
-const StageContext = createContext<Stage>({ place: '' })
+const StageContext = createContext<Stage>({})
 
 const WIDE = '(min-width: 64rem)'
 
@@ -123,16 +123,14 @@ export function StageProvider({ section, pathname, status, tone, quiet, children
     const cpu = load?.cpu_percent ?? -1
     const ram = load?.ram_total_kib ? ((load.ram_used_kib ?? 0) * 100) / load.ram_total_kib : -1
     const temp = load?.temperature_c ?? -1
-    const place = main?.name ?? ''
 
     const stage = useMemo<Stage>(() => ({
         scene,
-        place,
         info: scene && {
             ...ground, phone: !wide, page: Math.max(0, section), tone, flag: countryFlag(code) ?? '', code, ping: ping > 0 ? ping : 0,
             cpu, ram, temp, online, hour, quiet: !!quiet, still: !moves,
         },
-    }), [scene, place, ground, wide, section, tone, code, ping, cpu, ram, temp, online, hour, quiet, moves])
+    }), [scene, ground, wide, section, tone, code, ping, cpu, ram, temp, online, hour, quiet, moves])
 
     return <StageContext.Provider value={stage}>{children}</StageContext.Provider>
 }
@@ -160,7 +158,8 @@ function SceneCanvas({ layer, info, className, style }: { layer: Layer; info: Om
         const paint = (now: number) => {
             frame = 0
             if (!current.w || !current.h || !seen || document.hidden) return
-            if (now - last >= 1000 / layer.fps - 3 || current.still) {
+            // While the scene moves on to another section every frame counts.
+            if (now - last >= 1000 / (now - turned < 500 ? 60 : layer.fps) - 3 || current.still) {
                 last = now
                 ctx.setTransform(1, 0, 0, 1, 0, 0)
                 ctx.clearRect(0, 0, element.width, element.height)
@@ -337,12 +336,4 @@ export function SceneInstrument() {
             </div>)}
         </dl>
     </div>
-}
-
-/** A remark under the title. It repeats the status in other words, so it is not read aloud. */
-export function SceneVoice() {
-    const { scene, info, place } = useStage()
-    if (!scene || !info) return null
-    const text = scene.voice({ ...info, w: 0, h: 0 }, place)
-    return <p key={text} aria-hidden data-slot='voice'>{text}</p>
 }

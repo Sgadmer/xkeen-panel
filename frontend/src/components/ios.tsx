@@ -1,7 +1,6 @@
 import { type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
-import { SceneVoice } from '@/components/themeScene'
 import { cn } from '@/lib/utils'
 
 export function PageTitle({
@@ -36,7 +35,6 @@ export function PageTitle({
                             {subtitle}
                         </p>
                     )}
-                    {!back && <SceneVoice />}
                 </div>
                 {action}
             </div>

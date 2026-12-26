@@ -23,13 +23,12 @@
 }
 
 html[data-theme='glossy'] {
-    --stage: 118px;
+    --stage: 130px;
     --shine: radial-gradient(380px circle at var(--px, 50vw) var(--py, -300px), rgb(255 255 255 / 0.17), transparent 70%) fixed;
     .bg-page { background: #000; }
     /* The title is mirrored in the table, as every player's cover once was. */
     .page-head h1 { width: fit-content; font-weight: 600; letter-spacing: -0.02em; -webkit-box-reflect: below -13px linear-gradient(transparent 52%, rgb(0 0 0 / 0.36)); }
     .page-head p { text-shadow: 0 1px 3px #000, 0 0 10px #000; }
-    .page-head [data-slot='voice'] { margin-top: 12px; color: #e6ecf6; }
     main h2.uppercase { text-transform: none; font-size: 14px; font-weight: 600; letter-spacing: 0; color: #e6ecf6; text-shadow: 0 1px 4px #000; }
 
     :is(.rounded-card, .wide-card, [data-slot='card']) {

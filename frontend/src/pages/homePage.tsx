@@ -11,7 +11,6 @@ import { ConnectionRows, useOverview } from '@/components/connectionRows'
 import { useKillSwitch } from '@/components/killSwitch'
 import { useSetupState } from '@/pages/welcomePage'
 import { Logo } from '@/components/logo'
-import { SceneVoice } from '@/components/themeScene'
 import { ProtectionSummary } from '@/components/protectionSummary'
 import {
     useDevices,
@@ -114,7 +113,6 @@ export function HomePage() {
             <h1 className='hidden px-1 text-[34px] font-bold tracking-[0.37px] lg:block'>
                 Главная
             </h1>
-            <SceneVoice />
             </div>
 
             {setup && !setup.complete && (

@@ -154,7 +154,7 @@ export default function skyrim(): Scene {
     }
     // Where the camera looks now: between the section it left and the one it goes to.
     const track = (info: Info) => { if (info.page !== shown) { from = shown; shown = info.page } }
-    const glide = (since: number) => lerp(from, shown, ease(since / 1.5))
+    const glide = (since: number) => lerp(from, shown, ease(since / 0.45))
 
     const sign = (ctx: Ctx, index: number, x: number, y: number, size: number, alpha: number, t: number, drawn: number, ratio: number) => {
         const { stars, lines, hue } = SIGNS[index]
@@ -193,21 +193,6 @@ export default function skyrim(): Scene {
     }
 
     return {
-        voice: (info, place) => {
-            if (info.tone === 'bad') return 'Дракон над перевалом. Этим путём не пройти.'
-            if (info.tone === 'warn') return 'На одной из троп неспокойно.'
-            if (info.tone === 'idle') return 'Дозорный ещё не вернулся с вестями.'
-            return [
-                place ? `Щит держит. Дорога свободна: ${place}.` : 'Щит держит. Дорога свободна.',
-                'У каждого ремесла своя тропа через горы.',
-                'Ладьи у причала. Уйдёт та, что быстрее.',
-                'Вороны видели всех, кто прошёл сегодня.',
-                'Под этим шлемом весь ваш отряд.',
-                'Ключ от тропы, что идёт мимо стражи.',
-                'Око не спит. Оно видит, где рвётся путь.',
-                'Куйте, пока горячо. И помните, каким был меч.',
-            ][info.page] ?? ''
-        },
         back: {
             fps: 30,
             scale: info => (info.phone ? 1 : 0.9),
@@ -216,7 +201,7 @@ export default function skyrim(): Scene {
                 ctx.setTransform(k, 0, 0, k, 0, 0)
                 const { w, h } = info
                 track(info)
-                const go = info.still ? 1 : ease(since / 1.5)
+                const go = info.still ? 1 : ease(since / 0.45)
                 const way = Math.sign(shown - from) || 1
                 ctx.imageSmoothingQuality = 'high'
                 const place = (page: number, shift: number, alpha: number) => {
@@ -273,7 +258,7 @@ export default function skyrim(): Scene {
                     const d = i - camera
                     if (Math.abs(d) > 1.7) continue
                     const near = clamp(1 - Math.abs(d))
-                    sign(ctx, i, cx + d * gap, cy + Math.abs(d) * size * 0.14, Math.round(size * (phone ? 1 : 1)), lerp(phone ? 0.16 : 0.3, 1, near), t, i === shown ? clamp((since - 0.5) / 1.1) : 1, k)
+                    sign(ctx, i, cx + d * gap, cy + Math.abs(d) * size * 0.14, Math.round(size * (phone ? 1 : 1)), lerp(phone ? 0.16 : 0.3, 1, near), t, i === shown ? clamp((since - 0.1) / 0.35) : 1, k)
                 }
                 // Snow, only a little of it.
                 ctx.fillStyle = 'rgb(240 246 255 / 0.6)'
@@ -399,7 +384,7 @@ export default function skyrim(): Scene {
                 ctx.lineCap = ctx.lineJoin = 'round'
                 for (let i = 0; i < 8; i++) {
                     const angle = ((i - camera) / 8) * TAU - Math.PI / 2
-                    const lit = i === shown ? clamp((since - 1) / 0.6) : 0
+                    const lit = i === shown ? clamp((since - 0.25) / 0.2) : 0
                     ctx.save()
                     ctx.translate(cx + Math.cos(angle) * 65, cy + Math.sin(angle) * 65)
                     ctx.rotate(angle + Math.PI / 2)

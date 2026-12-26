@@ -23,6 +23,8 @@ const width = (text: string) => [...text].reduce((sum, letter) => sum + (DOTS[le
 
 const LAND = ['.....####...........######........', '..#######.#......#############....', '..#######.......###############...', '....####........##############....', '.....##..........###.########.....', '......##........######.####.......', '.......###......######..#..#......', '.......####......####......##.....', '.......###.......###........###...', '........##........#.........###...', '........#.........................']
 
+const HOUSE = ['....#....', '...###...', '..#####..', '.#######.', '..#...#..', '..#.#.#..', '..#.#.#..']
+
 export default function matte(): Scene {
     const plate = keep<HTMLCanvasElement>(), back = keep<HTMLCanvasElement>(), knob = keep<HTMLCanvasElement>()
     let shown = 0, from = 0
@@ -31,11 +33,13 @@ export default function matte(): Scene {
     // Little programmes for the lamps, one for a section.
     const programme = (info: Info, page: number, cols: number, rows: number, t: number): Lamp => {
         const top = Math.floor((rows - 7) / 2)
-        if (info.tone === 'bad' && page === info.page) { const text = 'НЕТ СИГНАЛА', shift = Math.floor(t * 9) % (width(text) + cols); return (x, y) => word(text, cols - shift, top)(x, y) * 2 }
+        if (info.quiet) page = 2
+        // No way out: the lamps snow, the line in the middle is broken.
+        else if (info.tone === 'bad' && page === info.page) return (x, y) => (y === top + 3 && Math.floor(x / 3) % 3 ? 2 : hash(Math.floor(t * 9), x, y) > 0.95 ? 1.5 : 0)
         if (page === 0) {
             // Two stations and what runs between them; the answer time in figures.
-            const ms = !info.ping ? (cols < 56 ? '' : 'СВЯЗЬ') : cols < 56 ? String(info.ping) : info.ping + ' МС', name = info.code || 'VPN'
-            const right = cols - width(name) - 2, left = 2 + width(ms) + 4, tag = word(name, right, top), time = word(ms, 2, top)
+            const ms = !info.ping ? '' : cols < 56 ? String(info.ping) : info.ping + ' МС', name = info.code
+            const right = name ? cols - width(name) - 2 : cols + 2, left = ms ? 2 + width(ms) + 4 : 2, tag = word(name, right, top), time = word(ms, 2, top)
             const speed = info.ping ? lerp(26, 9, clamp(info.ping / 300)) : 14
             return (x, y) => {
                 if (tag(x, y) || time(x, y)) return 1
@@ -48,7 +52,7 @@ export default function matte(): Scene {
         if (page === 1) return (x, y) => { const cx = Math.floor(x / 6), cy = Math.floor((y - 1) / 5); if (x % 6 > 3 || (y - 1) % 5 > 2 || y < 1 || cy * 5 + 4 > rows) return 0; const beat = (t * 0.7 + hash(cx, cy, 3) * 5) % 5; return beat < 0.7 ? 2 : 0.25 + 0.5 * hash(cx, cy) }
         if (page === 2) return (x, y) => { const row = LAND[Math.floor(((y + 0.5) / rows) * LAND.length)] ?? '', u = Math.floor((x + t * 2.6) * 0.62) % row.length; return row[u] === '#' ? ((x + y) % 2 ? 0.75 : 0.5) + (hash(Math.floor(t * 1.6), x, y) > 0.994 ? 2 : 0) : 0.05 }
         if (page === 3) return (x, y) => { const v = noise((x + t * 8) * 0.17, 3, 5) * noise((x + t * 8) * 0.6, 9, 2) * 1.9, mid = Math.round(rows / 2 + (hash(Math.floor(x + t * 8), 1) - 0.5) * v * rows); return y === mid ? (x > cols - 4 ? 2 : 1) : Math.abs(y - rows / 2) < 0.6 ? 0.14 : 0 }
-        if (page === 4) { const text = info.online < 0 ? 'ДОМА' : `ДОМА ${info.online}`; const w = width(text), lamp = word(text, 2, top); return (x, y) => { if (lamp(x, y)) return 1; const i = Math.floor((x - w - 6) / 5); if (i < 0 || (x - w - 6) % 5 > 2 || y < top + 2 || y > top + 4) return 0; return i < info.online ? (Math.floor(t * 1.4 + i * 0.7) % 7 ? 1 : 2) : 0.14 } }
+        if (page === 4) { const text = info.online < 0 ? '' : String(info.online), w = 12 + width(text), lamp = word(text, 13, top); return (x, y) => { if (HOUSE[y - top]?.[x - 1] === '#' || lamp(x, y)) return 1; const i = Math.floor((x - w - 6) / 5); if (i < 0 || (x - w - 6) % 5 > 2 || y < top + 2 || y > top + 4) return 0; return i < info.online ? (Math.floor(t * 1.4 + i * 0.7) % 7 ? 1 : 2) : 0.14 } }
         if (page === 5) return (x, y) => { const fork = Math.floor(cols * 0.4), mid = Math.floor(rows / 2); const rise = clamp((x - fork) / 5) * (mid - 1); const p = (((x - t * 12) % 13) + 13) % 13; if (x <= fork ? y === mid : Math.round(mid - rise) === y) return p > 11 ? 1.6 : 0.4; if (x > fork && Math.round(mid + rise) === y) return p > 11 ? 2 : 0.4; return 0 }
         if (page === 6) return (x, y) => { const u = (((x - t * 13) % 26) + 26) % 26, wave = u > 12 && u < 14 ? 2 : u >= 14 && u < 15 ? -4.4 : u >= 15 && u < 16.4 ? 3.2 : u > 19 && u < 22 ? -1 : 0; const mid = Math.round(rows / 2 + wave * (rows / 11)); return y === mid ? (wave < -3 ? 2 : 1) : wave && Math.abs(y - mid) < 1.5 ? 0.35 : 0 }
         return (x, y) => {
@@ -68,22 +72,6 @@ export default function matte(): Scene {
     }
 
     return {
-        voice: (info, place) => {
-            const ms = info.ping ? `, ${info.ping} мс` : ''
-            if (info.tone === 'bad') return 'нет сигнала'
-            if (info.tone === 'warn') return 'сигнал слабый, но есть'
-            if (info.tone === 'idle') return 'прогрев'
-            return [
-                place ? `станция поймана: ${place}${ms}` : 'станция поймана',
-                'каждому сервису своя ручка',
-                'крутите сами или доверьтесь прибору',
-                'лента самописца',
-                'что включено в сеть',
-                'обходной провод',
-                'стрелка не дрожит',
-                'четыре винта и крышка',
-            ][info.page] ?? ''
-        },
         top: {
             fps: 24,
             extra: 0,
@@ -109,7 +97,7 @@ export default function matte(): Scene {
                 })), 0, 0)
                 ctx.setTransform(k, 0, 0, k, 0, 0)
                 const now = programme(info, shown, cols, rows, t), old = programme(info, from, cols, rows, t)
-                const sweep = info.still ? 99 : since * 60
+                const sweep = info.still ? 99 : since * 260
                 for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
                     // The picture changes in a wave, a few lamps at a time.
                     const edge = sweep - x - hash(x, y) * 7
@@ -132,7 +120,7 @@ export default function matte(): Scene {
                 const { w, h, phone } = info
                 const nav = phone ? 74 : 0, y = h - nav - 78
                 const x = phone ? 22 : info.right - 416
-                const ports = ['WAN', '1', '2', '3', '4']
+                const ports = ['', '1', '2', '3', '4']
                 ctx.setTransform(1, 0, 0, 1, 0, 0)
                 ctx.drawImage(back([w, h, x, k].join(), () => sheet(w * k, h * k, inner => {
                     inner.setTransform(k, 0, 0, k, 0, 0)
@@ -145,15 +133,15 @@ export default function matte(): Scene {
                         inner.fillStyle = '#8f8c85'; inner.fillText(name, px + 18, y + 47)
                     })
                     if (!phone) {
-                        socket(inner, x + 268, y + 9, 34, 13, 2.4); inner.fillStyle = '#3a6fb0'; inner.fillRect(x + 272, y + 13, 26, 4); inner.fillStyle = '#8f8c85'; inner.fillText('USB', x + 285, y + 47)
-                        socket(inner, x + 322, y + 4, 22, 22, 11); inner.fillStyle = '#5c5a55'; inner.beginPath(); inner.arc(x + 333, y + 15, 3.4, 0, TAU); inner.fill(); inner.fillStyle = '#8f8c85'; inner.fillText('12 В', x + 333, y + 47)
-                        socket(inner, x + 366, y + 11, 8, 8, 4); inner.fillStyle = '#8f8c85'; inner.fillText('СБРОС', x + 370, y + 47)
+                        socket(inner, x + 268, y + 9, 34, 13, 2.4); inner.fillStyle = '#3a6fb0'; inner.fillRect(x + 272, y + 13, 26, 4)
+                        socket(inner, x + 322, y + 4, 22, 22, 11); inner.fillStyle = '#5c5a55'; inner.beginPath(); inner.arc(x + 333, y + 15, 3.4, 0, TAU); inner.fill()
+                        socket(inner, x + 366, y + 11, 8, 8, 4)
                     }
                     for (const sx of [phone ? w - 24 : x + 408, phone ? 10 : info.left - 26]) { if (phone && sx === 10) continue; inner.fillStyle = 'rgb(255 255 255 / 0.08)'; inner.beginPath(); inner.arc(sx, y + 16, 8.6, 0, TAU); inner.fill(); inner.fillStyle = '#0f0f0f'; inner.beginPath(); inner.arc(sx, y + 15, 8.4, 0, TAU); inner.fill(); inner.strokeStyle = '#3a3937'; inner.lineWidth = 2; inner.beginPath(); inner.moveTo(sx - 4, y + 12); inner.lineTo(sx + 4, y + 18); inner.moveTo(sx + 4, y + 12); inner.lineTo(sx - 4, y + 18); inner.stroke() }
                     // Vents.
                     if (!phone) for (let i = 0; i < 26; i++) { inner.fillStyle = '#0c0c0c'; inner.beginPath(); inner.roundRect(info.left + i * 9, y - 2, 3.4, 36, 2); inner.fill() }
-                    inner.fillStyle = '#6d6a64'; inner.textAlign = phone ? 'left' : 'right'
-                    inner.fillText('СДЕЛАНО ДОМА. НЕ МЫТЬ В ПОСУДОМОЕЧНОЙ МАШИНЕ', phone ? x : x + 416, y + 68)
+                    // A globe under the socket that leads outside.
+                    inner.strokeStyle = '#8f8c85'; inner.lineWidth = 1; inner.beginPath(); inner.arc(x + 18, y + 44, 5, 0, TAU); inner.moveTo(x + 20.4, y + 44); inner.ellipse(x + 18, y + 44, 2.4, 5, 0, 0, TAU); inner.moveTo(x + 13, y + 44); inner.lineTo(x + 23, y + 44); inner.stroke()
                 })), 0, 0)
                 ctx.setTransform(k, 0, 0, k, 0, 0)
                 // Lamps blink with traffic: the first is the line to the world.
@@ -175,7 +163,7 @@ export default function matte(): Scene {
                 const cx = info.w / 2, cy = 96, r = 50
                 track(info)
                 const angle = (page: number) => ((page - 3.5) / 7) * 2.32 * Math.PI * 0.62
-                const go = info.still ? 1 : clamp(since / 0.55), over = go < 1 ? 1 - Math.pow(1 - go, 3) * Math.cos(go * 7) : 1
+                const go = info.still ? 1 : clamp(since / 0.3), over = go < 1 ? 1 - Math.pow(1 - go, 3) * Math.cos(go * 7) : 1
                 const turn = lerp(angle(from), angle(shown), over)
                 ctx.setTransform(1, 0, 0, 1, 0, 0)
                 ctx.drawImage(knob([info.w, k].join(), () => sheet(info.w * k, 186 * k, inner => {

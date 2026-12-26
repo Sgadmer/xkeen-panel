@@ -56,9 +56,6 @@ export type Scene = {
     dial?: Layer & { height: number }
     /** What follows the pointer: light on polished plates, or dust behind a wand. */
     pointer?: 'shine' | 'dust'
-    /** A line under the title, in the manner of the theme. It may joke, but it must not promise
-        what the status does not say: who repairs what, or where the traffic goes meanwhile. */
-    voice: (info: Info, place: string) => string
 }
 
 export const TAU = Math.PI * 2

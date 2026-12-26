@@ -5,7 +5,27 @@ import { clamp, css, dense, drawFlag, ease, fbm, glow, hash, keep, lerp, linear,
 
 const CYAN: RGB = [41, 230, 245], RED: RGB = [255, 72, 84], YELLOW: RGB = [252, 238, 10], PINK: RGB = [255, 42, 120]
 const NEON: RGB[] = [CYAN, PINK, YELLOW, [120, 255, 170], [180, 110, 255], [255, 130, 60]]
-const SIGNS = ['ЛАПША 24', 'ТОННЕЛЬ', 'РЕМОНТ ТЕЛ', 'ЧЕБУРЕКИ', 'НОЧЬ', 'ПРОКСИ', 'АПТЕКА', 'СНЫ ОПТОМ', 'ГАРАЖ', 'ЛОМБАРД', 'ЧАЙ', 'КИНО']
+// Neon pictures of the signs, each in a square of 16 around its middle.
+const NEONS = {
+    bowl: 'M-7 0H7C7 5 4 7 0 7S-7 5-7 0ZM-3-2 4-8M1-2 7-7',
+    cup: 'M-6-2H4V3C4 5.500 2.500 7 0 7H-2C-4.500 7-6 5.500-6 3ZM4-.5H5.500C7.500-.5 7.500 4 4 4M-3-4.500C-4-6-2-6.500-3-8M1-4.500C0-6 2-6.500 1-8',
+    fish: 'M-7.500 0C-4-5 1-5 4 0 1 5-4 5-7.500 0ZM4 0 7.500-4V4ZM-4-1V-.9',
+    heart: 'M0 6C-9 0-6-7 0-2.500 6-7 9 0 0 6Z',
+    star: 'M0-7 2-2.300 7-2 3 1.200 4.500 6.300 0 3.300-4.500 6.300-3 1.200-7-2-2-2.300Z',
+    key: 'M-7-3.500A3.500 3.500 0 1 0 0-3.500 3.500 3.500 0 1 0-7-3.500M-1-1 7 7M3.500 3.500 5.500 1.500',
+    bolt: 'M2-8-5 1H0L-2 8 5-1H0Z',
+    cross: 'M-2.500-7H2.500V-2.500H7V2.500H2.500V7H-2.500V2.500H-7V-2.500H-2.500Z',
+    eye: 'M-8 0C-4-6 4-6 8 0 4 6-4 6-8 0ZM-2.500 0A2.500 2.500 0 1 0 2.500 0 2.500 2.500 0 1 0-2.500 0',
+    moon: 'M2-7A7 7 0 1 0 7 4 6 6 0 0 1 2-7Z',
+    film: 'M-7-4H3V4H-7ZM3-1 7-3.500V3.500L3 1',
+    down: 'M0-7V6M-5 1 0 6.500 5 1',
+}
+const SIGNS: (keyof typeof NEONS)[][] = [['bowl', 'fish', 'down'], ['key', 'moon'], ['bolt', 'eye', 'down'], ['fish', 'bowl'], ['moon', 'star', 'moon'], ['cross', 'heart'], ['cup', 'down'], ['eye', 'star'], ['film', 'heart', 'star'], ['key', 'bolt'], ['cup', 'heart', 'down'], ['film', 'star']]
+const neon = (ctx: Ctx, name: keyof typeof NEONS, x: number, y: number, size: number) => {
+    ctx.save(); ctx.translate(x, y); ctx.scale(size / 16, size / 16)
+    ctx.lineWidth = 1.7 * (16 / size) * 0.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+    ctx.stroke(new Path2D(NEONS[name])); ctx.restore()
+}
 
 type V3 = [number, number, number]
 type Wire = V3[][]
@@ -96,23 +116,21 @@ export default function cyberpunk(): Scene {
         const from = phone ? 6 : info.left, room = (phone ? w : info.right) - from
         const count = phone ? 4 : 8, clear = spot(info)
         for (let i = 0; i < count; i++) {
-            const text = SIGNS[(i * 5 + info.page * 3) % SIGNS.length], colour = NEON[(i * 2 + info.page) % NEON.length]
+            const pictures = SIGNS[(i * 5 + info.page * 3) % SIGNS.length], colour = NEON[(i * 2 + info.page) % NEON.length]
             const x = from + ((i + 0.5 + (hash(i, 9, info.page) - 0.5) * 0.4) / count) * room
             const upright = i % 2 === 0
             if (Math.abs(x - clear) < (upright ? 44 : 74)) continue
             ctx.save()
             ctx.translate(x, base - (upright ? 14 : lerp(34, 58, hash(i, 10))))
-            ctx.font = `700 ${upright ? 12 : 13}px 'XKP Tektur', sans-serif`
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-            const letters = upright ? [...text.replace(/ .*/, '')].slice(0, 6) : [text]
-            const hh = upright ? letters.length * 13 + 8 : 20, ww = upright ? 19 : ctx.measureText(text).width + 16
+            const shown = upright ? pictures : pictures.slice(0, 2), step = 21
+            const hh = upright ? shown.length * step + 6 : 25, ww = upright ? 25 : shown.length * step + 8
             const y0 = upright ? -hh : -hh / 2
             glow(ctx, 0, y0 + hh / 2, Math.max(hh, ww) * 1.1, colour, 0.3)
             ctx.fillStyle = 'rgb(8 6 14 / 0.86)'; ctx.fillRect(-ww / 2, y0, ww, hh)
             ctx.strokeStyle = css(colour, 0.95); ctx.lineWidth = 1.4; ctx.strokeRect(-ww / 2, y0, ww, hh)
-            ctx.fillStyle = css([lerp(colour[0], 255, 0.55), lerp(colour[1], 255, 0.55), lerp(colour[2], 255, 0.55)])
+            ctx.strokeStyle = css([lerp(colour[0], 255, 0.55), lerp(colour[1], 255, 0.55), lerp(colour[2], 255, 0.55)])
             ctx.shadowColor = css(colour); ctx.shadowBlur = 8 * k
-            letters.forEach((letter, n) => ctx.fillText(letter, 0, upright ? y0 + 11 + n * 13 : y0 + hh / 2 + 1))
+            shown.forEach((name, n) => { const at = (n - (shown.length - 1) / 2) * step; neon(ctx, name, upright ? 0 : at, y0 + hh / 2 + (upright ? at : 0), 15) })
             ctx.restore()
         }
         // The title keeps a calm corner of the sky.
@@ -175,22 +193,6 @@ export default function cyberpunk(): Scene {
     }
 
     return {
-        voice: (info, place) => {
-            const ms = info.ping ? ` ${info.ping} мс.` : ''
-            if (info.tone === 'bad') return 'КАНАЛ ОБОРВАН. Узел не отвечает.'
-            if (info.tone === 'warn') return 'ПОМЕХИ НА ЛИНИИ. Проверяю узлы.'
-            if (info.tone === 'idle') return 'СКАНИРУЮ СЕТЬ…'
-            return [
-                place ? `КАНАЛ ЧИСТ. Узел: ${place}.${ms}` : 'КАНАЛ ЧИСТ.',
-                'У каждой корпорации свой чёрный ход.',
-                'Мир большой. Маршрут короткий.',
-                'Город всё помнит. Журнал тоже.',
-                'Твоя банда на связи.',
-                'Эти двери мы не взламываем.',
-                'Пульс системы. Норма не бывает ровной.',
-                'Осторожно: внутри провода.',
-            ][info.page] ?? ''
-        },
         top: {
             fps: 30,
             extra: 230,
@@ -233,7 +235,7 @@ export default function cyberpunk(): Scene {
                     ctx.fillStyle = way > 0 ? '#ffd9c8' : '#e8fbff'; ctx.fillRect(x - 1.5, y - 0.6, 3.4, 2.2)
                 }
                 const size = phone ? 34 : 50
-                hologram(ctx, info, spot(info), base - 26 - size - (phone ? 12 : 20), size, t, ease(since / 0.7))
+                hologram(ctx, info, spot(info), base - 26 - size - (phone ? 12 : 20), size, t, ease(since / 0.3))
                 // A dying tube, somewhere.
                 if (Math.sin(t * 3.1) > 0.4 || Math.sin(t * 17) > 0.6) glow(ctx, phone ? 60 : info.left + 330, base - 30, 40, PINK, 0.24)
 
@@ -282,11 +284,11 @@ export default function cyberpunk(): Scene {
                     for (let i = 0; i < 17; i++) { inner.fillStyle = ['#3a1a10', '#7a3018', '#2c3a30', '#a04a20'][i % 4]; inner.fillRect(20 + i * 8.8, y - 60 - 8 - (i % 3) * 2, 4.6, 8 + (i % 3) * 2) }
                     inner.fillStyle = '#1c0f12'; inner.beginPath(); inner.arc(112, y - 52, 8, 0, TAU); inner.fill(); inner.fillRect(98, y - 45, 28, 20); inner.fillStyle = '#f0e6d8'; inner.fillRect(104, y - 63, 16, 6)
                     inner.fillStyle = '#120c14'; inner.fillRect(8, y - 30, 170, 30); inner.fillStyle = '#3a1c14'; inner.fillRect(4, y - 33, 178, 5)
-                    // Curtain with letters.
+                    // The curtain, the pictures on the roof, a sign that is always lit.
                     for (let i = 0; i < 5; i++) { inner.fillStyle = i % 2 ? '#8a1626' : '#a81c2e'; inner.fillRect(16 + i * 31, y - 80, 29.6, 17) }
                     inner.fillStyle = '#120c14'; inner.beginPath(); inner.moveTo(-0, y - 88); inner.lineTo(186, y - 88); inner.lineTo(178, y - 104); inner.lineTo(10, y - 104); inner.fill()
-                    inner.font = "700 12px 'XKP Tektur', sans-serif"; inner.fillStyle = '#ffd9a8'; inner.textAlign = 'center'; [...'ЛАПША'].forEach((letter, i) => inner.fillText(letter, 26 + i * 17, y - 91.5))
-                    inner.strokeStyle = css(YELLOW); inner.shadowColor = css(YELLOW); inner.shadowBlur = 10 * k; inner.lineWidth = 1.6; inner.strokeRect(118, y - 124, 54, 18); inner.fillStyle = '#fffbd0'; inner.font = "700 12px 'XKP Tektur', sans-serif"; inner.fillText('24 ЧАСА', 145, y - 111)
+                    inner.strokeStyle = '#ffd9a8'; (['fish', 'cup', 'bowl', 'cup', 'fish'] as const).forEach((name, i) => neon(inner, name, 26 + i * 18, y - 96, 10))
+                    inner.strokeStyle = css(YELLOW); inner.shadowColor = css(YELLOW); inner.shadowBlur = 10 * k; inner.lineWidth = 1.6; inner.strokeRect(130, y - 126, 32, 22); inner.strokeStyle = '#fffbd0'; neon(inner, 'bowl', 146, y - 115, 15)
                     inner.shadowBlur = 0
                     // A guest under an umbrella.
                     inner.fillStyle = '#07060b'; inner.beginPath(); inner.arc(58, y - 46, 6.5, 0, TAU); inner.fill(); inner.beginPath(); inner.moveTo(45, y); inner.lineTo(48, y - 34); inner.quadraticCurveTo(58, y - 42, 68, y - 34); inner.lineTo(71, y); inner.fill()
@@ -318,10 +320,9 @@ export default function cyberpunk(): Scene {
                 const { w, h } = info
                 ctx.setTransform(k, 0, 0, k, 0, 0)
                 const cols = 6, rows = 5, cw = w / cols, ch = (h - 22) / rows
-                ctx.font = "600 13px 'XKP Tektur', sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
                 ctx.fillStyle = css(RED, 0.16); ctx.fillRect(0, 0, w, 16)
-                ctx.fillStyle = css(RED); ctx.textAlign = 'left'; ctx.font = "600 10px 'XKP Tektur', sans-serif"; ctx.fillText('ВЗЛОМ ПРОТОКОЛА', 6, 8.5)
-                ctx.textAlign = 'right'; ctx.fillText('» » »'.slice(0, 1 + (Math.floor(t * 3) % 3) * 2), w - 6, 8.5)
+                for (let i = 0; i < 16; i++) { ctx.fillStyle = css(RED, i <= Math.floor(t * 5) % 20 ? 1 : 0.22); ctx.fillRect(6 + (i * (w - 12)) / 16, 5, (w - 12) / 16 - 3, 6) }
+                ctx.textBaseline = 'middle'
                 const trip = tripTime(info, 2.4, 0.8), step = Math.floor(t / trip), row = step % rows, col = Math.floor(hash(step, 5) * cols)
                 ctx.fillStyle = css(YELLOW, 0.1)
                 if (step % 2) ctx.fillRect(0, 22 + row * ch, w, ch); else ctx.fillRect(col * cw, 22, cw, h - 22)

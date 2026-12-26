@@ -25,12 +25,11 @@
 
 html[data-theme='steampunk'] {
     body { font-feature-settings: 'lnum'; }
-    --stage: 128px;
+    --stage: 146px;
     --rest: 108px;
     h1 { letter-spacing: 0.02em; color: #ffe2a8; text-shadow: 0 1px 0 #7a4e1c, 0 2px 0 #4a2c0e, 0 4px 10px rgb(0 0 0 / 0.8); }
     .page-head p { color: #f3dfba; text-shadow: 0 1px 3px #1a0d06, 0 0 8px #1a0d06; }
     /* News comes by telegraph, on a paper strip. */
-    .page-head [data-slot='voice'] { width: fit-content; max-width: 100%; margin-top: 7px; padding: 4px 14px 5px; background: linear-gradient(#f6e6bf, #dcc28c); color: #3a2208; text-shadow: none !important; font-family: 'Courier New', ui-monospace, monospace; font-weight: 700; font-size: 13px; box-shadow: 0 2px 5px rgb(0 0 0 / 0.5); clip-path: polygon(0 0, 100% 0, calc(100% - 4px) 25%, 100% 50%, calc(100% - 4px) 75%, 100% 100%, 0 100%, 4px 75%, 0 50%, 4px 25%); }
     /* Names of the blocks are engraved plates. */
     main h2.uppercase :is(a, button, .text-tint) { color: #2a1606; text-decoration: underline; text-underline-offset: 3px; }
     main h2.uppercase { width: fit-content; padding: 4px 24px; border-radius: 4px; color: #2a1606; font-weight: 700; letter-spacing: 0.09em; text-shadow: 0 1px 0 rgb(255 240 200 / 0.7);
@@ -87,7 +86,7 @@ html[data-theme='steampunk'] {
 }
 
 @media (width < 64rem) {
-    html[data-theme='steampunk'] { --stage: 146px; --rest: 90px; }
+    html[data-theme='steampunk'] { --stage: 156px; --rest: 90px; }
 }
 
 html[data-theme='steampunk'] {
@@ -97,11 +96,9 @@ html[data-theme='steampunk'] {
 }
 
 html[data-theme='steampunk'][data-effects='on'] {
-    [data-slot='voice'] { animation: steam-tape 1.4s steps(34) backwards; }
     @media (hover: hover) {
         :is(button, a).bg-primary:not([role='switch'], :disabled):hover { filter: brightness(1.12); }
         a:hover [data-slot='icon-tile'] { transform: rotate(60deg); transition: transform 500ms cubic-bezier(0.3, 1.6, 0.6, 1); }
     }
 }
 
-@keyframes steam-tape { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
