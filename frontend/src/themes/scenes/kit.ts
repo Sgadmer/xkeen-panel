@@ -116,7 +116,6 @@ export type RGB = [number, number, number]
 export const rgb = (hex: string): RGB => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
 export const css = (c: RGB, a = 1) => `rgb(${c[0] | 0} ${c[1] | 0} ${c[2] | 0} / ${a})`
 export const mix = (a: RGB, b: RGB, t: number): RGB => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]
-export const mixHex = (a: string, b: string, t: number) => css(mix(rgb(a), rgb(b), t))
 
 /** A colour from stops [[position, colour], …] with positions growing from 0 to 1. */
 export function ramp(stops: [number, string][], t: number): RGB {

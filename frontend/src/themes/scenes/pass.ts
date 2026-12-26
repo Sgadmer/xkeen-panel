@@ -50,7 +50,6 @@ const SPRITES: Sprites = {
     thumb: { rows: ['....LL.....', '....LVD....', '....LVD....', '...LLVD....', '.LLLLVDDDD.', '.LVVVVVVVD.', '.LLLLLDDDD.', '.LVVVVVVVD.', '.LLLLLDDD..', '..LLLVDDD..', '...LLVDD...', '..LLVDDD...', '.LLLVDDDD..'], colours: { L: '#d8b8ff', V: '#ffffff', D: '#8a5cd8' } },
     like: { rows: ['....aa...', '...aaa...', '...aa....', 'bbaaaaaa.', 'bbaaaaaaa', 'bbaaaaaa.', 'bbaaaaaaa', 'bbaaaaaa.', '..aaaaa..'], colours: { a: '#ffc53c', b: '#8ff0d0' } },
     duck: { rows: ['..YYY....', '.YYkYY...', 'ooYYYY..Y', '..YYYYYYY', '.YYYyyYYY', '.YYYYYYY.'], colours: { Y: '#ffd83c', y: '#e0a01c', k: '#241a2c', o: '#ff7a2c' } },
-    letter: { rows: ['WWWWW', 'WrWrW', 'WWrWW', 'WWWWW'], colours: { W: '#ffffff', r: '#e05050' } },
 }
 const sprite = painter(SPRITES)
 
