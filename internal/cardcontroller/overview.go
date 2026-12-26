@@ -2,12 +2,16 @@ package cardcontroller
 
 import (
 	"context"
+	"encoding/json"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/go-chi/chi/v5"
 
 	"xkeen-panel/internal/models"
 	"xkeen-panel/internal/xkeen"
@@ -52,9 +56,39 @@ func overviewCheck(s sample) OverviewCheck {
 	return OverviewCheck{State: s.state, MS: s.ms, At: s.at, Reason: s.reason}
 }
 
-// Overview measures through the same cache as the regular path checks, so an
-// open home page adds at most one check of the main pool per interval.
+// MountOverview serves the view. Only the home page asks with direct=1: the
+// themes show the way out on every page, and nothing goes past the core there.
+func (c *Controller) MountOverview(r chi.Router, checkURL func() string) {
+	r.Get("/overview", func(w http.ResponseWriter, r *http.Request) {
+		look := c.OverviewThroughCore
+		if r.URL.Query().Get("direct") == "1" {
+			look = c.Overview
+		}
+		view, err := look(r.Context(), checkURL())
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(view)
+	})
+}
+
+// Overview is the view for the home page, with the direct check of the proxy.
 func (c *Controller) Overview(ctx context.Context, checkURL string) (Overview, error) {
+	return c.overview(ctx, checkURL, true)
+}
+
+// OverviewThroughCore opens no connection past the core: whether the proxy
+// answers the router itself stays unknown.
+func (c *Controller) OverviewThroughCore(ctx context.Context, checkURL string) (Overview, error) {
+	return c.overview(ctx, checkURL, false)
+}
+
+// overview measures through the same cache as the regular path checks, so an
+// open page adds at most one check of the main pool per interval.
+func (c *Controller) overview(ctx context.Context, checkURL string, direct bool) (Overview, error) {
 	var view Overview
 	before, err := os.Lstat(c.path)
 	if err != nil {
@@ -130,7 +164,7 @@ func (c *Controller) Overview(ctx context.Context, checkURL string) (Overview, e
 		if exitHop != "" {
 			view.Server = fill(exitHop)
 		}
-		view.Proxy = &OverviewProxy{Label: label, Via: OverviewCheck{State: "unknown"}}
+		view.Proxy = &OverviewProxy{Label: label, Via: OverviewCheck{State: "unknown"}, Direct: OverviewCheck{State: "unknown"}}
 		switch {
 		case p.switching != nil:
 			view.Proxy.Via.Reason = "Идёт замена прокси"
@@ -139,7 +173,9 @@ func (c *Controller) Overview(ctx context.Context, checkURL string) (Overview, e
 		case exitHop != "":
 			view.Proxy.Via = paused
 		}
-		wg.Go(func() { view.Proxy.Direct = c.directProxyCheck(ctx, exitEndpoint(p.isp)) })
+		if direct {
+			wg.Go(func() { view.Proxy.Direct = c.directProxyCheck(ctx, exitEndpoint(p.isp)) })
+		}
 	}
 	wg.Wait()
 	if view.Proxy != nil && view.Proxy.Via.State == "bad" {

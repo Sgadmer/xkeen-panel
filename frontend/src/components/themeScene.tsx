@@ -114,7 +114,10 @@ export function StageProvider({ section, pathname, status, tone, quiet, children
     const ground = useGround(pathname + (scene ? 1 : 0), !!scene && !quiet)
     const asks = !!scene && wide && !quiet
     const minute = { enabled: asks, staleTime: 55_000, refetchInterval: 60_000, refetchIntervalInBackground: false, retry: false }
-    const overview = useQuery({ queryKey: ['overview'], queryFn: () => api.get<Overview>('/api/overview'), ...minute }).data
+    // While the home page is open, its own answer is enough. The one asked for here never makes the router connect past the core.
+    const home = useQuery<Overview>({ queryKey: ['overview'], enabled: false })
+    const elsewhere = useQuery({ queryKey: ['overview', 'menu'], queryFn: () => api.get<Overview>('/api/overview'), ...minute, enabled: asks && pathname !== '/' })
+    const overview = (elsewhere.dataUpdatedAt > home.dataUpdatedAt ? elsewhere : home).data
     const devices = useQuery({ queryKey: ['devices'], queryFn: () => api.get<DevicesResponse>('/api/devices'), ...minute }).data
     const report = useQuery({
         queryKey: ['router-load'],

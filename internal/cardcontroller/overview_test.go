@@ -2,9 +2,13 @@ package cardcontroller
 
 import (
 	"context"
+	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
 
 	"xkeen-panel/internal/xkeen"
 )
@@ -87,5 +91,38 @@ func TestOverviewWithoutProxyMakesNoDirectConnection(t *testing.T) {
 	view, err := f.c.Overview(f.ctx, "")
 	if err != nil || view.Main == nil || view.Main.Name != "vpnDE" || view.Main.Pool != "" || view.Server != nil || view.Proxy != nil {
 		t.Fatalf("overview %+v %v", view, err)
+	}
+}
+
+// The themes ask for the way out on every page. Only the home page may make
+// the router knock at the proxy past the core.
+func TestOverviewReachesProxyDirectlyOnlyForHomePage(t *testing.T) {
+	f := newDeviceFixture(t, func(string) string { return allPoolID }, map[string]any{"protocol": "socks5", "host": "192.0.2.10", "port": 1080,
+		"generation": strings.Repeat("1", 32), "all_traffic": true, "kill_switch": true, "default_services": true, "individual_modes": true, "services": map[string]any{}}, "spare")
+	var asked atomic.Int32
+	f.c.reachDirect = func(context.Context, string) bool { asked.Add(1); return true }
+	r := chi.NewRouter()
+	f.c.MountOverview(r, func() string { return "" })
+	ask := func(query, state string, times int32) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", "/overview"+query, nil))
+		var view Overview
+		if err := json.Unmarshal(w.Body.Bytes(), &view); err != nil || w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String(), err)
+		}
+		if view.Main == nil || view.Server == nil || view.Proxy == nil || view.Proxy.Direct.State != state || asked.Load() != times {
+			t.Fatalf("%q: direct state %+v after %d direct connections", query, view.Proxy, asked.Load())
+		}
+	}
+	for range 3 {
+		ask("", "unknown", 0)
+	}
+	ask("?direct=1", "ok", 1)
+	ask("", "unknown", 1)
+	for _, seen := range f.take() {
+		if strings.HasPrefix(seen, "DIRECT") {
+			t.Fatal("a check of the way out went directly", seen)
+		}
 	}
 }

@@ -15,8 +15,9 @@ export type Overview = {
     proxy?: { label?: ExitProxyLabel; via: Check; direct: Check }
 }
 
+// The home page alone asks for the direct check of the proxy.
 export function useOverview(enabled: boolean) {
-    return useQuery({ queryKey: ['overview'], queryFn: () => api.get<Overview>('/api/overview'), enabled, refetchInterval: 20000 })
+    return useQuery({ queryKey: ['overview'], queryFn: () => api.get<Overview>('/api/overview?direct=1'), enabled, refetchInterval: 20000 })
 }
 
 function Result({ check, label }: { check: Check; label?: string }) {
