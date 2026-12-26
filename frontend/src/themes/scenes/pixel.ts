@@ -1,12 +1,11 @@
-import { clamp, css, director, ease, hash, keep, lerp, mix, open, pace, rgb, sheet, tripTime, type Ctx, type Info, type Scene } from './kit'
-import { BAYER, light, painter, pen, pixelRoad, screens, smallFlag, smallFlags, twinkle, wide, write, type Pen, type Sprites } from './sprites'
+import { clamp, css, hash, keep, lerp, mix, open, rgb, sheet, tripTime, type Ctx, type Info, type Scene } from './kit'
+import { BAYER, light, mushroom, painter, pen, smallFlag, twinkle, type Draw, type Sprites } from './sprites'
+import { wizard } from '../heroes/wizard'
 
 // A small world cut in half: the sky follows the clock, every section has its
 // own land, and under it a wizard carries letters through a real tunnel.
 
 const cell = (info: Info) => (info.phone ? 3 : 4)
-// The wizard needs 56 points of height.
-const dialCell = (info: Info) => (info.h >= 165 ? 3 : 2)
 
 type Land = {
     grass: string; turf: string; hills: [string, string]
@@ -63,23 +62,11 @@ const SPRITES: Sprites = {
         ],
         colours: { G: '#3f9a5a', g: '#2c7446', s: '#ffb84a', h: '#ffe9b0', e: '#14301e', n: '#2c7446', w: '#ffffff', y: '#8fd07a' },
     },
-    // The wizard of the side menu; his arms and the staff are drawn apart, they move.
-    wizard: {
-        rows: [
-            '...........bb...........', '..........bBBb..........', '.........bBBBb..........', '.........bBYBBb.........', '........bBYYYBb.........', '........bBBYBBBb........', '.......bBBBBBBBb........', '.......bBBBBBBYBb.......',
-            '......bBYBBBBBBBb.......', '......bBBBBBBBBBBb......', '.....bBBBBYBBBBYBb......', '.....yYyYyYyYyYyYyy.....', '..bbBBBBBBBBBBBBBBBBbb..', '.bBBBBBBBBBBBBBBBBBBBBb.', '..bbbbbbbbbbbbbbbbbbbb..',
-            '.....WssssssssssssW.....', '.....WsWWWssssWWWsW.....', '.....WssKKsnnsKKssW.....', '.....WWsssnnnnsssWW.....', '.....WWWWWwnnwWWWWW.....', '....WWWWWWWmmWWWWWWW....', '...RWWWWWWWWWWWWWWWWR...',
-            '...RRWWWWwWWWWwWWWWRR...', '..RRRRWWWWWwWWWWWWRRRR..', '..RRRRRWWWWWWWWWWRRRRR..', '..RRrRRRWWWwWWWWRRRrRR..', '..RRrRRRRWWWWWWRRRRrRR..', '...RrRRRRRWWWWRRRRRrR...', '...RrYRRRRRWWRRRRRYrR...',
-            '...RRRRRRRRRRRRRRRRRR...', '..RRRRRRRRRRRRRRRRRRRR..', '..RrRRRRrRRRRRRrRRRRrR..', '..rrrrrrrrrrrrrrrrrrrr..', '....oooooo....oooooo....',
-        ],
-        colours: { b: '#1f3fa8', B: '#3a66e0', Y: '#ffe04a', y: '#d9a01c', W: '#ffffff', w: '#c4cee4', s: '#f2b98c', n: '#e08a68', K: '#1c2240', m: '#b8604c', R: '#3458c8', r: '#213b92', o: '#7a4a28' },
-    },
 }
 
 const sprite = painter(SPRITES)
 
 // ---- Buildings and plants. x is the left edge, g the ground. ----
-type Draw = { ctx: Ctx; r: Pen; night: boolean }
 const pane = (d: Draw, x: number, y: number, w: number, h: number, lit = true) => {
     d.ctx.fillStyle = d.night ? (lit ? '#ffd35a' : '#1c2240') : '#8fc4e8'
     d.ctx.fillRect(Math.round(x), Math.round(y), w, h)
@@ -151,17 +138,6 @@ function cactus(d: Draw, x: number, g: number, h: number) {
     r(x + 5, g - h - 1, 2, 1, '#ff7fa0')
 }
 
-function mushroom(d: Draw, x: number, g: number, h: number, cap: string, spots: string) {
-    const { ctx, r } = d
-    const w = Math.round(h * 0.9)
-    r(x + w / 2 - 2, g - h + 4, 4, h - 4, '#cfe8e0')
-    for (let y = 0; y < Math.round(h * 0.42); y++) {
-        const half = Math.round(Math.sqrt(1 - (1 - y / (h * 0.42)) ** 2) * w / 2)
-        ctx.fillStyle = cap; ctx.fillRect(Math.round(x + w / 2 - half), g - h + y, half * 2, 1)
-    }
-    ctx.fillStyle = spots
-    ctx.fillRect(Math.round(x + w * 0.3), g - h + 2, 2, 2); ctx.fillRect(Math.round(x + w * 0.62), g - h + 3, 2, 1)
-}
 
 function signpost(d: Draw, x: number, g: number) {
     const { r } = d
@@ -218,9 +194,6 @@ export default function pixel(): Scene {
     const landLayer = keep<HTMLCanvasElement>()
     const caveLayer = keep<HTMLCanvasElement>()
     const pennant = keep<HTMLCanvasElement>()
-    const banner = keep<HTMLCanvasElement>()
-    const pennants = smallFlags()
-    const play = director()
 
     // Everything is counted from the line where the page's blocks begin.
     const plan = (info: Info) => {
@@ -501,80 +474,6 @@ export default function pixel(): Scene {
                 for (let i = 0; i < 6; i++) if ((Math.floor(t * 2) + i * 3) % 7 === 0) { const x = Math.floor(hash(i, 51) * W), y = floor - 4 - Math.floor(hash(i, 52) * 10); ctx.fillRect(x, y, 1, 1); ctx.fillRect(x - 1, y + 1, 3, 1); ctx.fillRect(x, y + 2, 1, 1) }
             },
         },
-        // The wizard. He has one stage for everything: the ground to the right of him and the air above.
-        dial: {
-            fps: 12,
-            height: 168,
-            scale: info => 1 / dialCell(info),
-            draw(ctx, info, t) {
-                const W = Math.round(info.w / dialCell(info)), H = Math.round(info.h / dialCell(info))
-                ctx.imageSmoothingEnabled = false
-                const act = play(info, t), { name, s, on } = act, beat = Math.floor(t * 4), lost = info.gap >= 0
-                const r = (x: number, y: number, w: number, h: number, colour: string) => { ctx.fillStyle = colour; ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)) }
-                const top = H - 34, breath = beat % 8 < 4 ? 0 : 1
-                // The staff goes up with a spell; the orb is where the magic comes from.
-                const lift = Math.round(on * 9), handX = 25 + Math.round(on * 2), handY = top + 27 - lift, orbX = handX + 1, orbY = handY - 12
-                const spark = lost ? '#ff6a4a' : '#7db4ff'
-
-                // A magic circle on the ground, wherever something comes out of it.
-                if (name !== 'road') {
-                    const cx = Math.round((32 + W) / 2), half = Math.round(19 * on)
-                    for (let x = -half; x <= half; x++) { const lit = (x + 40 + Math.floor(t * 9)) % 7 < 3; r(cx + x, H - 1, 1, 1, lit ? '#bfe0ff' : '#3a66e0') }
-                }
-                if (name === 'devices') screens(ctx, info, t, act, 30, W, H, '#8dff8e')
-                if (name === 'load') {
-                    // Mushrooms as tall as the load: the processor, the memory, the temperature.
-                    const d: Draw = { ctx, r, night: true }, caps: [number, string, string][] = [[info.cpu, '#5ad0e8', '#e0ffff'], [info.ram, '#e05ab8', '#ffd0f4'], [info.temp, info.temp >= 75 ? '#ff5a3a' : '#48c8b0', '#d8fff4']]
-                    caps.forEach(([value, cap, spots], i) => {
-                        const h = Math.round(lerp(7, 30, clamp(value / 100)) * ease((s - 0.6 - i * 0.35) / 1.2) * on), x = 30 + i * 13
-                        if (h > 5) mushroom(d, x - Math.round((h * 0.72 - 8) / 2), H - 1, h, cap, spots)
-                        if (on > 0.95 && value >= 0) { const text = Math.round(value) + (i < 2 ? '%' : '°'); write(ctx, text, x + 5 - Math.floor(wide(text) / 2), H - 40 + (i % 2) * -7, cap) }
-                    })
-                }
-                if (name === 'flag') {
-                    // The flag of the server climbs out of the circle on its pole.
-                    const rise = Math.round((1 - on) * 50), px = 33, py = H - 48 + rise
-                    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H - 1); ctx.clip()
-                    r(px, py, 2, 60, '#c8a05a'); r(px, py - 2, 2, 2, '#ffe04a')
-                    const cloth = banner([info.flag, W].join(), () => smallFlag(info.flag, 33, 23))
-                    for (let i = 0; i < 33; i++) ctx.drawImage(cloth, i, 0, 1, 23, px + 2 + i, py + 1 + Math.round(Math.sin(i * 0.32 - t * 4) * Math.min(1.4, i * 0.12)), 1, 23)
-                    ctx.restore()
-                    if (info.ping && on > 0.95) { const text = info.ping + ' мс', x = Math.round((37 + W - wide(text)) / 2); write(ctx, text, x + 1, H - 14, '#10142c'); write(ctx, text, x, H - 15, info.ping < 200 ? '#8dff8e' : '#ffe04a') }
-                }
-                if (name === 'speed') {
-                    // A whirlwind: as tall and as quick as the line.
-                    const force = pace(info.down), tall = Math.round(lerp(10, 36, force) * on), cx = 50
-                    for (let y = 0; y < tall; y++) {
-                        const half = 1.5 + y * 0.36 + (y > tall - 4 ? 1 : 0), x = cx + Math.sin(y * 0.22 + t * 2) * 2 * (y / 20), turn = t * lerp(4, 15, force) + y * 0.8
-                        r(x - half, H - 2 - y, half * 2, 1, y % 3 ? '#2c4a9c' : '#223a80')
-                        for (let i = 0; i < 2; i++) { const a = turn + i * Math.PI, front = Math.sin(a) > -0.2; if (front) r(x + Math.cos(a) * half - 1, H - 2 - y, 3, 1, y % 4 === 0 ? '#ffffff' : '#8fc0ff') }
-                    }
-                    for (let i = 0; i < 4; i++) { const k = (t * lerp(0.15, 0.6, force) + i / 4) % 1, a = t * 5 + i * 2, y = k * tall; if (on > 0.8) { const x = cx + Math.cos(a) * (3 + y * 0.36); ctx.drawImage(sprite('letters'), Math.round(x) - 2, Math.round(H - 4 - y)) } }
-                    if (on > 0.95) { const text = '↓' + Math.round(info.down), unit = 'мбит/с'; for (const [line, y] of [[text, 1], [unit, 8]] as const) { const x = W - 1 - wide(line); r(x - 1, y - 1, wide(line) + 2, 7, '#000000'); write(ctx, line, x, y, '#8dff8e') } }
-                }
-                if (name === 'road' && on > 0) pixelRoad(ctx, info, t, act, W, pennants, sprite('letters'), '#ffe04a')
-
-                // The wizard himself: he breathes, blinks and sweats when the router is hot.
-                const image = sprite('wizard')
-                ctx.drawImage(image, 0, 0, 24, 24, 0, top + breath, 24, 24)
-                ctx.drawImage(image, 0, 24, 24, 10, 0, top + 24, 24, 10)
-                if (beat % 17 === 0) { r(8, top + 17 + breath, 2, 1, '#f2b98c'); r(14, top + 17 + breath, 2, 1, '#f2b98c') }
-                if (lost) { r(7, top + 15 + breath, 3, 1, '#ffffff'); r(14, top + 15 + breath, 3, 1, '#ffffff'); r(11, top + 20 + breath, 2, 2, '#7a3028') }
-                if (info.temp >= 75) { const drop = beat % 6; r(5, top + 15 + drop, 1, 2, '#6cc8ff'); r(18, top + 15 + ((drop + 3) % 6), 1, 2, '#6cc8ff') }
-                // Stars of the hat light up one after another.
-                const stars = [[11, 4], [14, 7], [8, 8], [10, 10], [15, 10]] as const, bright = stars[Math.floor(t * 1.5) % 5]
-                r(bright[0], top + bright[1] + breath, 1, 1, '#ffffff')
-                // A wide sleeve hangs from the arm: the elbow is low, the cuff opens towards the hand.
-                const sx = 19, sy = top + 24 + breath, ex = 22, ey = Math.round(lerp(top + 31, top + 28, on))
-                for (let i = 0; i <= 6; i++) { const k = i / 6; r(lerp(sx, ex, k) - 1, lerp(sy, ey, k) - 2, 5, 5, '#3458c8') }
-                for (let i = 0; i <= 6; i++) { const k = i / 6, x = lerp(ex, handX - 1, k), y = lerp(ey, handY + 1, k), drop = 2 + Math.round(k * 4); r(x, y - 2, 2, 3 + drop, k > 0.6 ? '#3a66e0' : '#3458c8'); r(x, y + 1 + drop, 2, 1, i > 4 ? '#ffe04a' : '#213b92') }
-                r(orbX, orbY + 3, 1, H - lift - orbY - 3, '#a8703a'); r(orbX + 1, orbY + 3, 1, H - lift - orbY - 3, '#7a4a28')
-                r(orbX - 1, orbY + 2, 4, 1, '#d9a01c'); r(orbX - 2, orbY, 1, 2, '#d9a01c'); r(orbX + 3, orbY, 1, 2, '#d9a01c')
-                r(handX, handY, 3, 3, '#f2b98c')
-                const flare = on > 0.1 && beat % 2 === 0
-                r(orbX - 1, orbY - 2, 4, 4, flare ? '#ffffff' : spark); r(orbX, orbY - 3, 2, 1, spark); r(orbX - 1, orbY - 2, 1, 1, '#ffffff')
-                if (on > 0.1 && s < 4) for (let i = 0; i < 7; i++) { const k = (t * 1.3 + hash(i, 1)) % 1, a = hash(i, 2) * 6.28; twinkle(ctx, Math.round(orbX + 0.5 + Math.cos(a) * k * 9), Math.round(orbY - 1 + Math.sin(a) * k * 8), k < 0.3 ? 1 : 0, k < 0.4 ? '#fff6c0' : lost ? '#ff6a4a' : i % 2 ? '#ffe04a' : '#7db4ff') }
-            },
-        },
+        dial: wizard(),
     }
 }

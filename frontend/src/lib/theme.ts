@@ -38,7 +38,7 @@ export const THEMES: Theme[] = [
     { id: 'light', name: 'Светлая', hint: 'Утреннее солнце и тени листьев', dark: false, bar: '#f7f5f0', scene: () => import('@/themes/scenes/light') },
     { id: 'skyrim', name: 'Skyrim', hint: 'Ночное небо и созвездия', dark: true, bar: '#05080c', scene: () => import('@/themes/scenes/skyrim') },
     { id: 'pixel', name: 'Пиксельная', hint: 'Подземный мир в духе старых игр', dark: true, bar: '#000000', scene: () => import('@/themes/scenes/pixel') },
-    { id: 'coast', name: 'Тихий берег', hint: 'Дождь, маяки и почта, пиксельная', dark: true, bar: '#1c2a30', scene: () => import('@/themes/scenes/coast') },
+    { id: 'pass', name: 'Дальний перевал', hint: 'Горы, дождь и дорога, которую строят', dark: true, bar: '#1a1830', scene: () => import('@/themes/scenes/pass') },
 ]
 
 export const SECTIONS = [

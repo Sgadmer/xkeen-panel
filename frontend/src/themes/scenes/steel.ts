@@ -1,5 +1,5 @@
 import { clamp, css, dense, drawFlag, ease, glow, hash, keep, lerp, linear, open, ramp, random, sheet, TAU, tripTime, type Ctx, type Info, type Scene } from './kit'
-import { smith } from '../heroes/smith'
+import { armor } from '../heroes/armor'
 
 // A foundry: a ladle pours, ingots cool on the rollers and leave with the
 // stamp of the country. Everything in the theme has been hot once.
@@ -191,6 +191,6 @@ export default function steel(): Scene {
                 ctx.strokeStyle = `rgb(255 150 70 / ${0.75 * fire})`; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(x - 14, y - 2); ctx.lineTo(x - 11, y - 36); ctx.lineTo(x - 7, y - 64); ctx.stroke()
             },
         },
-        dial: smith(),
+        dial: armor(),
     }
 }

@@ -1,4 +1,5 @@
 import { CHIPS, clamp, dense, director, drawFlag, drawStop, ease, keep, laid, lerp, linear, pace, PHONE, SCREEN, sheet, sign, TAU, type Act, type Ctx, type Info, type Layer } from './kit'
+import { burn, silk } from './solid'
 
 // The characters at the foot of the side menu. Each stands on the left; the right
 // side and the air above belong to what the character is showing at the moment.
@@ -58,62 +59,6 @@ export const slab = (ctx: Ctx, x: number, y: number, w: number, h: number, r: nu
 const paths = new Map<string, Path2D>()
 const cut = (path: string) => { let known = paths.get(path); if (!known) paths.set(path, (known = new Path2D(path))); return known }
 
-/** A rounded piece of an arm that gets thinner. */
-function bone(ctx: Ctx, x0: number, y0: number, r0: number, x1: number, y1: number, r1: number) {
-    const a = Math.atan2(y1 - y0, x1 - x0)
-    ctx.beginPath(); ctx.arc(x0, y0, r0, a + Math.PI / 2, a - Math.PI / 2); ctx.arc(x1, y1, r1, a - Math.PI / 2, a + Math.PI / 2); ctx.closePath(); ctx.fill()
-}
-
-export type Limb = {
-    upper: number
-    fore: number
-    /** Where the elbow may stick out: 1 to the right, -1 to the left. It always hangs down. */
-    side: 1 | -1
-    /** Half of the width at the shoulder, the elbow and the wrist. */
-    wide: [number, number, number]
-    colour: string | CanvasGradient
-    /** Folds of the sleeve. */
-    fold?: string
-    /** The end of the sleeve and how long it is. */
-    cuff?: [string, number]
-}
-
-/** An arm of two bones that never stretch. The hand goes as near to the wanted place as the arm reaches. */
-export function limb(ctx: Ctx, x0: number, y0: number, tx: number, ty: number, look: Limb) {
-    const { upper, fore, side, wide, colour, fold, cuff } = look
-    const far = Math.hypot(tx - x0, ty - y0) || 1, reach = clamp(far, Math.abs(upper - fore) + 1.5, (upper + fore) * 0.985)
-    const ux = (tx - x0) / far, uy = (ty - y0) / far, hx = x0 + ux * reach, hy = y0 + uy * reach
-    const along = (upper * upper - fore * fore + reach * reach) / (2 * reach), out = Math.sqrt(Math.max(0, upper * upper - along * along))
-    const elbow = [1, -1].map(way => [x0 + ux * along - uy * out * way, y0 + uy * along + ux * out * way]).sort((a, b) => b[1] + side * b[0] * 0.4 - (a[1] + side * a[0] * 0.4))[0]
-    const [ex, ey] = elbow, angle = Math.atan2(hy - ey, hx - ex)
-    ctx.fillStyle = colour
-    bone(ctx, x0, y0, wide[0], ex, ey, wide[1]); bone(ctx, ex, ey, wide[1], hx, hy, wide[2])
-    if (fold) {
-        ctx.strokeStyle = fold; ctx.lineWidth = 1.2; ctx.lineCap = 'round'
-        for (const [k, size] of [[0.1, 0.7], [0.24, 0.5]]) { const fx = ex + (hx - ex) * k, fy = ey + (hy - ey) * k, r = wide[1] * size; ctx.beginPath(); ctx.arc(fx, fy, r, angle + 0.9, angle + 2.5); ctx.stroke() }
-    }
-    if (cuff) { const [paint, long] = cuff; ctx.fillStyle = paint; bone(ctx, hx - Math.cos(angle) * long, hy - Math.sin(angle) * long, wide[2] + 1.1, hx, hy, wide[2] + 0.8) }
-    return { x: hx, y: hy, angle, ex, ey }
-}
-
-/** A hand at the end of an arm: a fist round a handle, an open palm, or fingers over keys. */
-export function hand(ctx: Ctx, x: number, y: number, angle: number, size: number, skin: string, pose: 'fist' | 'palm' | 'keys', shade = 'rgb(60 24 10 / 0.35)', flip = 1) {
-    ctx.save(); ctx.translate(x, y); ctx.rotate(angle); ctx.scale(size, size * flip); ctx.lineCap = 'round'
-    ctx.fillStyle = ctx.strokeStyle = skin
-    if (pose === 'fist') {
-        ctx.beginPath(); ctx.roundRect(-0.35, -0.86, 1.75, 1.72, 0.66); ctx.fill()
-        ctx.lineWidth = 0.52; ctx.beginPath(); ctx.moveTo(0.1, -0.62); ctx.quadraticCurveTo(0.9, -1.06, 1.18, -0.4); ctx.stroke()
-        ctx.strokeStyle = shade; ctx.lineWidth = 0.13; for (const dy of [-0.28, 0.12, 0.5]) { ctx.beginPath(); ctx.moveTo(0.72, dy); ctx.lineTo(1.3, dy); ctx.stroke() }
-    } else {
-        const drop = pose === 'keys' ? 0.75 : 0
-        ctx.beginPath(); ctx.roundRect(-0.35, -0.72, 1.45, 1.44, 0.6); ctx.fill()
-        ctx.lineWidth = 0.42
-        for (const [dy, long] of [[-0.48, 1.0], [-0.12, 1.24], [0.24, 1.16], [0.55, 0.86]]) { ctx.beginPath(); ctx.moveTo(0.8, dy); ctx.quadraticCurveTo(0.8 + long * 0.7, dy * 1.25, 0.8 + long, dy * 1.4 + drop); ctx.stroke() }
-        ctx.lineWidth = 0.46; ctx.beginPath(); ctx.moveTo(0.1, -0.5); ctx.quadraticCurveTo(0.35, -1.2, 0.95, -1.3 + drop * 0.6); ctx.stroke()
-    }
-    ctx.restore()
-}
-
 /** Leads a point after another one without jerks: it starts slowly, arrives slowly and never jumps. */
 export function follower(quick = 7) {
     let x = 0, y = 0, vx = 0, vy = 0, last = -1
@@ -155,19 +100,19 @@ export function flagImage(flag: string) {
 }
 
 /** A flag in the wind, held at the left edge. */
-export function wave(ctx: Ctx, flag: string, x: number, y: number, w: number, h: number, t: number, force = 1) {
-    const image = flagImage(flag), step = 2
-    for (let i = 0; i < w; i += step) {
-        const pull = Math.min(1, i / 16) * force, dy = Math.sin(i * 0.09 - t * 3.6) * 2.6 * pull
-        ctx.drawImage(image, (i / w) * 204, 0, (step / w) * 204, 136, x + i, y + dy, step + 0.4, h)
-        const light = Math.cos(i * 0.09 - t * 3.6) * pull
-        ctx.fillStyle = light > 0 ? `rgb(255 255 255 / ${light * 0.13})` : `rgb(0 0 0 / ${-light * 0.2})`
-        ctx.fillRect(x + i, y + dy + 1, step + 0.4, h - 2)
-    }
+export function wave(play: Play, flag: string, x: number, y: number, w: number, h: number, force = 1, torn = 0) {
+    const { ctx, t, k } = play, image = flagImage(flag)
+    if (silk(ctx, image, x, y, w, h, t, force, k, torn)) return
+    for (let i = 0; i < w; i += 2) ctx.drawImage(image, (i / w) * 204, 0, (2 / w) * 204, 136, x + i, y + Math.sin(i * 0.09 - t * 3.6) * 2.6 * Math.min(1, i / 16) * force, 2.4, h)
 }
 
-/** Fire: three coats of tongues, the brightest inside. */
-export function flame(ctx: Ctx, x: number, y: number, wide: number, tall: number, t: number, alpha = 1) {
+/** Fire on the ground at `x`, `y`. */
+export function flame(play: Play, x: number, y: number, wide: number, tall: number, alpha = 1) {
+    const { ctx, t, k } = play
+    ctx.save(); ctx.globalAlpha *= alpha
+    const done = burn(ctx, x, y + 3, wide * 1.7, tall * 1.25, t, k); ctx.restore()
+    if (done) return
+    // Without it: three coats of tongues, the brightest inside.
     ctx.save(); ctx.globalAlpha *= alpha
     for (const [size, colour, seed] of [[1, '#c8360f', 0], [0.76, '#ff7a1c', 3], [0.5, '#ffc23c', 6], [0.26, '#fff4c4', 9]] as const) {
         ctx.fillStyle = colour; ctx.beginPath()
@@ -215,7 +160,7 @@ type Look = { ink: string; font: string; edge?: string; icon?: string }
 export function gauges(play: Play, look: Look, draw: (x: number, level: number, index: number, top: number, foot: number) => void) {
     const { ctx, info, act } = play, top = 32, foot = 118
     ;[info.cpu, info.ram, info.temp].forEach((value, i) => {
-        const k = ease((act.s - 0.3 - i * 0.22) / 0.6) * act.on, x = 123 + i * 38
+        const k = ease((act.s - 0.3 - i * 0.22) / 0.6) * act.on, x = 130 + i * 35
         if (k <= 0) return
         ctx.save(); ctx.globalAlpha *= k; ctx.translate(0, (1 - k) * 14)
         ctx.strokeStyle = look.icon ?? look.ink; sign(ctx, CHIPS[i], x, top - 16, 19, 1.7)

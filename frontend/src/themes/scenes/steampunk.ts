@@ -1,5 +1,5 @@
 import { dense, drawFlag, glow, hash, keep, lerp, linear, random, sheet, TAU, tripTime, type Ctx, type Info, type Scene } from './kit'
-import { automaton } from '../heroes/automaton'
+import { diver } from '../heroes/diver'
 
 // The workshop of an airship postman: a panorama window with the port behind
 // it, gauges that show the real load, and a machine room under the floor.
@@ -262,6 +262,6 @@ export default function steampunk(): Scene {
                 for (let i = 0; i < 10; i++) { const a = (t * 0.32 + i / 10) % 1; glow(ctx, bx - 30 + a * 30 + Math.sin(a * 8 + i) * 6, floor - 104 - a * 120, 6 + a * 30, [240, 225, 205], 0.2 * Math.sin(a * Math.PI)) }
             },
         },
-        dial: automaton(),
+        dial: diver(),
     }
 }

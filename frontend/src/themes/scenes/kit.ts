@@ -147,6 +147,9 @@ export function soften(image: HTMLCanvasElement, times: number): HTMLCanvasEleme
     return scaled(times > 1 ? soften(half, times - 1) : half, image.width, image.height)
 }
 
+/** Whoever draws one frame only must draw another when a figure has come from the router. */
+export const arrivals = new Set<() => void>()
+
 let fonts = 0
 document.fonts.addEventListener('loadingdone', () => { fonts++ })
 

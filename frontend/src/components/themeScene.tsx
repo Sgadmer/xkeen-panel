@@ -7,7 +7,7 @@ import { api } from '@/lib/api'
 import { countryFlag, nameEmblem, NO_COUNTRY, type Tone } from '@/lib/format'
 import { useLook } from '@/lib/theme'
 import { cn } from '@/lib/utils'
-import { FLAG_FONT, type Info, type Layer, type Scene, type Stop } from '@/themes/scenes/kit'
+import { arrivals, FLAG_FONT, type Info, type Layer, type Scene, type Stop } from '@/themes/scenes/kit'
 import type { DevicesResponse, Status } from '@/types'
 
 type Stage = { scene?: Scene; info?: Omit<Info, 'w' | 'h'> }
@@ -228,8 +228,10 @@ function SceneCanvas({ layer, info, className, style }: { layer: Layer; info: Om
         document.addEventListener('visibilitychange', visibility)
         if (current.flag) void document.fonts.load(`20px ${FLAG_FONT}`, current.flag).then(start, () => {})
         document.fonts.addEventListener('loadingdone', start)
+        arrivals.add(start)
         return () => {
             gone = true
+            arrivals.delete(start)
             document.fonts.removeEventListener('loadingdone', start)
             cancelAnimationFrame(frame)
             size.disconnect()
@@ -337,7 +339,7 @@ function Likes() {
                 if (age < 0) continue
                 const x = Math.round((like.x + like.lean * age * 26) / 3) * 3, y = Math.round((like.y - 18 - age * 58) / 3) * 3
                 ctx.globalAlpha = Math.min(1, (1 - age) * 2.4)
-                LIKE.forEach((row, dy) => [...row].forEach((mark, dx) => { if (mark === '.') return; ctx.fillStyle = mark === 'a' ? '#f2b632' : '#7fe3e0'; ctx.fillRect(x - 13 + dx * 3, y + dy * 3, 3, 3) }))
+                LIKE.forEach((row, dy) => [...row].forEach((mark, dx) => { if (mark === '.') return; ctx.fillStyle = mark === 'a' ? '#ffc53c' : '#8ff0d0'; ctx.fillRect(x - 13 + dx * 3, y + dy * 3, 3, 3) }))
             }
             frame = flying.length ? requestAnimationFrame(paint) : 0
         }
