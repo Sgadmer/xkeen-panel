@@ -224,7 +224,8 @@ func TestHoldEndsWhenNoKillSwitchNeedsIt(t *testing.T) {
 		t.Fatal("traffic was released although the restart failed")
 	}
 	HoldReleasable = func() bool { return true }
-	for deadline := time.Now().Add(2 * time.Second); TrafficHeld() && time.Now().Before(deadline); {
+	// The keeper clears the flag first and removes the rules right after it.
+	for deadline := time.Now().Add(2 * time.Second); (TrafficHeld() || !fw.clean()) && time.Now().Before(deadline); {
 		time.Sleep(time.Millisecond)
 	}
 	if TrafficHeld() || !fw.clean() {
