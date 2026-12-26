@@ -23,6 +23,7 @@
 
 html[data-theme='pixel'] {
     --stage: 194px;
+    --rest: 60px;
     -webkit-font-smoothing: none;
     &, *, *::before, *::after { border-radius: 0; }
     canvas { image-rendering: pixelated; }
@@ -36,7 +37,7 @@ html[data-theme='pixel'] {
     .page-head :is(p, a), main section > p.px-4, main h2.uppercase, main p.px-1 { color: #fff; }
     h1 { font-weight: 700; letter-spacing: 0.02em; }
     :is(.tracking-\[-0\.43px\], .tracking-\[-0\.24px\], .tracking-\[-0\.08px\]) { letter-spacing: 0; }
-    section > p.px-4::before { content: '* '; }
+    section > p.px-4:not(:empty)::before { content: '* '; }
 
     /* The mole speaks from a box, letter by letter. */
     [data-slot='voice'] {
@@ -104,7 +105,7 @@ html[data-theme='pixel'] {
 }
 
 @media (width < 64rem) {
-    html[data-theme='pixel'] { --stage: 146px; }
+    html[data-theme='pixel'] { --stage: 146px; --rest: 36px; }
 }
 
 html[data-theme='pixel'][data-effects='on'] {

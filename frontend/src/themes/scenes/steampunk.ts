@@ -224,7 +224,7 @@ export default function steampunk(): Scene {
                 ctx.drawImage(frame(key, () => paintFrame(info, k)), 0, 0)
             },
         },
-        // Under the floor: a boiler and a train of gears that really mesh.
+        // Under the floor: a boiler turns a small gear, that one a larger, and so on. The teeth really mesh.
         bottom: {
             fps: 30,
             height: 300,
@@ -233,7 +233,9 @@ export default function steampunk(): Scene {
                 const k = dense(ctx, info)
                 const { w, h, phone } = info
                 const nav = phone ? 74 : 0, floor = h - nav - 14
-                const bx = phone ? 86 : info.right - 420
+                const z = phone ? 0.8 : 0.9, bx = phone ? 86 : info.right - 370
+                // The machine is measured from the foot of the boiler.
+                const machine = (into: Ctx) => { into.translate(bx, floor); into.scale(z, z); into.translate(-bx, -floor) }
                 ctx.setTransform(1, 0, 0, 1, 0, 0)
                 ctx.drawImage(room([w, h, bx, k].join(), () => sheet(w * k, h * k, inner => {
                     inner.setTransform(k, 0, 0, k, 0, 0)
@@ -242,9 +244,10 @@ export default function steampunk(): Scene {
                         for (const [grow, paint] of [[4, '#0d0603'], [0, '#8a4a22'], [-wide * 0.45, '#d88a4c'], [-wide * 0.75, '#ffd0a0']] as const) { inner.strokeStyle = paint; inner.lineWidth = wide + grow; inner.lineJoin = 'round'; inner.beginPath(); points.forEach(([x, y], i) => inner[i ? 'lineTo' : 'moveTo'](x, y)); inner.stroke() }
                         for (const [x, y] of points.slice(1, -1)) { inner.fillStyle = linear(inner, x - wide, y - wide, x + wide, y + wide, BRASS); inner.beginPath(); inner.arc(x, y, wide * 0.78, 0, TAU); inner.fill(); inner.strokeStyle = '#1a0c04'; inner.lineWidth = 1.2; inner.stroke() }
                     }
-                    pipe([[bx + 6, floor - 90], [bx + 6, floor - 176], [w + 20, floor - 176]], 13)
-                    pipe([[-20, floor - 34], [bx - 78, floor - 34], [bx - 78, floor - 62], [bx - 40, floor - 62]], 11)
                     inner.fillStyle = '#1a0e06'; inner.fillRect(0, floor, w, h - floor); inner.fillStyle = 'rgb(255 200 120 / 0.2)'; inner.fillRect(0, floor, w, 1.4)
+                    machine(inner)
+                    pipe([[bx + 6, floor - 90], [bx + 6, floor - 142], [bx + (w + 20 - bx) / z, floor - 142]], 13)
+                    pipe([[bx - (bx + 20) / z, floor - 34], [bx - 78, floor - 34], [bx - 78, floor - 62], [bx - 40, floor - 62]], 11)
                     // The boiler.
                     inner.fillStyle = linear(inner, bx - 52, 0, bx + 64, 0, [[0, '#4a2510'], [0.25, '#c87a3c'], [0.42, '#ffd09a'], [0.62, '#a85c28'], [1, '#2a1206']])
                     inner.beginPath(); inner.moveTo(bx - 52, floor); inner.lineTo(bx - 52, floor - 92); inner.quadraticCurveTo(bx + 6, floor - 134, bx + 64, floor - 92); inner.lineTo(bx + 64, floor); inner.fill()
@@ -252,6 +255,7 @@ export default function steampunk(): Scene {
                     inner.fillStyle = '#170a04'; inner.beginPath(); inner.arc(bx + 6, floor - 32, 20, 0, TAU); inner.fill(); inner.strokeStyle = linear(inner, bx - 14, floor - 52, bx + 26, floor - 12, BRASS); inner.lineWidth = 4.6; inner.stroke()
                 })), 0, 0)
                 ctx.setTransform(k, 0, 0, k, 0, 0)
+                machine(ctx)
                 const heat = 0.8 + 0.12 * Math.sin(t * 8) + 0.08 * Math.sin(t * 19)
                 glow(ctx, bx + 6, floor - 30, 110, [255, 130, 40], 0.34 * heat)
                 ctx.save(); ctx.beginPath(); ctx.arc(bx + 6, floor - 32, 17.4, 0, TAU); ctx.clip()
@@ -261,12 +265,12 @@ export default function steampunk(): Scene {
                 ctx.restore()
                 // Gears: every next one turns the other way, faster by the ratio of teeth.
                 const [ga, gb, gc] = wheels([k].join(), () => [gearSheet(26, 78, ['#c48a42', '#4c2c10'], k, 6), gearSheet(17, 53, ['#e2b566', '#6a4218'], k), gearSheet(11, 36, ['#8fae96', '#33483a'], k, 4)])
-                const gx = phone ? w - 78 : bx + 190, gy = floor - 74
+                const gx = bx + 285, gy = floor - 54
                 const turn = t * 0.32 * (info.cpu >= 0 ? lerp(0.6, 2.6, info.cpu / 100) : 1)
                 const wheel = (image: HTMLCanvasElement, x: number, y: number, r: number, angle: number) => { ctx.save(); ctx.translate(x, y); ctx.fillStyle = 'rgb(0 0 0 / 0.3)'; ctx.rotate(angle); ctx.drawImage(image, -r - 4, -r - 4, r * 2 + 8, r * 2 + 8); ctx.restore() }
                 const mesh = (x: number, y: number, r: number, n: number, angle: number, side: number, r2: number, n2: number) => { const d = r + r2 - 9; return [x + Math.cos(side) * d, y + Math.sin(side) * d, side + Math.PI + Math.PI / n2 - ((angle - side) * n) / n2] as const }
-                const [x2, y2, a2] = mesh(gx, gy, 78, 26, turn, -0.66, 53, 17)
-                const [x3, y3, a3] = mesh(x2, y2, 53, 17, a2, phone ? -2.5 : 0.42, 36, 11)
+                const [x2, y2, a2] = mesh(gx, gy, 78, 26, turn, -2.72, 53, 17)
+                const [x3, y3, a3] = mesh(x2, y2, 53, 17, a2, 2.64, 36, 11)
                 wheel(gc, x3, y3, 36, a3); wheel(gb, x2, y2, 53, a2); wheel(ga, gx, gy, 78, turn)
                 // Steam from the valve.
                 for (let i = 0; i < 10; i++) { const a = (t * 0.32 + i / 10) % 1; glow(ctx, bx - 30 + a * 30 + Math.sin(a * 8 + i) * 6, floor - 104 - a * 120, 6 + a * 30, [240, 225, 205], 0.2 * Math.sin(a * Math.PI)) }

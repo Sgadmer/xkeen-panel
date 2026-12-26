@@ -23,6 +23,7 @@
 
 html[data-theme='light'] {
     --stage: 86px;
+    --rest: 64px;
     --paper: 0 0 0 0.5px rgb(90 75 60 / 0.12), 0 1px 1px rgb(90 75 60 / 0.07), 0 4px 10px rgb(90 75 60 / 0.07), 0 18px 34px rgb(90 75 60 / 0.09);
     .bg-page { background: #f7f5f0; }
     canvas.fixed { inset: -24px; width: calc(100% + 48px); height: calc(100% + 48px); filter: blur(3.5px); }
@@ -46,7 +47,7 @@ html[data-theme='light'] {
 }
 
 @media (width < 64rem) {
-    html[data-theme='light'] { --stage: 128px; }
+    html[data-theme='light'] { --stage: 128px; --rest: 48px; }
 }
 
 html[data-theme='light'][data-effects='on'] {

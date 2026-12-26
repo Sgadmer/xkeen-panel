@@ -126,14 +126,30 @@ export function sheet(w: number, h: number, paint: (ctx: Ctx) => void) {
     return canvas
 }
 
-/** Keeps the still parts of a scene until the key changes. */
+/** A blurred copy of a sheet: halved a few times and stretched back.
+    The canvas has a filter for this, but Safari does not support it. */
+export function soften(image: HTMLCanvasElement, times: number): HTMLCanvasElement {
+    const scaled = (from: HTMLCanvasElement, w: number, h: number) => sheet(w, h, ctx => {
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(from, 0, 0, ctx.canvas.width, ctx.canvas.height)
+    })
+    const half = scaled(image, image.width / 2, image.height / 2)
+    return scaled(times > 1 ? soften(half, times - 1) : half, image.width, image.height)
+}
+
+let fonts = 0
+document.fonts.addEventListener('loadingdone', () => { fonts++ })
+
+/** Keeps the still parts of a scene until the key changes, or until a font
+    arrives: letters painted before that are in the wrong one. */
 export function keep<T>() {
-    let key = ''
+    let key = '', drawn = 0
     let value: T | undefined
     return (next: string, make: () => T): T => {
-        if (value === undefined || key !== next) {
+        if (value === undefined || key !== next || drawn !== fonts) {
             value = make()
             key = next
+            drawn = fonts
         }
         return value
     }

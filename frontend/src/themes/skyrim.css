@@ -23,6 +23,7 @@
 
 html[data-theme='skyrim'] {
     --stage: 0px;
+    --rest: 48px;
     --sky: 184px;
     body { font-size: 17px; }
     .bg-page { background: #05080c; }
@@ -114,6 +115,7 @@ html[data-theme='skyrim'] {
 @media (width < 64rem) {
     html[data-theme='skyrim'] {
         --sky: 134px;
+        --rest: 44px;
         .page-head h1 { font-size: 36px; }
         .page-head .items-end { display: block; }
         .page-head .items-end > :nth-child(2), .page-head.flex-wrap > :nth-child(2) { position: absolute; top: 0; right: 0; bottom: auto; }

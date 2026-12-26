@@ -51,6 +51,13 @@ function useHour() {
     return hour
 }
 
+// Where an element ends in the layout. Its box on the screen would not do: a page slides in as it appears.
+function footOf(element: HTMLElement) {
+    let foot = element.offsetHeight
+    for (let at: HTMLElement | null = element; at; at = at.offsetParent as HTMLElement | null) foot += at.offsetTop
+    return foot
+}
+
 // Where the title ends and the column of blocks stands, in page coordinates.
 function useGround(key: string, active: boolean) {
     const [ground, setGround] = useState(() => { const half = Math.min(innerWidth - 32, 960) / 2; return { left: innerWidth / 2 - half, right: innerWidth / 2 + half, base: Math.min(300, innerHeight * 0.36) } })
@@ -58,19 +65,22 @@ function useGround(key: string, active: boolean) {
         if (!active) return
         const main = document.querySelector('main')
         if (!main) return
+        let head: HTMLElement | undefined
         const measure = () => {
             if (!main.isConnected) return
             const box = main.getBoundingClientRect()
             const style = getComputedStyle(main)
-            const head = [...main.querySelectorAll<HTMLElement>('.page-head')].find(element => element.offsetHeight > 0)
-            const base = head ? head.getBoundingClientRect().bottom + parseFloat(getComputedStyle(head).marginBottom) : box.top + 160
-            const next = { left: Math.round(box.left + parseFloat(style.paddingLeft)), right: Math.round(box.right - parseFloat(style.paddingRight)), base: Math.round(base + scrollY) }
+            const shown = [...main.querySelectorAll<HTMLElement>('.page-head')].find(element => element.offsetHeight > 0)
+            // On a short page the title can grow or shrink while the column keeps its height.
+            if (shown && shown !== head) observer.observe(shown)
+            head = shown
+            const base = head ? footOf(head) + parseFloat(getComputedStyle(head).marginBottom) : footOf(main) - main.offsetHeight + 160
+            const next = { left: Math.round(box.left + parseFloat(style.paddingLeft)), right: Math.round(box.right - parseFloat(style.paddingRight)), base: Math.round(base) }
             setGround(old => (old.left === next.left && old.right === next.right && old.base === next.base ? old : next))
         }
-        measure()
         const observer = new ResizeObserver(measure)
+        measure()
         observer.observe(main)
-        document.fonts.ready.then(measure, () => {})
         return () => observer.disconnect()
     }, [key, active])
     return ground
@@ -171,10 +181,13 @@ function SceneCanvas({ layer, info, className, style }: { layer: Layer; info: Om
             const sized: Info = { ...current, w: Math.round(box.width), h: Math.round(box.height) }
             const scale = layer.scale?.(sized) ?? Math.min(devicePixelRatio || 1, 2)
             const width = Math.max(1, Math.round(sized.w * scale)), height = Math.max(1, Math.round(sized.h * scale))
+            const emptied = element.width !== width || element.height !== height
             if (element.width !== width) element.width = width
             if (element.height !== height) element.height = height
             current = sized
             start()
+            // A canvas loses its picture with its size. The next frame would be too late: this one would show it empty.
+            if (emptied) { cancelAnimationFrame(frame); paint(performance.now()) }
         }
         wake.current = next => {
             if (next.page !== page) { page = next.page; turned = performance.now() }
@@ -191,9 +204,10 @@ function SceneCanvas({ layer, info, className, style }: { layer: Layer; info: Om
         const visibility = () => { if (!document.hidden) start() }
         document.addEventListener('visibilitychange', visibility)
         if (current.flag) void document.fonts.load(`20px ${FLAG_FONT}`, current.flag).then(start, () => {})
-        void document.fonts.ready.then(start)
+        document.fonts.addEventListener('loadingdone', start)
         return () => {
             gone = true
+            document.fonts.removeEventListener('loadingdone', start)
             cancelAnimationFrame(frame)
             size.disconnect()
             sight.disconnect()
@@ -296,7 +310,8 @@ export function SceneBackdrop() {
 
     if (!scene || !info) return null
     return <>
-        {scene.back && <SceneCanvas layer={scene.back} info={info} className='fixed inset-0 -z-10 size-full' />}
+        {/* As tall as the screen with the address bar hidden: the picture stays put when a phone hides it. */}
+        {scene.back && <SceneCanvas layer={scene.back} info={info} className='fixed inset-x-0 top-0 -z-10 h-lvh w-full' />}
         <div aria-hidden data-slot='world' className='pointer-events-none absolute inset-0 -z-10 overflow-hidden'>
             {tile && <div data-slot='world-tile' className='absolute inset-x-0 bottom-0' style={{ top: info.base, backgroundImage: tile.image, backgroundSize: tile.size }} />}
             {scene.bottom && <SceneCanvas layer={scene.bottom} info={info} className='absolute inset-x-0 bottom-0 w-full' style={{ height: scene.bottom.height }} />}

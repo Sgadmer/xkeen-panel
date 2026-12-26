@@ -45,10 +45,14 @@ html:not([data-theme='classic']) :is(button, a).bg-primary:not([role='switch']) 
 }
 
 /* ---- The world of a theme (src/components/themeScene.tsx) ----
-   --stage is the room left for the landscape between the title and the page. */
+   --stage is the room left for the landscape between the title and the page,
+   --rest is the room under the last block: the picture at the end of the page
+   begins below the text, not behind it. */
 html:not([data-theme='classic']) {
     --stage: 0px;
+    --rest: 0px;
 
+    [data-slot='page']::after { content: ''; display: block; height: var(--rest); }
     .page-head { margin-bottom: var(--stage); }
     .page-head .page-head { margin-bottom: 0; }
     .page-head.contents { display: block; }

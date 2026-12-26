@@ -1,4 +1,4 @@
-import { clamp, css, dense, drawFlag, ease, fbm, glow, hash, keep, lerp, linear, random, sheet, TAU, tripTime, type Ctx, type Info, type RGB, type Scene } from './kit'
+import { clamp, css, dense, drawFlag, ease, fbm, glow, hash, keep, lerp, linear, random, sheet, soften, TAU, tripTime, type Ctx, type Info, type RGB, type Scene } from './kit'
 
 // A wet street at night: signs, traffic in the air, a hologram of the open
 // section above the roofs, and all of it once more in the asphalt.
@@ -204,14 +204,14 @@ export default function cyberpunk(): Scene {
                 ctx.drawImage(image, 0, 0)
                 // The same city in the wet asphalt: stretched, broken by ripples, sinking into the dark.
                 ctx.drawImage(wet(key, () => sheet(image.width, (h - base) * k, inner => {
-                    inner.filter = `blur(${2.2 * k}px)`
-                    const rows = Math.round(h - base)
-                    for (let y = 0; y < rows; y += 2) {
-                        const from = clamp(1 - (y * 1.02) / Math.min(base, rows * 0.9), 0, 1) * base
-                        const shift = (fbm(y * 0.09, 1, 3, 5) - 0.5) * (4 + y * 0.12)
-                        inner.drawImage(image, 0, Math.max(0, from * k - 3 * k), image.width, 3 * k, shift * k, y * k, image.width, 3 * k)
-                    }
-                    inner.filter = 'none'
+                    inner.drawImage(soften(sheet(image.width, (h - base) * k, strips => {
+                        const rows = Math.round(h - base)
+                        for (let y = 0; y < rows; y += 2) {
+                            const from = clamp(1 - (y * 1.02) / Math.min(base, rows * 0.9), 0, 1) * base
+                            const shift = (fbm(y * 0.09, 1, 3, 5) - 0.5) * (4 + y * 0.12)
+                            strips.drawImage(image, 0, Math.max(0, from * k - 3 * k), image.width, 3 * k, shift * k, y * k, image.width, 3 * k)
+                        }
+                    }), Math.round(k + 1)), 0, 0)
                     inner.setTransform(k, 0, 0, k, 0, 0)
                     inner.fillStyle = linear(inner, 0, 0, 0, h - base, [[0, 'rgb(7 7 14 / 0.26)'], [0.5, 'rgb(7 7 14 / 0.66)'], [1, 'rgb(7 7 14 / 1)']])
                     inner.fillRect(0, 0, w, h - base)

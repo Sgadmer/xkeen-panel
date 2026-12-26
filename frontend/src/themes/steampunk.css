@@ -26,6 +26,7 @@
 html[data-theme='steampunk'] {
     body { font-feature-settings: 'lnum'; }
     --stage: 128px;
+    --rest: 108px;
     h1 { letter-spacing: 0.02em; color: #ffe2a8; text-shadow: 0 1px 0 #7a4e1c, 0 2px 0 #4a2c0e, 0 4px 10px rgb(0 0 0 / 0.8); }
     .page-head p { color: #f3dfba; text-shadow: 0 1px 3px #1a0d06, 0 0 8px #1a0d06; }
     /* News comes by telegraph, on a paper strip. */
@@ -86,7 +87,7 @@ html[data-theme='steampunk'] {
 }
 
 @media (width < 64rem) {
-    html[data-theme='steampunk'] { --stage: 146px; }
+    html[data-theme='steampunk'] { --stage: 146px; --rest: 90px; }
 }
 
 html[data-theme='steampunk'] {

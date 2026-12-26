@@ -189,7 +189,7 @@ export function AppShell() {
                 </p>
             </Glass>
 
-            <main className='mx-auto w-full max-w-5xl min-w-0 flex-1 px-4 pb-32 pt-[max(14px,env(safe-area-inset-top))] lg:px-4 lg:pb-10 lg:pt-6'>
+            <main data-slot='page' className='mx-auto w-full max-w-5xl min-w-0 flex-1 px-4 pb-32 pt-[max(14px,env(safe-area-inset-top))] lg:px-4 lg:pb-10 lg:pt-6'>
                 <div
                     key={pathname}
                     className='flex flex-col gap-5 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-200'

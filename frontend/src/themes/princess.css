@@ -26,6 +26,7 @@
 
 html[data-theme='princess'] {
     --stage: 158px;
+    --rest: 100px;
     .page-head p { text-shadow: 0 0 6px #fff, 0 0 12px #fff; }
     .page-head [data-slot='voice'] { width: fit-content; max-width: 100%; margin-top: 8px; padding: 7px 15px; border: 2px solid #ffc4e2; border-radius: 18px 18px 18px 5px; background: #fff; color: #8b2a78; font-weight: 700; text-shadow: none; box-shadow: 0 5px 14px rgb(224 80 160 / 0.2); }
     h1 { font-weight: 400; line-height: 1.35; letter-spacing: 0; padding: 0.1em 0.12em 0.32em 0; margin-bottom: -0.3em;
@@ -65,7 +66,7 @@ html[data-theme='princess'] {
 }
 
 @media (width < 64rem) {
-    html[data-theme='princess'] { --stage: 146px; }
+    html[data-theme='princess'] { --stage: 146px; --rest: 84px; }
 }
 
 html[data-theme='princess'] {

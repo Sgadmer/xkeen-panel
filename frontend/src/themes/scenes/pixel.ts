@@ -235,21 +235,21 @@ const ICONS = {
     note: ['...##', '...#.', '...#.', '.###.', '.##..'],
 }
 
-function flagSheet(flag: string) {
-    const id = 'flag' + flag
-    let image = cache.get(id)
-    if (!image) {
-        const large = sheet(72, 72, ctx => drawFlag(ctx, flag, 36, 38, 64))
-        image = sheet(12, 9, ctx => { ctx.imageSmoothingQuality = 'high'; ctx.drawImage(large, 2, 13, 68, 48, 0, 0, 12, 9) })
-        cache.set(id, image)
-    }
-    return image
+// A «Z» of a sleeper, four points high.
+function snore(ctx: Ctx, x: number, y: number) {
+    ctx.fillRect(x, y, 4, 1); ctx.fillRect(x + 2, y + 1, 1, 1); ctx.fillRect(x + 1, y + 2, 1, 1); ctx.fillRect(x, y + 3, 4, 1)
+}
+
+function smallFlag(flag: string) {
+    const large = sheet(72, 72, ctx => drawFlag(ctx, flag, 36, 38, 64))
+    return sheet(12, 9, ctx => { ctx.imageSmoothingQuality = 'high'; ctx.drawImage(large, 2, 13, 68, 48, 0, 0, 12, 9) })
 }
 
 export default function pixel(): Scene {
     const skyLayer = keep<HTMLCanvasElement>()
     const landLayer = keep<HTMLCanvasElement>()
     const caveLayer = keep<HTMLCanvasElement>()
+    const pennant = keep<HTMLCanvasElement>()
 
     // Everything is counted from the line where the page's blocks begin.
     const plan = (info: Info) => {
@@ -448,7 +448,7 @@ export default function pixel(): Scene {
                 const smoke = (x: number, y: number) => { for (let i = 0; i < 4; i++) { const k = (t * 0.6 + i / 4) % 1; ctx.fillStyle = `rgb(235 235 245 / ${0.6 * (1 - k)})`; ctx.fillRect(Math.round(x + Math.sin(k * 5 + i) * 2 + k * 3), Math.round(y - k * 13), 2 + Math.round(k * 2), 2 + Math.round(k * 2)) } }
                 const banner = (x: number, y: number) => {
                     if (!info.flag) { ctx.fillStyle = '#e04848'; for (let i = 0; i < 9; i++) ctx.fillRect(x + i, y + (Math.floor(i / 3 + beat) % 2), 1, 5); return }
-                    const image = flagSheet(info.flag)
+                    const image = pennant(info.flag, () => smallFlag(info.flag))
                     for (let i = 0; i < 12; i++) ctx.drawImage(image, i, 0, 1, 9, x + i, y + (Math.floor(i / 4 + beat) % 2), 1, 9)
                 }
                 if (info.page === 0) { smoke((info.phone ? left : left + 2) + 18, ground - 23); banner(right - 34 + 16, ground - 31) }
@@ -467,7 +467,7 @@ export default function pixel(): Scene {
                 const catX = info.phone ? at(0.46) : left + 58
                 if (info.page === 0) {
                     ctx.drawImage(cat, catX, ground - cat.height + 1)
-                    if (asleep) { ctx.fillStyle = '#ffffff'; const k = Math.floor(t * 1.5) % 3; ctx.fillRect(catX + 9 + k * 2, ground - 11 - k * 3, 2, 1); ctx.fillRect(catX + 10 + k * 2, ground - 10 - k * 3, 1, 1) }
+                    if (asleep) { ctx.fillStyle = '#ffffff'; const k = Math.floor(t * 1.5) % 3; snore(ctx, catX + 10 + k * 2, ground - 13 - k * 3) }
                 }
 
                 // The tunnel: lanterns, then the postman and his cart.
@@ -531,7 +531,7 @@ export default function pixel(): Scene {
                 ctx.drawImage(sprite('dragon'), right - 50, floor - 15 + breath)
                 ctx.fillStyle = '#ffffff'
                 const k = Math.floor(t * 1.2) % 4
-                ctx.fillRect(right - 53 - k, floor - 14 - k * 3, 3, 1); ctx.fillRect(right - 52 - k, floor - 13 - k * 3, 1, 1); ctx.fillRect(right - 53 - k, floor - 12 - k * 3, 3, 1)
+                snore(ctx, right - 54 - k, floor - 15 - k * 3)
                 for (let i = 0; i < 6; i++) if ((Math.floor(t * 2) + i * 3) % 7 === 0) { const x = Math.floor(hash(i, 51) * W), y = floor - 4 - Math.floor(hash(i, 52) * 10); ctx.fillRect(x, y, 1, 1); ctx.fillRect(x - 1, y + 1, 3, 1); ctx.fillRect(x, y + 2, 1, 1) }
             },
         },

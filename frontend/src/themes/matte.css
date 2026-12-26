@@ -25,6 +25,7 @@
 
 html[data-theme='matte'] {
     --stage: 76px;
+    --rest: 48px;
     .page-head { position: relative; }
     /* The lamps take the right half: what stood there moves under the title. */
     .page-head .items-end > :nth-child(2), .page-head.flex-wrap > :nth-child(2) { position: absolute; left: 0; bottom: -58px; }

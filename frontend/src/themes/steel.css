@@ -23,6 +23,7 @@
 
 html[data-theme='steel'] {
     --stage: 128px;
+    --rest: 104px;
     .page-head p { color: #dfe6eb; text-shadow: 0 1px 3px #0a0d10, 0 0 8px #0a0d10; }
     .page-head [data-slot='voice'] { color: #ffb878; }
     main h2.uppercase { width: fit-content; padding: 4px 14px 4px 22px; border-radius: 3px; color: #eef2f5; letter-spacing: 0.06em; background: radial-gradient(circle at 11px 50%, #aab5be 1.6px, #0c0e10 2.4px, transparent 3.4px), linear-gradient(180deg, #4b545d, #2f363c); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), 0 1px 3px rgb(0 0 0 / 0.6); }
@@ -75,7 +76,7 @@ html[data-theme='steel'] {
 }
 
 @media (width < 64rem) {
-    html[data-theme='steel'] { --stage: 138px; }
+    html[data-theme='steel'] { --stage: 138px; --rest: 80px; }
 }
 
 html[data-theme='steel'][data-effects='on'] {
