@@ -26,6 +26,7 @@
 html[data-theme='matte'] {
     --stage: 112px;
     --rest: 48px;
+    --group: rgb(0 0 0 / 0.2);
     .page-head { position: relative; }
     /* The lamps take the right half: what stood there moves under the title. */
     .page-head .items-end > :nth-child(2), .page-head.flex-wrap > :nth-child(2) { position: absolute; left: 0; bottom: -58px; }
@@ -33,7 +34,7 @@ html[data-theme='matte'] {
     h1 { font-weight: 500; letter-spacing: -0.03em; font-size: 38px; }
     main h2.uppercase { font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 11px; letter-spacing: 0.08em; color: #aeaaa1; }
 
-    :is(.rounded-card, .wide-card, [data-slot='card']) { background: linear-gradient(170deg, #292928, #222221); box-shadow: var(--out); }
+    :is(.rounded-card, .wide-card, [data-slot='card']) { background: linear-gradient(170deg, #343432, #2d2d2b); box-shadow: var(--out); }
     .glass { background: linear-gradient(170deg, #272726, #1f1f1e); border: 0; border-radius: 16px; backdrop-filter: none; box-shadow: var(--out); }
     .glass-tint { background: none; box-shadow: none; }
     button.glass { border-radius: 50%; }

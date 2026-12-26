@@ -422,7 +422,7 @@ export function ServiceRoutesPage() {
                             {change.isPending && change.variables === 'auto-default' ? 'Применяем…' : 'Применить'}
                         </button>
                     </div>}
-                    <section aria-labelledby='ai-group-title' className='rounded-[calc(var(--card-radius)+2px)] border border-tint/30 bg-tint/5 p-3 sm:p-4'>
+                    <section aria-labelledby='ai-group-title' className='rounded-[calc(var(--card-radius)+2px)] border border-tint/30 bg-(--group) p-3 sm:p-4'>
                         <header className='mb-4 px-1'>
                             <h2 id='ai-group-title' className='flex items-center gap-2 text-lg font-semibold'><IconShield aria-hidden className='size-5 text-tint' /> AI и аналитика</h2>
                             <p className='mt-2 max-w-5xl text-sm leading-relaxed text-foreground/90'>{aiExitCount === aiServiceIds.length
