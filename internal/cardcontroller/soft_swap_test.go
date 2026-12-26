@@ -1,10 +1,6 @@
 package cardcontroller
 
 import (
-	"context"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -13,7 +9,7 @@ import (
 
 func TestReplacedWorkerRecognisesOnlyAReissue(t *testing.T) {
 	a, b, pool := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
-	w1, w2 := strings.Repeat("1", 64), strings.Repeat("2", 64)
+	w1 := strings.Repeat("1", 64)
 	cases := []struct {
 		name                          string
 		before, after, previous, want string
@@ -21,14 +17,15 @@ func TestReplacedWorkerRecognisesOnlyAReissue(t *testing.T) {
 		worker                        string
 	}{
 		{"server found again under new keys", a, b, nodePrefix + a, nodePrefix + b, false, a},
-		{"pool with a new worker for its members", pool, pool, nodePrefix + pool + "-" + w1, nodePrefix + pool + "-" + w2, true, w1},
+		// A pool is one group whatever its members: never a reissue.
+		{"pool keeps its group", pool, pool, nodePrefix + pool, nodePrefix + pool, true, ""},
 		{"nothing changed", a, a, nodePrefix + a, nodePrefix + a, false, ""},
 		{"the card was blocked before", a, b, "REJECT", nodePrefix + b, false, ""},
 		{"the new server is not available", a, b, nodePrefix + a, "REJECT", false, ""},
 		{"direct route", a, directTarget, nodePrefix + a, "DIRECT", false, ""},
 		{"the group pointed at another server", a, b, nodePrefix + w1, nodePrefix + b, false, ""},
-		{"another pool was chosen", a, pool, nodePrefix + a, nodePrefix + pool + "-" + w2, true, ""},
-		{"a pool endpoint of another pool", pool, pool, nodePrefix + a + "-" + w1, nodePrefix + pool + "-" + w2, true, ""},
+		{"another pool was chosen", a, pool, nodePrefix + a, nodePrefix + pool, true, ""},
+		{"a different group under the same pool", pool, pool, nodePrefix + a, nodePrefix + pool, true, ""},
 		{"an unprotected route behind a fallback group", a, b, failoverPrefix + "x", failoverPrefix + "y", false, ""},
 		{"no saved choice", "", b, nodePrefix + a, nodePrefix + b, false, ""},
 	}
@@ -62,38 +59,15 @@ func TestRetiredWorkerLivesWhileItsConnectionsDo(t *testing.T) {
 	}
 }
 
-func TestRetiredWorkersAreCapped(t *testing.T) {
-	c := &Controller{retireSweep: true}
-	for i := 0; i < maxRetired; i++ {
-		c.retire(strings.Repeat(string(rune('a'+i)), 4), "endpoint")
-	}
-	prefix := nodePrefix + allPoolID + "-"
-	prev, next := prefix+strings.Repeat("1", 64), prefix+strings.Repeat("2", 64)
-	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"connections":[{"chains":["endpoint"]},{"chains":[%q]}]}`, prev)
-	}))
-	defer api.Close()
-	assign := map[string]string{defaultID: allPoolID}
-	p := profile{assigned: assign, api: coreAPI{base: api.URL, client: api.Client()}}
-	room := func() bool {
-		return c.blockedSwap(context.Background(), p, p, assign, map[string]string{cardPrefix + defaultID: next}, map[string]selector{cardPrefix + defaultID: {Now: prev}}) == nil
-	}
-	if room() || len(c.retired) != maxRetired || !c.retired["aaaa"].endpoints["endpoint"] {
-		t.Fatal("a fifth busy pool must wait, not evict the oldest stream")
-	}
-	delete(c.retired, "aaaa")
-	if !room() {
-		t.Fatal("a released slot did not let the automatic refresh proceed")
-	}
-}
-
-func TestRetiredPoolKeepsProxyAndDependenciesUntilLastConnection(t *testing.T) {
+// A server found again under new keys behind the same exit proxy keeps its
+// open connections through the old proxy adapter and its fallback, never
+// through DIRECT, and only until the last of them ends.
+func TestReissuedServerKeepsProxyUntilLastConnection(t *testing.T) {
 	w1, w2 := strings.Repeat("1", 64), strings.Repeat("2", 64)
-	prefix := nodePrefix + allPoolID + "-"
-	c := &Controller{retireSweep: true, poolDeps: map[string][]string{w1: {"provider-profile"}}}
+	c := &Controller{retireSweep: true}
 	build := func(worker, generation string) (profile, string, string) {
-		p := profile{assigned: map[string]string{"openai": allPoolID}, isp: ISPSettings{Generation: generation}}
-		hop := prefix + worker
+		p := profile{assigned: map[string]string{"openai": worker}, isp: ISPSettings{Generation: generation}}
+		hop := nodePrefix + worker
 		node := p.ispAdapter(hop)
 		primary := str(node["name"])
 		group := ispTag(ispFallbackPrefix, primary, hop)
@@ -106,24 +80,23 @@ func TestRetiredPoolKeepsProxyAndDependenciesUntilLastConnection(t *testing.T) {
 	next, after, replacement := build(w2, "one")
 	other, wrong, _ := build(w2, "other")
 	if c.retainRoute(other, old, old.assigned, "openai", before, wrong) ||
-		c.retainRoute(next, old, old.assigned, "openai", before, prefix+w2) ||
+		c.retainRoute(next, old, old.assigned, "openai", before, nodePrefix+w2) ||
 		c.retainRoute(next, old, old.assigned, "openai", before, "REJECT") ||
 		c.retainRoute(next, old, old.assigned, "openai", group, after) {
 		t.Fatal("a changed exit, reserve policy or block was retained")
 	}
 	if !c.retainRoute(next, old, old.assigned, "openai", before, after) ||
 		!c.retainRoute(next, old, old.assigned, "openai", group, replacement) {
-		t.Fatal("a verified pool behind the same ISP should drain")
+		t.Fatal("a reissued server behind the same exit proxy should drain")
 	}
 	chain := []string{before, group, cardPrefix + "openai"}
-	if !c.retainedPrimary(chain, group) || c.retainedPrimary([]string{"DIRECT", group}, group) || c.retainedPrimary([]string{prefix + w1, group}, group) {
+	if !c.retainedPrimary(chain, group) || c.retainedPrimary([]string{"DIRECT", group}, group) || c.retainedPrimary([]string{nodePrefix + w1, group}, group) {
 		t.Fatal("only the old protected primary should be exempt from fallback cleanup")
 	}
-	later := time.Now().Add(24 * time.Hour)
-	if ids := c.stillUsed([][]string{chain}, true, later); !slices.Contains(ids, w1) || !slices.Contains(ids, "provider-profile") {
-		t.Fatalf("ongoing stream lost its pool or profile after 30 minutes: %v", ids)
+	if ids := c.stillUsed([][]string{chain}, true, time.Now()); !slices.Contains(ids, w1) {
+		t.Fatalf("ongoing stream lost its route: %v", ids)
 	}
-	if len(c.stillUsed(nil, true, later)) != 0 || len(c.retired) != 0 {
-		t.Fatal("unused pool still running")
+	if len(c.stillUsed(nil, true, time.Now())) != 0 || len(c.retired) != 0 {
+		t.Fatal("an unused route is still retained")
 	}
 }

@@ -50,7 +50,8 @@ func TestGuardEventsRequireOwnedProtectedAttempt(t *testing.T) {
 		}},
 		{name: "healthy route not evidence", level: "info", line: strings.ReplaceAll(rejection, "[REJECT]", "[US node]")},
 		{name: "foreign prefix cannot forge owner", level: "info", line: strings.ReplaceAll(rejection, "guard-openai", "guard-openai-other")},
-		{name: "disabled service", level: "warning", line: warning, change: func(p *profile) {
+		// Strict routing: a legacy per-card "off" is ignored, the card is protected.
+		{name: "legacy disabled service stays protected", level: "warning", line: warning, want: "connection_error", change: func(p *profile) {
 			p.doc[killSwitchKey] = map[string]interface{}{"enabled": true, "services": map[string]interface{}{"openai": "off"}}
 		}},
 		{name: "manual direct", level: "warning", line: warning, change: func(p *profile) { p.assigned["openai"] = directTarget }},

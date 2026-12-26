@@ -18,7 +18,8 @@ func TestDomainPlanRenderedRoutes(t *testing.T) {
 	for _, global := range []bool{false, true} {
 		a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
 		worker := func(key string, port int) cardEndpoint {
-			return cardEndpoint{name: nodePrefix + key, CardProxy: xkeen.CardProxy{Port: port, UUID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", Fingerprint: strings.Repeat("c", 64)}}
+			return cardEndpoint{name: nodePrefix + key, CardProxy: xkeen.CardProxy{Port: port, UUID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", Fingerprint: strings.Repeat("c", 64)},
+				listener: routeListener{Name: serviceListenerName(key), Node: nodePrefix + key, Port: port + 100, Password: fixtureEntrancePassword}}
 		}
 		p := profile{doc: map[string]any{
 			protectedRoutingKey: protectedModeFixture(t), serviceListsKey: analyticsSnapshot(t, dir),

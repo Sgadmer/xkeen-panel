@@ -9,7 +9,6 @@ import {
 } from '@tabler/icons-react'
 import { Group, PageTitle, Row } from '@/components/ios'
 import { RouterActivity } from '@/components/routerActivity'
-import { ProtectionWarning } from '@/components/protectionWarning'
 import { useLogs, usePool, useStatus } from '@/hooks/usePanelData'
 import { useXkeenRestart } from '@/hooks/useXkeenRestart'
 import { api } from '@/lib/api'
@@ -45,9 +44,8 @@ export function DiagnosticsPage() {
     const pool = usePool().data
     const logs = useLogs().data ?? []
     const [confirming, setConfirming] = useState<
-        'restart' | 'stop' | 'pool' | null
+        'restart' | 'pool' | null
     >(null)
-    const [stopping, setStopping] = useState(false)
     const logRef = useRef<HTMLDivElement>(null)
 
     useEffect(() => {
@@ -73,10 +71,6 @@ export function DiagnosticsPage() {
         mutationFn: () => api.post('/api/xkeen/start'),
         onSettled: settle,
     })
-    const stop = useMutation({
-        mutationFn: () => api.post('/api/xkeen/stop'),
-        onSettled: settle,
-    })
     const selftest = useMutation({
         mutationFn: () => api.post<SelfTestResult>('/api/xkeen/selftest'),
     })
@@ -92,7 +86,7 @@ export function DiagnosticsPage() {
         onSettled: settle,
     })
 
-    const confirm = (action: 'restart' | 'stop' | 'pool', run: () => void) => {
+    const confirm = (action: 'restart' | 'pool', run: () => void) => {
         if (confirming === action) {
             run()
             setConfirming(null)
@@ -106,7 +100,7 @@ export function DiagnosticsPage() {
     const proxyVerdict: Verdict =
         !checked || !s?.proxy_checked ? 'unknown' : s.connected ? 'ok' : 'bad'
     const busy =
-        s?.restarting || restart.pending || start.isPending || stop.isPending
+        s?.restarting || restart.pending || start.isPending
     const isPool = pool?.mode === 'pool'
     const sync = poolAction.data
 
@@ -121,13 +115,6 @@ export function DiagnosticsPage() {
                 }
             />
 
-            {stopping && <ProtectionWarning title='Остановить прокси?' confirmLabel='Остановить прокси'
-                busy={stop.isPending} error={stop.error?.message}
-                onCancel={() => { setStopping(false); stop.reset() }}
-                onConfirm={() => { stop.mutateAsync().then(() => setStopping(false), () => {}) }}>
-                <p>VPN перестанет работать для всех устройств. Пока прокси остановлен, роутер не направляет трафик в VPN: сайты и приложения будут открываться <strong className='text-foreground'>напрямую</strong>, с домашнего адреса.</p>
-                <p className='text-muted-foreground'>Если защита сервисов не позволяет остановку, панель откажет и ничего не изменит.</p>
-            </ProtectionWarning>}
             <div className='grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start'>
                 <div className='flex flex-col gap-5'>
                     {s?.core === 'mihomo' && <Group title='Проверка соединения'
@@ -167,7 +154,7 @@ export function DiagnosticsPage() {
                     >
                         <Check
                             verdict={proxyVerdict}
-                            label={s?.selective ? 'VPN для адресов из Re:filter' : 'VPN для остальных сайтов'}
+                            label={s?.selective ? 'VPN для адресов из Re:filter' : 'VPN для неопознанного трафика'}
                             detail={
                                 s?.current_server === 'DIRECT' && !s.proxy_checked ? 'Прямое подключение' :
                                 s?.connected && s.latency_ms > 0
@@ -218,7 +205,7 @@ export function DiagnosticsPage() {
                                 <span role='alert' className='text-destructive'>{start.error.message}</span>
                             ) : s?.held && !busy ? (
                                 <span role='alert' className='text-destructive'>
-                                    Интернет на устройствах приостановлен: XKeen не запустился, а kill switch включён. Перезапустите XKeen.
+                                    Интернет на устройствах приостановлен: XKeen не запустился, а защита не выпускает трафик напрямую. Перезапустите XKeen.
                                 </span>
                             ) : selftest.data ? (
                                 <span
@@ -252,21 +239,15 @@ export function DiagnosticsPage() {
                             onClick={() => selftest.mutate()}
                             disabled={selftest.isPending}
                         />
-                        {s && !s.process_unknown && !s.restarting && (s.xray_running === false ? (
+                        {/* The core is never stopped from the panel: only started or restarted. */}
+                        {s && !s.process_unknown && !s.restarting && s.xray_running === false && (
                             <Row
-                                label='Запустить прокси'
+                                label='Запустить XKeen'
                                 tone='tint'
                                 onClick={() => start.mutate()}
                                 disabled={busy}
                             />
-                        ) : (
-                            <Row
-                                label='Остановить прокси'
-                                tone='destructive'
-                                onClick={() => { stop.reset(); setStopping(true) }}
-                                disabled={busy}
-                            />
-                        ))}
+                        )}
                     </Group>
 
                     <Group

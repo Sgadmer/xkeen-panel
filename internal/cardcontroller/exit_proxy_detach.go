@@ -44,11 +44,14 @@ func (c *Controller) replaceAndRemove(ctx context.Context, before profile, file 
 	}
 	next := card.Endpoint.on(before.isp, card.ID)
 	observation, err := c.checkSwitchCandidate(ctx, before, next)
-	if err != nil {
-		return ExitProxyCards{}, err
+	if err == nil && observation.IP == "" {
+		err = errExitProxyUnreachable
 	}
-	if observation.IP == "" {
-		return ExitProxyCards{}, errExitProxyUnreachable
+	// The probe goes through one VPN server. If that one does not suit the
+	// new proxy, a server found for it is enough: the pool starts on it.
+	checked := err == nil
+	if !checked && !c.provenCandidate(exitEndpoint(next)) {
+		return ExitProxyCards{}, err
 	}
 	if err = ctx.Err(); err != nil {
 		return ExitProxyCards{}, err
@@ -107,7 +110,9 @@ func (c *Controller) replaceAndRemove(ctx context.Context, before profile, file 
 	if err = confirmSelectedExit(ctx, after); err != nil {
 		return rollback(err)
 	}
-	card.Check = cardCheck(observation, nil)
+	if checked {
+		card.Check = cardCheck(observation, nil)
+	}
 	remaining := exitCardsFile{Cards: make([]savedExitCard, 0, len(file.Cards)-1)}
 	for _, entry := range file.Cards {
 		if entry.ID != before.isp.Generation {
@@ -138,7 +143,7 @@ func confirmSelectedExit(ctx context.Context, p profile) error {
 	for _, raw := range list(p.doc["proxy-groups"]) {
 		group := object(raw)
 		name := str(group["name"])
-		if !strings.HasPrefix(name, cardPrefix) {
+		if !strings.HasPrefix(name, cardPrefix) || strings.HasPrefix(name, deviceGroup) {
 			continue
 		}
 		members := namesOf(group["proxies"])

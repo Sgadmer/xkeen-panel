@@ -159,10 +159,11 @@ func PruneIdleCardPools(rt Runtime, keep map[string]bool) error {
 	return pruneServiceProfiles(worker, keep, true)
 }
 
+// CheckCardServersHTTPS checks servers with the router's own core: a
+// temporary Mihomo when the router runs Mihomo, otherwise a temporary Xray.
 func CheckCardServersHTTPS(rt Runtime, servers []models.Server, options ProbeOptions) ([]models.Server, error) {
-	worker, err := cardWorkerRuntime(rt)
-	if err != nil {
-		return nil, err
+	if rt.Core == CoreMihomo {
+		return CheckServersMihomo(rt.CoreBin, servers, options)
 	}
-	return CheckServersHTTPS(worker, servers, options)
+	return CheckServersHTTPS(rt, servers, options)
 }

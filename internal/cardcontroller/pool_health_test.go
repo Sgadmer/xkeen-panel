@@ -76,7 +76,7 @@ func TestPoolCarriesTrafficThroughTheBestNumber(t *testing.T) {
 		members := map[poolWorker][]string{w: c.storePoolPings(w, observed, tried, targets.lookup(servers))}
 		c.poolTried = tried
 		var pinned []string
-		c.pinBestMembers(context.Background(), []poolWorker{w}, members, targets.lookup(servers), func(_ context.Context, _ xkeen.Runtime, _ string, _ int, member string) error {
+		c.pinBestMembers(context.Background(), []poolWorker{w}, members, targets.lookup(servers), func(_ context.Context, _ poolWorker, member string) error {
 			pinned = append(pinned, member)
 			return nil
 		})

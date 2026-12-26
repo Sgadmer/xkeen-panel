@@ -63,7 +63,7 @@ type Device struct {
 // an explicit policy wins, `conform` and unregistered devices take the
 // segment's default, and a registered device with neither uses the main
 // connection.
-func Devices(hosts []Host, cfg HotspotConfig, xkeenPolicy string) []Device {
+func Devices(hosts []Host, cfg HotspotConfig, vpnPolicies ...string) []Device {
 	configured := make(map[string]int, len(cfg.Host))
 	for i, h := range cfg.Host {
 		configured[h.MAC] = i
@@ -90,7 +90,7 @@ func Devices(hosts []Host, cfg HotspotConfig, xkeenPolicy string) []Device {
 			}
 		}
 
-		d.VPN = xkeenPolicy != "" && d.Policy == xkeenPolicy
+		d.VPN = inPolicies(d.Policy, vpnPolicies)
 		devices = append(devices, d)
 	}
 
@@ -105,9 +105,21 @@ func Devices(hosts []Host, cfg HotspotConfig, xkeenPolicy string) []Device {
 }
 
 // NewDevicesVPN reports whether devices joining the segment land in the policy.
-func (cfg HotspotConfig) NewDevicesVPN(xkeenPolicy string) bool {
+func (cfg HotspotConfig) NewDevicesVPN(vpnPolicies ...string) bool {
 	for _, p := range cfg.Policy {
-		if p.Policy == xkeenPolicy && xkeenPolicy != "" {
+		if inPolicies(p.Policy, vpnPolicies) {
+			return true
+		}
+	}
+	return false
+}
+
+func inPolicies(name string, list []string) bool {
+	if name == "" {
+		return false
+	}
+	for _, p := range list {
+		if p == name {
 			return true
 		}
 	}
@@ -160,14 +172,14 @@ const HomeSegment = "Bridge0"
 // SetNewDevicesVPN sets the policy a segment hands to devices that follow it:
 // unregistered ones and those marked `conform`. Turning it off clears every
 // segment that defaults to the policy, so none keeps pulling devices in.
-func (c *Client) SetNewDevicesVPN(cfg HotspotConfig, on bool, policy string) error {
+func (c *Client) SetNewDevicesVPN(cfg HotspotConfig, on bool, policy string, also ...string) error {
 	if on {
 		if err := c.post("ip/hotspot/policy", map[string]interface{}{"interface": HomeSegment, "policy": policy}); err != nil {
 			return err
 		}
 	} else {
 		for _, p := range cfg.Policy {
-			if p.Policy != policy {
+			if p.Policy != policy && !inPolicies(p.Policy, also) {
 				continue
 			}
 			if err := c.post("ip/hotspot/policy", map[string]interface{}{"interface": p.Interface, "no": true}); err != nil {

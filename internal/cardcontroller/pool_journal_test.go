@@ -9,7 +9,6 @@ import (
 
 	"xkeen-panel/internal/models"
 	"xkeen-panel/internal/trafficlog"
-	"xkeen-panel/internal/xkeen"
 )
 
 func TestPoolSwitchJournalUsesConfirmedMembers(t *testing.T) {
@@ -30,7 +29,7 @@ func TestPoolSwitchJournalUsesConfirmedMembers(t *testing.T) {
 	round := func(observed string, fail bool) {
 		t.Helper()
 		workers := []poolWorker{w}
-		best := c.pinBestMembers(context.Background(), workers, map[poolWorker][]string{w: {"a", "b"}}, lookup, func(context.Context, xkeen.Runtime, string, int, string) error {
+		best := c.pinBestMembers(context.Background(), workers, map[poolWorker][]string{w: {"a", "b"}}, lookup, func(context.Context, poolWorker, string) error {
 			if fail {
 				return errors.New("test refusal")
 			}

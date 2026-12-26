@@ -37,6 +37,7 @@ type Server struct {
 	preparing  chan struct{}
 	policy     Policy
 	limits     capacity
+	shared     shared
 	pending    chan struct{}
 }
 
@@ -62,7 +63,7 @@ func validSource(addr netip.Addr, local []netip.Prefix) bool {
 // Listen requires both address families and transports. No socket is exposed
 // before its device binding is installed. Cancel ctx or call Close to stop.
 func Listen(ctx context.Context, iface string, port int, resolve resolver, options ...Policy) (*Server, error) {
-	if iface == "" || port < 1 || port > 65535 || len(options) > 1 || (resolve == nil && (len(options) == 0 || options[0].Plan == nil)) {
+	if iface == "" || port < 1 || port > 65535 || len(options) > 1 || (resolve == nil && (len(options) == 0 || options[0].Plan == nil && options[0].PlanFor == nil)) {
 		return nil, errors.New("не заданы параметры DNS для локальной сети")
 	}
 	config, err := deviceConfig(iface)
@@ -89,7 +90,15 @@ func Listen(ctx context.Context, iface string, port int, resolve resolver, optio
 		func(a netip.Addr) bool { return validSource(a, local) }, resolve, options...)
 }
 
-// Only package tests pass loopback addresses, an unbound config and port zero.
+// ListenLocal serves programs on the router itself, on 127.0.0.1 only.
+func ListenLocal(ctx context.Context, port int, policy Policy) (*Server, error) {
+	if port < 1 || port > 65535 || policy.Plan == nil {
+		return nil, errors.New("не заданы параметры служебного DNS")
+	}
+	return listen(ctx, net.ListenConfig{}, []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1})}, port, netip.Addr.IsLoopback, nil, policy)
+}
+
+// Only ListenLocal and package tests pass loopback addresses and an unbound config.
 func listen(parent context.Context, config net.ListenConfig, hosts []netip.Addr, port int, allow func(netip.Addr) bool, resolve resolver, options ...Policy) (*Server, error) {
 	ctx, cancel := context.WithCancel(parent)
 	s := &Server{ctx: ctx, cancel: cancel, allow: allow, resolve: resolve, tcpClients: make(chan struct{}, maxClients), preparing: make(chan struct{}, 2*maxClients), pending: make(chan struct{}, maxClients)}
@@ -164,7 +173,7 @@ func (s *Server) serveUDP(pc *net.UDPConn) {
 		case s.preparing <- struct{}{}:
 			packet := append([]byte(nil), buf[:n]...)
 			s.wg.Go(func() {
-				reply := s.answer(q, packet, true)
+				reply := s.answer(q, packet, true, client.Addr())
 				_, _ = pc.WriteToUDPAddrPort(reply, client)
 			})
 		default:
@@ -203,6 +212,7 @@ func (s *Server) serveTCP(ln *net.TCPListener) {
 
 func (s *Server) handleTCP(conn *net.TCPConn) {
 	var prefix [2]byte
+	client := conn.RemoteAddr().(*net.TCPAddr).AddrPort().Addr()
 	for i := 0; i < 64 && s.ctx.Err() == nil; i++ {
 		if conn.SetReadDeadline(time.Now().Add(idleTimeout)) != nil {
 			return
@@ -225,7 +235,7 @@ func (s *Server) handleTCP(conn *net.TCPConn) {
 		if !ok {
 			return
 		}
-		reply := s.answer(q, packet, false)
+		reply := s.answer(q, packet, false, client)
 		binary.BigEndian.PutUint16(prefix[:], uint16(len(reply)))
 		if conn.SetWriteDeadline(time.Now().Add(writeTimeout)) != nil {
 			return
@@ -242,21 +252,32 @@ func (s *Server) handleTCP(conn *net.TCPConn) {
 // The socket budget, classification workers and upstream calls are separate.
 // No slow network call can hold a classification slot. A callback ignoring
 // cancellation keeps its reservation until it actually returns.
-func (s *Server) answer(q question, packet []byte, udp bool) []byte {
+func (s *Server) answer(q question, packet []byte, udp bool, client netip.Addr) []byte {
 	start := time.Now()
-	route, ok := s.reserve(q.name)
+	route, ok := s.reserve(q.name, client)
 	if udp {
 		<-s.preparing
 	}
-	if !ok && route.Kind != Unknown {
-		route, ok = s.wait(q.name, route)
+	wire := q.upstreamPacket(packet)
+	key := flightKey(route, wire)
+	other, own := s.shared.join(key, ok)
+	if other == nil && !ok && route.Kind != Unknown {
+		route, ok = s.wait(q.name, route, client)
+		key = flightKey(route, wire)
+		other, own = s.shared.join(key, ok)
+	}
+	if other != nil {
+		if ok {
+			s.release(route)
+		}
+		return s.follow(other, q, route, packet, udp, start)
 	}
 	if !ok {
 		issue := Overload
 		if route.Resolve == nil {
 			issue = NoRoute
 		}
-		s.record(route.Kind, issue, time.Since(start))
+		s.finish(q, route, issue, time.Since(start))
 		return q.failure(packet)
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, resolveTimeout)
@@ -273,9 +294,11 @@ func (s *Server) answer(q question, packet []byte, udp bool) []byte {
 				res = result{issue: Upstream}
 			}
 			s.release(route)
+			if own != nil {
+				s.shared.land(key, own, res.b, res.issue)
+			}
 			done <- res
 		}()
-		wire := q.upstreamPacket(packet)
 		if route.Cache != nil {
 			if hit := route.Cache.Get(route.Key, wire, time.Now()); hit != nil {
 				res = result{b: hit, issue: Cached}
@@ -310,7 +333,7 @@ func (s *Server) answer(q question, packet []byte, udp bool) []byte {
 	select {
 	case res := <-done:
 		if ctx.Err() == nil {
-			s.record(route.Kind, res.issue, time.Since(start))
+			s.finish(q, route, res.issue, time.Since(start))
 			if res.b == nil {
 				return q.failure(packet)
 			}
@@ -322,7 +345,7 @@ func (s *Server) answer(q question, packet []byte, udp bool) []byte {
 	case <-ctx.Done():
 	}
 	if s.ctx.Err() == nil {
-		s.record(route.Kind, Timeout, time.Since(start))
+		s.finish(q, route, Timeout, time.Since(start))
 	}
 	return q.failure(packet)
 }

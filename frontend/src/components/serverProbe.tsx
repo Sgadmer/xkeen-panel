@@ -16,9 +16,6 @@ export function ProbeStatus({ probes, className, showError = true }: {
 }) {
     return <>
         {showError && probes.error && <p role='alert' className={cn('text-sm text-destructive', className)}>{probes.error}</p>}
-        {probes.poolUpdatePending && <p role='status' className={cn('text-sm text-muted-foreground', className)}>
-            Обновление пула ожидает завершения активных соединений
-        </p>}
     </>
 }
 

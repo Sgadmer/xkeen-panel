@@ -41,6 +41,10 @@ type MultiPool struct {
 	MemberCount   int `json:"member_count" yaml:"-"`
 	EligibleCount int `json:"eligible_count" yaml:"-"`
 	limit         int
+	// compatOf is the pool behind a proxy twin (see compatPoolID).
+	compatOf string
+	// exitCard is set for the twin of a device's own proxy.
+	exitCard string
 }
 
 func readPools(doc map[string]interface{}) ([]MultiPool, error) {
@@ -78,15 +82,16 @@ type poolNode struct {
 func (c *Controller) poolNodes(servers []models.Server) []poolNode {
 	filter := c.avoidCountries != nil && len(c.avoidCountries()) > 0
 	nodes := make([]poolNode, 0, len(servers))
-	// A provider's mode competes like any server, by its check and its
-	// location, and joins a pool through its own worker (see apply). It needs
-	// a passed check first: a mode is a whole config, and one the panel never
-	// saw working may have nothing to start.
+	// Only servers the core carries exactly join a pool. A provider's whole
+	// Xray config (a "mode") is not a server the core can carry.
 	for _, s := range servers {
-		if len(s.RawProfile) != 0 && (s.ProbeKind != "https" || s.Latency <= 0) {
+		if len(s.RawProfile) != 0 {
 			continue
 		}
 		id := xkeen.ServiceTargetID(s)
+		if id != "" && !c.coreCarries(s, id) {
+			continue
+		}
 		// Each subscription labels its own locations. Deduplicate only after
 		// applying this entry's country and the requested pool's scope.
 		allowed := id != "" && (!filter || c.autoAllowed != nil && c.autoAllowed(s))
@@ -136,7 +141,13 @@ func (pool *MultiPool) members(nodes []poolNode) []models.Server {
 		explicit[ref] = true
 	}
 	limit := xkeen.MaxMultiPoolMembers
-	if pool.ID == allPoolID {
+	// A proxy twin takes its pool's servers by the same rules, with a limit
+	// of its own: it searches wider than the pool, among compatCandidates.
+	base := pool.ID
+	if pool.compatOf != "" {
+		base = pool.compatOf
+	}
+	if base == allPoolID || pool.compatOf != "" {
 		limit = normalizeAutoLimit(pool.limit)
 	}
 	// A server the router got no answer from goes to the back of «Все локации»
@@ -144,10 +155,10 @@ func (pool *MultiPool) members(nodes []poolNode) []models.Server {
 	// bad minute of the internet can never shrink or empty the pool.
 	for _, lastResort := range []bool{false, true} {
 		for _, n := range nodes {
-			if silent := n.silent && pool.ID == allPoolID; silent != lastResort {
+			if silent := n.silent && base == allPoolID; silent != lastResort {
 				continue
 			}
-			if !n.allowed || seen[n.id] || probeRank(n.server) == 2 && pool.ID == allPoolID {
+			if !n.allowed || seen[n.id] || probeRank(n.server) == 2 && base == allPoolID {
 				continue
 			}
 			member := memberKey(n)
@@ -216,6 +227,21 @@ func (c *Controller) PoolMemberIDs() []int {
 }
 
 func (p profile) pool(id string) *MultiPool {
+	if pool := p.ownPool(id); pool != nil {
+		return pool
+	}
+	base := p.compatBase(id)
+	if base == "" {
+		return nil
+	}
+	twin := *p.ownPool(base)
+	twin.ID, twin.Name, twin.compatOf, twin.limit = id, compatPoolName, base, compatCandidates
+	twin.exitCard = p.deviceTwins()[id].card
+	return &twin
+}
+
+// ownPool finds a pool the owner or the panel defined, not a proxy twin.
+func (p profile) ownPool(id string) *MultiPool {
 	for i := range p.pools {
 		if p.pools[i].ID == id {
 			return &p.pools[i]
@@ -234,14 +260,18 @@ func (p profile) pool(id string) *MultiPool {
 }
 
 func (p profile) endpointName(id, name string) bool {
-	if p.pool(id) == nil {
-		return name == nodePrefix+id
+	twin := validHash(id) && p.ownPool(id) != nil && name == nodePrefix+compatPoolID(id)
+	if twin {
+		// The pool's proxy twin is its endpoint on the way to the proxy.
+		id = compatPoolID(id)
 	}
-	generation, ok := strings.CutPrefix(name, nodePrefix+id+"-")
-	if !ok || !validHash(generation) {
+	if name != nodePrefix+id {
 		return false
 	}
-	for _, raw := range list(p.doc["proxies"]) {
+	if !twin && p.pool(id) == nil {
+		return true
+	}
+	for _, raw := range list(p.doc["proxy-groups"]) {
 		if str(object(raw)["name"]) == name {
 			return true
 		}
@@ -318,7 +348,7 @@ func (c *Controller) EditMultiPool(ctx context.Context, id string, spec *PoolSpe
 	var result MultiPool
 	if spec == nil {
 		if used {
-			return result, errors.New("сначала смените этот мультипул в маршрутах сервисов или для остальных сайтов")
+			return result, errors.New("сначала смените этот мультипул в маршрутах сервисов или для неопознанного трафика")
 		}
 		p.pools = slices.DeleteFunc(p.pools, func(item MultiPool) bool { return item.ID == id })
 	} else {

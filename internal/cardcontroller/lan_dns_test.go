@@ -21,6 +21,7 @@ func TestLANPolicyUsesAssignedWorkerAndNoDirectFallback(t *testing.T) {
 	p := profile{assigned: map[string]string{defaultID: key, "github": key, "steam": directTarget, "youtube": key}, isp: proxy,
 		doc: map[string]interface{}{
 			"proxies":      []interface{}{node, isp},
+			"listeners":    []interface{}{routeListener{Name: serviceListenerName(key), Node: worker, Port: 12346, Password: fixtureEntrancePassword}.entry()},
 			"proxy-groups": []interface{}{build(defaultID, exit), build("github", worker), build("steam", "DIRECT"), build("youtube", "REJECT"), build("exclusion-vpn", worker)},
 			"rules":        []string{"DOMAIN,keep.example,DIRECT", "DOMAIN-SUFFIX,allowed.example,DIRECT", "DOMAIN-SUFFIX,only-vpn.example," + exclusionVPNGroup, "DOMAIN-SUFFIX,service.example,XKP-card-github", "DOMAIN,game.example,XKP-card-steam", "DOMAIN,blocked.example,XKP-card-youtube", "MATCH,XKP-card-default", "DOMAIN,secret.example,DIRECT"},
 			lanDNSKey:      map[string]interface{}{"panel": "panel.test"},
@@ -39,6 +40,21 @@ func TestLANPolicyUsesAssignedWorkerAndNoDirectFallback(t *testing.T) {
 	if pair := p.pathTargets(live); pair.exit != "" {
 		t.Fatal("unsafe probe")
 	}
+	// Without the card's private entrance there is no DNS path at all:
+	// names are refused, never resolved directly.
+	entrances := p.doc["listeners"]
+	delete(p.doc, "listeners")
+	bare, err := (&lanDNSAssets{}).compile(t.TempDir(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"unallowed.example", "service.example", "only-vpn.example"} {
+		if got := bare.target(name); got != "" {
+			t.Errorf("without an entrance %q resolved via %q", name, got)
+		}
+	}
+	bare.close()
+	p.doc["listeners"] = entrances
 	plan, err := (&lanDNSAssets{}).compile(t.TempDir(), p)
 	if err != nil {
 		t.Fatal(err)

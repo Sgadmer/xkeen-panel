@@ -15,17 +15,15 @@ const (
 
 // A per-service exception applies to both legs. An old profile can still have
 // a separate proxy flag until the first edit of the common switch.
+//
+// Strict routing: with a configured proxy the exit is always strict — there is
+// no "proxy, then VPN only" reserve group. Only an explicit owner choice made
+// when removing the proxy (Vacant, not waiting) sends its cards via VPN only.
 func (p profile) strictExit(id string, policy KillSwitch) bool {
 	if p.isp.waiting() {
 		return true
 	}
-	if p.isp.Vacant {
-		return false
-	}
-	if knownCard(id) && p.isp.IndividualModes {
-		return policy.Protects(id)
-	}
-	return p.isp.KillSwitch
+	return !p.isp.Vacant
 }
 
 // Save a single decision for both the core and its exit proxy. Never turn
@@ -125,6 +123,25 @@ func (s ISPSettings) changeModes(modes map[string]string) (ISPSettings, error) {
 	if s.waiting() || (!s.Configured() && !s.Vacant) {
 		return s, errors.New("сначала выберите прокси или возобновите подключения без него")
 	}
+	return s.withModes(modes)
+}
+
+// leavePause sends single cards through the VPN alone while the others keep
+// waiting for a proxy. Only the owner's explicit choice in the card asks for
+// it; an ordinary change of a mode never ends a pause.
+func (s ISPSettings) leavePause(modes map[string]string) (ISPSettings, error) {
+	if !s.waiting() || len(modes) == 0 {
+		return s, errors.New("нет приостановленных подключений")
+	}
+	for _, mode := range modes {
+		if mode != exitVPN {
+			return s, errors.New("пока прокси не выбран, карточку можно перевести только на VPN")
+		}
+	}
+	return s.withModes(modes)
+}
+
+func (s ISPSettings) withModes(modes map[string]string) (ISPSettings, error) {
 	s = s.individual()
 	for id, mode := range modes {
 		if !knownCard(id) {

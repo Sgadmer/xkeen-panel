@@ -2,7 +2,6 @@ package cardcontroller
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"os"
 	"slices"
@@ -18,6 +17,13 @@ const (
 	exitSuccessAge = 5 * time.Minute
 	exitFailureAge = 2 * time.Minute
 	exitProbeGap   = 15 * time.Second
+	// exitCheckBatch members are checked through the exit proxy at once: the
+	// active one and its reserves. Small enough for a proxy account that
+	// limits parallel connections, large enough that a pool of eight is
+	// searched in two rounds instead of seven.
+	exitCheckBatch = 4
+	// exitRetryCap bounds the pause after every reserve failed too.
+	exitRetryCap = time.Minute
 )
 
 type exitVerdict struct {
@@ -131,7 +137,7 @@ func (c *Controller) cachedExitHealth(w poolWorker, since, now time.Time) sample
 }
 
 func (c *Controller) probeExitMembers(ctx context.Context, w poolWorker, ids []string) ([]bool, bool) {
-	s := &c.poolExit
+	s := c.exitState(w)
 	now := time.Now()
 	if now.Before(s.next) || len(ids) == 0 || ctx.Err() != nil {
 		return nil, false
@@ -148,18 +154,22 @@ func (c *Controller) probeExitMembers(ctx context.Context, w poolWorker, ids []s
 	}
 	s.next = now.Add(exitProbeGap)
 	s.last[w.key()] = now
+	routes, ok := c.memberRoutes(ids)
+	if !ok {
+		s.next = time.Now()
+		return nil, false
+	}
 	probe := c.probePoolExit
 	if probe == nil {
-		probe = xkeen.CheckPoolExitPaths
+		probe = func(ctx context.Context, routes []routeListener, exit xkeen.PoolExit) ([]bool, error) {
+			return checkMemberExits(ctx, routes, exit, nil, nil)
+		}
 	}
+	// A refused server needs both control sites to time out. A shorter limit
+	// would leave the whole batch without a verdict.
 	probeCtx, cancel := context.WithTimeout(ctx, 19*time.Second)
 	defer cancel()
-	results, err := probe(probeCtx, c.rt, w.id, w.port, ids, s.endpoint)
-	if errors.Is(err, xkeen.ErrPoolUDPBusy) {
-		// A busy shared test slot is not a network attempt. Let the next
-		// maintenance round try again without a full probe cooldown.
-		s.next = time.Now()
-	}
+	results, err := probe(probeCtx, routes, s.endpoint)
 	c.mu.Lock()
 	stale = w.revision != c.poolRevision
 	c.mu.Unlock()
@@ -188,7 +198,7 @@ func (s *poolExitState) deferExhausted(key, member string, now time.Time) {
 	if now.Before(r.until) {
 		return
 	}
-	r.wait = min(max(30*time.Second, r.wait*2), 5*time.Minute)
+	r.wait = min(max(30*time.Second, r.wait*2), exitRetryCap)
 	r.until = now.Add(r.wait)
 	s.retry[key] = r
 }
@@ -200,7 +210,7 @@ func (c *Controller) choosePoolExit(ctx context.Context, w poolWorker, previous 
 	if w.exitTag == "" {
 		return best, false
 	}
-	s := &c.poolExit
+	s := c.exitState(w)
 	old := previous.member
 	if old == "" || !slices.Contains(ids, old) {
 		return c.recoverVPNWithExit(ctx, w, best, ids, score, lookup, now), false
@@ -246,8 +256,12 @@ func (c *Controller) choosePoolExit(ctx context.Context, w poolWorker, previous 
 		s.deferExhausted(w.key(), old, now)
 		return old, false
 	}
-	candidate := candidates[0]
-	results, checked := c.probeExitMembers(ctx, w, []string{old, candidate})
+	// The active member and the best ranked reserves in one batch: a
+	// failing chain is not left in place while reserves are tried one by one.
+	if len(candidates) > exitCheckBatch-1 {
+		candidates = candidates[:exitCheckBatch-1]
+	}
+	results, checked := c.probeExitMembers(ctx, w, append([]string{old}, candidates...))
 	if !checked {
 		return old, false
 	}
@@ -255,9 +269,11 @@ func (c *Controller) choosePoolExit(ctx context.Context, w poolWorker, previous 
 		delete(s.retry, w.key())
 		return old, false
 	}
-	if results[1] {
-		delete(s.retry, w.key())
-		return candidate, true
+	for i, candidate := range candidates {
+		if results[i+1] {
+			delete(s.retry, w.key())
+			return candidate, true
+		}
 	}
 	return old, false
 }
@@ -292,7 +308,7 @@ func (s *poolExitState) rankCompatible(ids []string, old string, score map[strin
 }
 
 func (c *Controller) recoverVPNWithExit(ctx context.Context, w poolWorker, best string, ids []string, score map[string]int, lookup func(string) []models.Server, now time.Time) string {
-	s := &c.poolExit
+	s := c.exitState(w)
 	candidates := s.rankCompatible(ids, "", score, lookup, now)
 	for _, id := range candidates {
 		v := s.cache[id]
@@ -300,8 +316,8 @@ func (c *Controller) recoverVPNWithExit(ctx context.Context, w poolWorker, best 
 			return id
 		}
 	}
-	if len(candidates) > xkeen.PoolExitBatch {
-		candidates = candidates[:xkeen.PoolExitBatch]
+	if len(candidates) > exitCheckBatch {
+		candidates = candidates[:exitCheckBatch]
 	}
 	if results, checked := c.probeExitMembers(ctx, w, candidates); checked {
 		for i, ok := range results {
@@ -325,45 +341,158 @@ type PoolExitCheck struct {
 	At time.Time `json:"checked_at"`
 }
 
+// PoolExitView describes the proxy twin of a pool the cards with the proxy
+// use (see compatPoolID): the servers it chooses from, how many of them are
+// proven with the exit proxy right now, and which one those cards use. It
+// does not depend on the main route: with a server pinned there, the cards
+// may still take a pool.
 type PoolExitView struct {
-	Label  *ExitProxyLabel          `json:"label,omitempty"`
-	Checks map[string]PoolExitCheck `json:"checks"`
+	Label *ExitProxyLabel `json:"label,omitempty"`
+	Pool  string          `json:"pool"`
+	// For names the ordinary pool the twin was made from.
+	For string `json:"for,omitempty"`
+	// Total servers to choose from; Compatible proven now; Checked with a
+	// current verdict either way.
+	Total      int `json:"total"`
+	Compatible int `json:"compatible"`
+	Checked    int `json:"checked"`
+	// Current is the server in use; Blocked means the cards with the proxy
+	// are paused because no server is proven yet.
+	Current  string   `json:"current,omitempty"`
+	Blocked  bool     `json:"blocked"`
+	Reserves []string `json:"reserves"`
 }
 
 func (c *Controller) publishPoolExit() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.poolExitPublished = poolExitSnapshot{endpoint: c.poolExit.endpoint, cache: maps.Clone(c.poolExit.cache)}
-}
-
-// Called under mu with the current configuration. A service sharing the default
-// pool may require the proxy even when the general proxy switch is disabled.
-func (c *Controller) poolExitView(p profile, state DefaultRoute) *PoolExitView {
-	if state.SelectionKind != "auto" || state.ScopeID == "" {
-		return nil
+	devices := map[string]poolExitSnapshot{}
+	for card, s := range c.deviceExits.states {
+		devices[card] = poolExitSnapshot{endpoint: s.endpoint, cache: maps.Clone(s.cache)}
 	}
-	prefix := nodePrefix + state.ScopeID + "-"
-	usesProxy := false
-	for hop := range p.poolExitHops() {
-		if strings.HasPrefix(hop, prefix) {
-			usesProxy = true
-			break
+	// Checks made just before an assignment, not yet taken over by a round.
+	for card, seed := range c.deviceExits.published {
+		if _, taken := devices[card]; !taken && len(seed.cache) > 0 {
+			devices[card] = seed
 		}
 	}
-	if !usesProxy {
+	c.deviceExits.published = devices
+}
+
+// provenMember names the first member with a fresh positive chain check for
+// the current exit proxy, or "" when there is none. Called under mu.
+func (c *Controller) provenMember(p profile, card string, members []poolMember) string {
+	snapshot, exit := c.poolExitPublished, p.isp
+	if card != "" {
+		exit = p.devices.Endpoints[card].on(ISPSettings{}, card)
+		// The common proxy given to a device has been checked already.
+		if snapshot.endpoint != exitEndpoint(exit) {
+			snapshot = c.deviceExits.published[card]
+		}
+	}
+	if snapshot.endpoint != exitEndpoint(exit) || len(snapshot.cache) == 0 {
+		snapshot = c.exitCandidate // checked before this proxy was chosen
+	}
+	if snapshot.endpoint != exitEndpoint(exit) {
+		return ""
+	}
+	now := time.Now()
+	for _, m := range members {
+		if v := snapshot.cache[m.key]; v.ok && v.fresh(now) {
+			return m.name
+		}
+	}
+	return ""
+}
+
+// Called under mu with the current configuration and live selections. A
+// service sharing the default pool may require the proxy even when the
+// general proxy switch is disabled.
+func (c *Controller) poolExitView(p profile, state DefaultRoute, live map[string]selector) *PoolExitView {
+	base := p.shownCompatBase(state)
+	if base == "" {
 		return nil
 	}
-	view := &PoolExitView{Label: c.activeExitLabel(p), Checks: map[string]PoolExitCheck{}}
+	twin := nodePrefix + compatPoolID(base)
+	var members []string
+	for _, raw := range list(p.doc["proxy-groups"]) {
+		g := object(raw)
+		if str(g["name"]) == twin {
+			for _, name := range namesOf(g["proxies"]) {
+				if id, ok := strings.CutPrefix(name, nodePrefix); ok && validHash(id) {
+					members = append(members, id)
+				}
+			}
+		}
+	}
+	view := &PoolExitView{Label: c.activeExitLabel(p), Pool: compatPoolName, Total: len(members), Reserves: []string{}}
+	if pool := p.ownPool(base); pool != nil {
+		view.For = pool.Name
+	}
+	now, selected := live[twin].Now, ""
+	view.Blocked = now == "REJECT"
+	if id, ok := strings.CutPrefix(now, nodePrefix); ok {
+		selected = id
+	}
+	lookup := c.targetServers().lookup(c.catalog())
+	name := func(id string) string {
+		for _, s := range lookup(id) {
+			if label := publicRouteName(s.Name, nil); label != "" {
+				return label
+			}
+		}
+		return ""
+	}
+	if selected != "" {
+		view.Current = name(selected)
+	}
 	snapshot := c.poolExitPublished
 	if snapshot.endpoint != exitEndpoint(p.isp) {
 		return view
 	}
-	now := time.Now()
-	for _, node := range state.Nodes {
-		v := snapshot.cache[node.Tag]
-		if v.fresh(now) {
-			view.Checks[node.Tag] = PoolExitCheck{OK: v.ok, At: v.at}
+	at := time.Now()
+	var proven []string
+	for _, id := range members {
+		v := snapshot.cache[id]
+		if v.fresh(at) {
+			view.Checked++
+		}
+		if v.ok && v.fresh(at) {
+			view.Compatible++
+			if id != selected {
+				proven = append(proven, id)
+			}
+		}
+	}
+	sortByRoute(proven, nil, lookup)
+	for _, id := range proven {
+		if label := name(id); label != "" && len(view.Reserves) < compatReserves {
+			view.Reserves = append(view.Reserves, label)
 		}
 	}
 	return view
+}
+
+// shownCompatBase picks the pool whose twin the servers page shows: the pool
+// of the main route when it chooses from one, else «Все локации», else the
+// first in order. Only a twin the live profile routes cards through counts.
+func (p profile) shownCompatBase(state DefaultRoute) string {
+	hops := p.poolExitHops()
+	var used []string
+	for base := range p.compatNeeded() {
+		if _, ok := hops[nodePrefix+compatPoolID(base)]; ok {
+			used = append(used, base)
+		}
+	}
+	if len(used) == 0 {
+		return ""
+	}
+	slices.Sort(used)
+	for _, prefer := range []string{state.ScopeID, allPoolID} {
+		if (prefer != state.ScopeID || state.SelectionKind == "auto") && slices.Contains(used, prefer) {
+			return prefer
+		}
+	}
+	return used[0]
 }

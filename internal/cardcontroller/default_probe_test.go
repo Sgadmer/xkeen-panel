@@ -98,8 +98,10 @@ func TestDirectFallbackIsUnverifiedForManualAndPoolRoutes(t *testing.T) {
 			"Node":   {Type: "Vmess"},
 		}
 		state := ctrl.defaultRoute(p, live)
-		if state.Name != "DIRECT" || state.probeTarget != "" {
-			t.Errorf("selection %q resolved to name %q and probe target %q", selected, state.Name, state.probeTarget)
+		// Strict routing: a legacy DIRECT failover MATCH is never adopted as
+		// the default route, and DIRECT is never a probe target.
+		if state.Group == fallback || state.probeTarget == "DIRECT" {
+			t.Errorf("selection %q adopted legacy fallback: group %q, probe target %q", selected, state.Group, state.probeTarget)
 		}
 	}
 }

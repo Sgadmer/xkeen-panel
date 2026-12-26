@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"log"
 	"slices"
 	"sort"
 	"strconv"
@@ -67,13 +66,20 @@ func (s *silentMembers) forget(ids []string) {
 	}
 }
 
-// poolWorker is a running pool worker as Mihomo reaches it.
+// poolWorker is a pool group of the core in use by some card. id is the
+// pool's identity (the group is nodePrefix+id); port is unused (zero).
 type poolWorker struct {
 	pool, id string
 	port     int
 	name     string
 	revision uint64
 	exitTag  string
+	// compat marks a pool's proxy twin (see compatPoolID).
+	compat bool
+	// exitCard is set for the twin of a device's own proxy (device_exits.go).
+	exitCard string
+	// exitID is the saved card of the proxy a twin serves.
+	exitID string
 }
 
 func (w poolWorker) key() string { return w.id + "/" + strconv.Itoa(w.port) }
@@ -93,16 +99,15 @@ func (c *Controller) SetPingRecorder(record func(samples []models.Server, full b
 	c.recordPings = record
 }
 
-// MaintainPools runs every few seconds from one goroutine. What the pool
-// workers measured goes into the servers' ping history (see xkeen/ping.go), a
-// member of «Все локации» that did not answer twice in a row is replaced, and
-// every pool prefers responsive UDP paths, then the best HTTPS median. It
-// returns how many members were replaced.
+// MaintainPools runs every few seconds from one goroutine. What the core's
+// own check of every pool group measured goes into the servers' ping history
+// (see xkeen/ping.go), a member of «Все локации» that did not answer twice in
+// a row is replaced, and every pool prefers responsive UDP paths, then the
+// best HTTPS median. It returns how many members were replaced.
 //
-// The swap is soft, like a subscription reissue: new connections go to the
-// new worker at once, while connections already open keep running through the
-// previous one until they end. Closing them used to break every download and
-// call through the pool on each replacement.
+// Moving a pool group to another member is soft by nature: new connections
+// use the new member at once, connections already open keep running through
+// the member they started on until they end.
 func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 	workers, err := c.runningPoolWorkers(ctx)
 	defer c.publishPoolExit()
@@ -120,16 +125,28 @@ func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 	current := map[poolWorker]string{}
 	tried := map[string]time.Time{}
 	observe, pin := c.observePool, c.pinMember
+	c.mu.Lock()
+	api := c.poolAPI
+	c.mu.Unlock()
 	if observe == nil {
-		observe = xkeen.CardPoolObservations
+		observe = func(ctx context.Context, w poolWorker) (string, map[string]xkeen.PoolObservation, error) {
+			return api.poolState(ctx, nodePrefix+w.id)
+		}
 	}
 	if pin == nil {
-		pin = xkeen.PinPoolMember
+		pin = func(ctx context.Context, w poolWorker, member string) error {
+			return api.selectPoolMember(ctx, nodePrefix+w.id, member)
+		}
 	}
 	// Identities are computed once per round: on a router they cost.
 	targets := c.targetServers()
 	for _, w := range workers {
-		member, observed := observe(ctx, c.rt, w.id, w.port)
+		member, observed, err := observe(ctx, w)
+		if err != nil {
+			// Without the core's numbers nothing is decided this round.
+			c.panelLog("Не удалось прочитать проверку пула %s. Причина — %s", journalLabel(w.name), poolUpdateReason(err))
+			return 0, err
+		}
 		current[w] = member
 		if last := c.poolPinned[w.key()]; last.member != "" && member != "" && member != last.member {
 			// A restarted worker may have lost its pin.
@@ -145,11 +162,17 @@ func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 	verifiedSpare := false
 	for _, w := range workers {
 		prev := c.poolPinned[w.key()]
-		if prev.member == "" && current[w] != "" && shownLatency(confirmedLookup(current[w])) > 0 {
+		// A twin keeps what the core uses: unchecked is not refused.
+		if prev.member == "" && current[w] != "" && (w.compat || shownLatency(confirmedLookup(current[w])) > 0) {
 			prev.member = current[w]
 			prev.memberSince = time.Now()
 			prev.revision = w.revision
 			c.poolPinned[w.key()] = prev
+		}
+		if w.compat {
+			// A twin's reserve must be proven with the proxy (pool_compat.go),
+			// not merely answer through the VPN.
+			continue
 		}
 		spare := c.verifyReserve(ctx, w, members[w], current[w], confirmedLookup)
 		prev = c.poolPinned[w.key()]
@@ -157,7 +180,9 @@ func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 		verifiedSpare = verifiedSpare || spare != ""
 		c.poolPinned[w.key()] = prev
 	}
-	c.updateUDPMembers(workers, members)
+	// A twin holds the servers of its pool and more; the UDP check stays with
+	// the pools that carry VPN-only traffic.
+	c.updateUDPMembers(slices.DeleteFunc(slices.Clone(workers), func(w poolWorker) bool { return w.compat }), members)
 	// The numbers as just stored.
 	lookup := targets.lookup(c.catalog())
 	replaced := 0
@@ -168,6 +193,15 @@ func (c *Controller) MaintainPools(ctx context.Context) (int, error) {
 	if replaced == 0 && err == nil {
 		selected := c.pinBestMembers(ctx, workers, members, lookup, pin)
 		c.recordPoolChoices(workers, current, selected, lookup)
+		for _, w := range workers {
+			if w.compat {
+				c.mu.Lock()
+				scores := c.udp.penalties(members[w], lookup, time.Now())
+				c.mu.Unlock()
+				c.sweepCompat(ctx, w, members[w], c.poolPinned[w.key()].member, scores, lookup)
+				c.investigateTwin(ctx, w, members[w], lookup)
+			}
+		}
 	}
 	return replaced, err
 }
@@ -209,14 +243,22 @@ func (c *Controller) runningPoolWorkers(ctx context.Context) ([]poolWorker, erro
 	if err != nil {
 		return nil, err
 	}
-	// A manually pinned server can have a proxy reserve without any pool.
-	c.drainRecoveredISP(ctx, p)
 	used := map[string]string{}
 	for _, id := range p.assigned {
 		if pool := p.pool(id); pool != nil {
 			used[id] = pool.Name
 		}
 	}
+	twins := map[string]bool{}
+	for base := range p.compatNeeded() {
+		used[compatPoolID(base)] = compatPoolName
+		twins[compatPoolID(base)] = true
+	}
+	devices := p.deviceTwins()
+	for id := range devices {
+		used[id], twins[id] = compatPoolName, true
+	}
+	c.beginDeviceStates(p.devices)
 	for id := range c.poolLast {
 		if _, active := used[id]; !active {
 			delete(c.poolLast, id)
@@ -224,29 +266,43 @@ func (c *Controller) runningPoolWorkers(ctx context.Context) ([]poolWorker, erro
 	}
 	// Shared worker instances must meet the requirements of every card using them.
 	hops := p.poolExitHops()
+	fresh := c.poolExit.endpoint != exitEndpoint(p.isp)
 	c.poolExit.begin(exitEndpoint(p.isp), time.Now())
-	exitByWorker := map[string]string{}
-	var workers []poolWorker
-	for _, raw := range list(p.doc["proxies"]) {
-		proxy := object(raw)
-		name := str(proxy["name"])
-		for pool, label := range used {
-			if prefix := nodePrefix + pool + "-"; strings.HasPrefix(name, prefix) {
-				port, _ := proxy["port"].(int)
-				w := poolWorker{pool: pool, id: strings.TrimPrefix(name, prefix), port: port, name: label, revision: c.poolRevision}
-				workers = append(workers, w)
-				if tag := hops[name]; tag != "" {
-					exitByWorker[w.key()] = tag
-				}
-			}
+	if fresh && c.exitCandidate.endpoint == c.poolExit.endpoint {
+		for id, v := range c.exitCandidate.cache {
+			c.poolExit.remember(id, v)
 		}
 	}
+	exitByWorker := map[string]string{}
+	var workers []poolWorker
+	for _, raw := range list(p.doc["proxy-groups"]) {
+		group := object(raw)
+		name := str(group["name"])
+		id, ok := strings.CutPrefix(name, nodePrefix)
+		label, active := used[id]
+		if !ok || !active || str(group["type"]) != "select" {
+			continue
+		}
+		w := poolWorker{pool: id, id: id, name: label, revision: c.poolRevision, compat: twins[id], exitCard: devices[id].card}
+		if w.exitID = w.exitCard; w.compat && w.exitID == "" {
+			w.exitID = p.isp.Generation
+		}
+		workers = append(workers, w)
+		if tag := hops[name]; tag != "" {
+			exitByWorker[w.key()] = tag
+		}
+		if w.exitCard != "" {
+			exitByWorker[w.key()] = ispTag(deviceNode, w.exitCard, name)
+		}
+	}
+	c.poolAPI = p.api
+	c.poolRoutes = p.routeListeners()
 	for i := range workers {
 		workers[i].exitTag = exitByWorker[workers[i].key()]
 	}
 	// Let the least recently tested pool use the shared probe budget first.
 	sort.SliceStable(workers, func(i, j int) bool {
-		return c.poolExit.last[workers[i].key()].Before(c.poolExit.last[workers[j].key()])
+		return c.exitState(workers[i]).last[workers[i].key()].Before(c.exitState(workers[j]).last[workers[j].key()])
 	})
 	for key := range c.poolExit.last {
 		if !slices.ContainsFunc(workers, func(w poolWorker) bool { return w.key() == key }) {
@@ -355,16 +411,12 @@ func (c *Controller) replaceSilentMembers(ctx context.Context, workers []poolWor
 		c.silent.forget(fresh)
 		return 0, err
 	}
-	if c.PoolUpdatePending() {
-		// Keep the failed probes in the ranking for the deferred refresh.
-		return 0, nil
-	}
 	return len(fresh), nil
 }
 
 // The caller supplies fresh observations. Keep the accepted selection
 // through API errors, failed pin attempts, and unconfirmed probe misses.
-func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, members map[poolWorker][]string, lookup func(string) []models.Server, pin func(context.Context, xkeen.Runtime, string, int, string) error) map[poolWorker]string {
+func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, members map[poolWorker][]string, lookup func(string) []models.Server, pin func(context.Context, poolWorker, string) error) map[poolWorker]string {
 	pinned := map[string]poolPin{}
 	selected := map[poolWorker]string{}
 	for _, w := range workers {
@@ -391,6 +443,18 @@ func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, m
 		scores := c.udp.penalties(members[w], measured, now)
 		c.mu.Unlock()
 		if stale {
+			// The next round decides. Forgetting the choice here would make a
+			// pause look new, and be announced, after every reload.
+			if previous.member != "" {
+				pinned[key] = previous
+			}
+			continue
+		}
+		if w.compat {
+			best, recovery := c.chooseCompat(ctx, w, previous, members[w], scores, measured, now)
+			if member, ok := c.pinChoice(ctx, w, previous, best, recovery, pin, pinned); ok {
+				selected[w] = member
+			}
 			continue
 		}
 		best, bestMs := "", 0
@@ -428,13 +492,9 @@ func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, m
 			c.mu.Unlock()
 			continue
 		}
-		err := pin(ctx, c.rt, w.id, w.port, best)
+		err := pin(ctx, w, best)
 		c.mu.Unlock()
-		switch {
-		case errors.Is(err, xkeen.ErrPoolNoAPI):
-			c.upgradePoolWorkers(ctx)
-			continue
-		case err != nil:
+		if err != nil {
 			c.panelLog("Не удалось выбрать сервер пула. Причина — %s", poolUpdateReason(err))
 			continue
 		}
@@ -458,22 +518,6 @@ func (c *Controller) pinBestMembers(ctx context.Context, workers []poolWorker, m
 	}
 	c.poolPinned = pinned
 	return selected
-}
-
-// upgradePoolWorkers rebuilds the pools once, softly, when their workers were
-// started without the routing API by an older panel.
-func (c *Controller) upgradePoolWorkers(ctx context.Context) {
-	if c.pinUpgrade {
-		return
-	}
-	c.pinUpgrade = true
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.soft = true
-	defer func() { c.soft = false }()
-	if _, err := c.apply(ctx, "", "", nil); c.finishPoolUpdate(err) != nil {
-		log.Printf("Не удалось перезапустить ядра пулов с каналом управления: %v", err)
-	}
 }
 
 // The servers that would come into the pool may have been measured hours ago,

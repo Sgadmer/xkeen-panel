@@ -40,12 +40,27 @@ func main() {
 	showVersion := flag.Bool("version", false, "вывести версию и выйти")
 	demoMode := flag.Bool("demo", false, "обезличенная демонстрация интерфейса на 127.0.0.1:3300")
 	cardsListen := flag.String("cards-listen", "", "адрес панели сервисов для работающего Mihomo в домашней сети")
+	lockdownCmd := flag.String("lockdown", "", "закрытая политика XKP-Locked: inventory | plan | apply | verify | rollback")
+	lockdownConfirm := flag.Bool("lockdown-confirm", false, "подтверждение для apply и rollback (они меняют настройки роутера)")
+	lockdownRestart := flag.Bool("lockdown-restart", false, "после apply/rollback перезапустить XKeen")
+	mihomoCheck := flag.Bool("mihomo-check", false, "только проверка: какой профиль панель отдала бы Mihomo; ничего не меняет")
+	mainEntrance := flag.Bool("main-entrance", false, "для скрипта обновления: порт, имя и пароль служебного входа основного маршрута")
+	lockdownXKeenJSON := flag.String("lockdown-xkeen-json", "/opt/etc/xkeen/xkeen.json", "путь к xkeen.json")
 	flag.Parse()
 
 	// The updater runs the new binary with -version before switching to it
 	if *showVersion {
 		fmt.Println(version.Version)
 		return
+	}
+	if *mainEntrance {
+		os.Exit(runMainEntrance(*configPath))
+	}
+	if *mihomoCheck {
+		os.Exit(runMihomoCheck(*configPath))
+	}
+	if *lockdownCmd != "" {
+		os.Exit(runLockdown(*lockdownCmd, *lockdownConfirm, *lockdownRestart, *lockdownXKeenJSON))
 	}
 	if *demoMode {
 		frontend, err := fs.Sub(frontendDist, "frontend/dist")
@@ -272,6 +287,12 @@ func main() {
 	var workers sync.WaitGroup
 	if cards != nil {
 		cards.SetPanelLogger(watchdog.Log)
+		cards.SetPanelVersion(version.Version)
+	}
+	staleProcesses, staleDirs := xkeen.CleanStaleProbes(cfg.DataDir, filepath.Join(cfg.DataDir, "service-cards"))
+	go trimServiceLog(ctx)
+	if staleProcesses+staleDirs > 0 {
+		watchdog.Log("Убраны прерванные проверки серверов прошлого запуска: процессов %d, папок %d", staleProcesses, staleDirs)
 	}
 	workers.Add(3)
 	go func() { defer workers.Done(); watchdog.Start(ctx) }()
@@ -280,8 +301,15 @@ func main() {
 		defer workers.Done()
 		runSubscriptionRefresh(ctx, cfg, subManager, watchdog, detector, poolStore, eventBus, refreshReset, cards)
 	}()
+	// The UDP safety net of earlier versions is retired (see installer).
+	go retireForwardNet(ctx, *lockdownXKeenJSON, watchdog.Log)
 	if cards != nil {
-		go cards.RunLANDNS(ctx)
+		cards.SetChangesLock(watchdog.LockChanges, watchdog.UnlockChanges)
+		// It also writes the core's profile, so it is waited for as well.
+		workers.Add(1)
+		go func() { defer workers.Done(); cards.RunLANDNS(ctx) }()
+		workers.Add(1)
+		go func() { defer workers.Done(); cards.RunDeviceExits(ctx) }()
 		go cards.RunPathHealth(ctx, cfg.CheckURL, watchdog.SetPathHealth)
 		workers.Add(1)
 		go func() { defer workers.Done(); maintainCardRoutes(ctx, cards, watchdog) }()
@@ -406,6 +434,8 @@ func main() {
 		case <-time.After(60 * time.Second):
 			log.Println("Фоновые задачи не остановились за минуту — продолжаю")
 		}
+		// A check cut off here would leave its temporary core running.
+		xkeen.WaitProbes(5 * time.Second)
 
 		stopped <- restart
 	}()

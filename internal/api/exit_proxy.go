@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"xkeen-panel/internal/cardcontroller"
@@ -57,6 +58,47 @@ func (h *Handlers) mountExitProxy(r chi.Router) {
 			v, err := h.Cards.TestExitProxy(r.Context(), patch)
 			exitProxyResponse(w, 409, v, err)
 		})
+		r.Get("/devices", func(w http.ResponseWriter, r *http.Request) {
+			v, err := h.Cards.DeviceExits(r.Context())
+			exitProxyResponse(w, 503, map[string]any{"devices": v}, err)
+		})
+		// Hardware addresses travel in the body: in a path the browser escapes
+		// their colons.
+		r.Put("/devices", func(w http.ResponseWriter, r *http.Request) {
+			var choice struct {
+				Changes map[string]string `json:"changes"` // hardware address -> proxy card, "" for the common settings
+			}
+			if !decodeExitProxy(w, r, &choice) {
+				return
+			}
+			var added []string
+			for mac, card := range choice.Changes {
+				if card != "" {
+					added = append(added, mac)
+				}
+			}
+			if len(added) > 0 {
+				// Traffic of a device outside the VPN never reaches the core, so
+				// its proxy would be a promise nobody keeps.
+				outside, err := h.Devices.OutsideVPN(added)
+				if err != nil {
+					writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+					return
+				}
+				if len(outside) > 0 {
+					writeJSON(w, http.StatusConflict, map[string]string{"error": "Выходят напрямую, мимо VPN: " + strings.Join(outside, ", ") + ". Сначала включите для них VPN в разделе «Устройства»."})
+					return
+				}
+			}
+			h.watchdog.LockChanges()
+			defer h.watchdog.UnlockChanges()
+			if err := h.Cards.SetDeviceExits(r.Context(), choice.Changes); err != nil {
+				exitProxyResponse(w, http.StatusConflict, nil, err)
+				return
+			}
+			v, err := h.Cards.DeviceExits(r.Context())
+			exitProxyResponse(w, 503, map[string]any{"devices": v}, err)
+		})
 		r.Get("/cards", func(w http.ResponseWriter, r *http.Request) {
 			v, err := h.Cards.ExitProxyCards()
 			exitProxyResponse(w, 503, v, err)
@@ -82,7 +124,7 @@ func (h *Handlers) mountExitProxy(r chi.Router) {
 			}
 			if confirmation.KillSwitch == nil || (confirmation.State != "saved" && confirmation.AllTraffic == nil) ||
 				(confirmation.State != "saved" && confirmation.State != "active" && confirmation.State != "pending") {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Требуется подтверждение удаления с текущим состоянием прокси и kill switch."})
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Требуется подтверждение удаления с текущим состоянием прокси."})
 				return
 			}
 			h.watchdog.LockChanges()
@@ -96,6 +138,13 @@ func (h *Handlers) mountExitProxy(r chi.Router) {
 				return
 			}
 			v, err := h.Cards.TestExitProxyCard(r.Context(), chi.URLParam(r, "id"))
+			exitProxyResponse(w, 409, v, err)
+		})
+		r.Post("/cards/{id}/servers", func(w http.ResponseWriter, r *http.Request) {
+			if !decodeExitProxy(w, r, &struct{}{}) {
+				return
+			}
+			v, err := h.Cards.ExitProxyCardServers(r.Context(), chi.URLParam(r, "id"))
 			exitProxyResponse(w, 409, v, err)
 		})
 		r.Post("/cards/{id}/password", func(w http.ResponseWriter, r *http.Request) {

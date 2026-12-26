@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { DeviceGroups, NewDevicesGroup } from '@/components/deviceList'
 import { Group, PageTitle, Row } from '@/components/ios'
 import { useDevices, useStatus } from '@/hooks/usePanelData'
@@ -28,7 +29,7 @@ export function DevicesPage() {
             <PageTitle
                 title='Устройства'
                 subtitle={
-                    data ? `${inVpn} из ${data.devices.length} через VPN` : ' '
+                    data ? `По правилам панели: ${inVpn} из ${data.devices.length}` : ' '
                 }
             />
 
@@ -39,6 +40,7 @@ export function DevicesPage() {
                 </Group>
             )}
 
+            {data?.policy_found && <p className='px-1 text-sm text-muted-foreground'>«По правилам» — устройство идёт через VPN и прокси так, как настроено в карточках сервисов. «Напрямую» — через провайдера, с домашнего адреса. Другой прокси для устройства назначается на экране <Link to='/settings/exit-proxy' className='text-tint'>«Выходной прокси»</Link>.</p>}
             {data?.policy_found && <NewDevicesGroup data={data} />}
             {data && <DeviceGroups data={data} columns manage showConnections={core === 'mihomo'} />}
         </>

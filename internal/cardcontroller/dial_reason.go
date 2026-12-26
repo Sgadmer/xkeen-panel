@@ -58,11 +58,22 @@ func protectedDialReason(detail, tag string, p profile) string {
 			return "proxy_error"
 		}
 	}
-	if dial != nil && dial[1] == "127.0.0.1" && strings.HasPrefix(worker, nodePrefix) {
+	// The VPN hop failed: its server (the card's server, or a member of the
+	// card's pool) did not accept the connection.
+	if dial != nil && strings.HasPrefix(worker, nodePrefix) {
+		servers := map[string]bool{worker: true}
+		for _, raw := range list(p.doc["proxy-groups"]) {
+			if g := object(raw); str(g["name"]) == worker {
+				for _, member := range namesOf(g["proxies"]) {
+					servers[member] = true
+				}
+			}
+		}
 		for _, raw := range list(p.doc["proxies"]) {
 			node := object(raw)
 			port, ok := node["port"].(int)
-			if ok && str(node["name"]) == worker && str(node["server"]) == dial[1] && strconv.Itoa(port) == dial[2] {
+			if ok && servers[str(node["name"])] && strings.HasPrefix(str(node["name"]), nodePrefix) &&
+				str(node["server"]) == dial[1] && strconv.Itoa(port) == dial[2] {
 				return "vpn_error"
 			}
 		}

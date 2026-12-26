@@ -41,7 +41,7 @@ export function SettingsPage() {
             <div className='grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start'>
                 <nav aria-label='Разделы настроек' className='flex min-w-0 flex-col gap-5'>
                     <Group>
-                        <Row icon={icon('#30d158', IconShieldLock)} label='Защита' hint='Kill switch и неопознанный трафик' to='/settings/protection' />
+                        <Row icon={icon('#30d158', IconShieldLock)} label='Защита' hint='Что происходит при сбое VPN и куда идёт неопознанный трафик' to='/settings/protection' />
                         <Row icon={icon('#5856d6', IconRoute)} label='Выходной прокси' hint={mihomo ? 'Выход через прокси для сервисов и VPN-трафика' : 'Для ядра Mihomo'} to='/settings/exit-proxy' />
                         <Row icon={icon('#ff9f0a', IconRefresh)} label='Подписки и автоматика'
                             hint={settings ? `Подписки обновляются: ${intervalLabel(settings.subscription_refresh_minutes)}` : 'Обновление подписок, замена сервера, страны'}

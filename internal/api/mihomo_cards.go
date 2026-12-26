@@ -48,9 +48,19 @@ func (h *Handlers) MountMihomoCards(r chi.Router, host string) {
 		h.Cards.MountExclusions(r, h.config.DataDir)
 		h.Cards.MountCustomServices(r, h.config.DataDir)
 		h.Cards.MountDNS(r)
+		h.Cards.MountDNSJournal(r)
+		h.Cards.MountIPv6Block(r)
 		h.mountMultiPools(r)
 		h.mountRefilter(r)
 		h.mountServiceLists(r)
+		r.Get("/overview", func(w http.ResponseWriter, r *http.Request) {
+			view, err := h.Cards.Overview(r.Context(), h.config.CheckURL)
+			if err != nil {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, view)
+		})
 		r.Get("/kill-switch/events", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, h.Cards.GuardEvents())
 		})

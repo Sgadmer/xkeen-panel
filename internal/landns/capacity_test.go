@@ -40,7 +40,7 @@ func TestClassIsolation(t *testing.T) {
 		if name == "slow.test" {
 			k = Proxy
 		}
-		return Route{nil, k, name, func(ctx context.Context, n string, _ []byte) ([]byte, error) {
+		return Route{nil, k, name, "", func(ctx context.Context, n string, _ []byte) ([]byte, error) {
 			if k == Proxy {
 				slow.Add(1)
 				select {
@@ -104,7 +104,7 @@ func TestCapacityReservesAndReload(t *testing.T) {
 		if local.Load() || name == "local" {
 			kind = Local
 		}
-		return Route{nil, kind, name, func(context.Context, string, []byte) ([]byte, error) { return nil, nil }}
+		return Route{nil, kind, name, "", func(context.Context, string, []byte) ([]byte, error) { return nil, nil }}
 	}})
 	var active []Route
 	for _, name := range []string{"proxy1", "proxy2", "vpn", "local"} {
@@ -141,7 +141,7 @@ func TestCapacityReservesAndReload(t *testing.T) {
 func TestBurstAndValidatedOutcome(t *testing.T) {
 	var issue atomic.Uint32
 	s := policyServer(t, Policy{Plan: func(name string) Route {
-		return Route{nil, Proxy, "transport", func(ctx context.Context, n string, _ []byte) ([]byte, error) {
+		return Route{nil, Proxy, "transport", "", func(ctx context.Context, n string, _ []byte) ([]byte, error) {
 			b := response(name, 1)
 			if n == "fail.test" {
 				b[3] |= 2

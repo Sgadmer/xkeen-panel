@@ -25,43 +25,20 @@ type KillSwitch struct {
 	Services map[string]string `json:"services" yaml:"services"`
 }
 
+// errProtectionAlwaysOn is returned to any attempt to weaken routing rules.
+var errProtectionAlwaysOn = errors.New("защита включена всегда: сервис с VPN никогда не уходит напрямую, а сервис с VPN и прокси — ни напрямую, ни только через VPN")
+
+// Strict routing: protection is always on, globally and for every card.
+// A stored legacy setting (including "off") is ignored on purpose, so an old
+// profile or an imported file can never re-enable a fallback to DIRECT or to
+// VPN without the proxy. The key is kept in the file only for compatibility.
 func readKillSwitch(doc map[string]interface{}) (KillSwitch, error) {
-	policy := KillSwitch{Enabled: true, Services: map[string]string{}}
-	raw, ok := doc[killSwitchKey]
-	if !ok {
-		return policy, nil
-	}
-	config := object(raw)
-	enabled, ok := config["enabled"].(bool)
-	services, valid := config["services"].(map[string]interface{})
-	if !ok || !valid {
-		return policy, errors.New("повреждены настройки Kill switch")
-	}
-	policy.Enabled = enabled
-	// If the two legacy switches disagree, keep the stricter protection until
-	// the owner explicitly changes the unified setting.
-	if exit := object(doc[ispKey]); exit["kill_switch"] == true && str(exit["host"]) != "" {
-		policy.Enabled = true
-	}
-	for id, value := range services {
-		mode := str(value)
-		if xkeen.CustomServiceID(id) && !xkeen.IsCustomService(id) {
-			continue // The owner's card was removed; its setting goes with the next save.
-		}
-		if !knownCard(id) || (mode != "on" && mode != "off" && mode != "inherit") {
-			return policy, errors.New("повреждена настройка Kill switch сервиса")
-		}
-		policy.Services[id] = mode
-	}
-	return policy, nil
+	return KillSwitch{Enabled: true, Services: map[string]string{}}, nil
 }
 
-// A service follows the router setting only when the user chooses inherit.
+// Protects is always true: a card's route never falls back to DIRECT.
 func (p KillSwitch) Protects(id string) bool {
-	if !knownCard(id) || p.Services[id] == "inherit" {
-		return p.Enabled
-	}
-	return p.Services[id] != "off"
+	return true
 }
 
 func (p KillSwitch) hasProtectedRoute(config profile) bool {
@@ -171,6 +148,9 @@ func (c *Controller) SetKillSwitch(ctx context.Context, enabled *bool, id, mode 
 	defer c.mu.Unlock()
 	if enabled != nil && (id != "" || mode != "") || enabled == nil && (!knownCard(id) || mode != "on" && mode != "off" && mode != "inherit") {
 		return KillSwitch{}, errors.New("неверная настройка Kill switch")
+	}
+	if enabled != nil && !*enabled || mode == "off" {
+		return KillSwitch{}, errProtectionAlwaysOn
 	}
 	p, err := c.read()
 	if err != nil {

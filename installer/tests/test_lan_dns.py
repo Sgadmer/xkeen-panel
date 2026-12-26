@@ -106,6 +106,9 @@ ip6tables() { if [ "${1:-}" = -w ]; then shift; fi; mock ip6tables "$@"; }
 """
 
 
+LOCKED = '-A PREROUTING -m mark --mark 0x123 -j XKP_LOCKED_DIRECT'
+
+
 class LanDnsHookTests(unittest.TestCase):
     def setUp(self):
         self.sh = shutil.which('sh')
@@ -452,6 +455,125 @@ class LanDnsHookTests(unittest.TestCase):
         path.write_text(good)
         self.run_hook('remove')
         self.assertEqual(self.snapshot(), original)
+
+    def test_redirect_matches_connection_mark(self):
+        """The closed policy clears the packet mark for the router's own
+        address before nat: DNS over TCP asked there must still be caught."""
+        self.seed_filter()
+        rows = [r for r in self.run_hook('apply') if ' -t nat -I ' in r]
+        self.assertEqual(len(rows), 6)
+        for row in rows:
+            self.assertIn('-m connmark --mark 0x123 ', row)
+            self.assertNotIn('-m mark ', row)
+
+    def packet_mark_rules(self):
+        for family in FAMILIES:
+            path = self.cwd / (family + '.nat')
+            path.write_text(path.read_text().replace('-m connmark --mark 0x123', '-m mark --mark 0x123'))
+
+    def test_upgrade_from_packet_mark_never_leaves_dns_open(self):
+        self.seed_filter()
+        original = self.snapshot()
+        self.run_hook('apply')
+        expected = self.snapshot()
+        self.packet_mark_rules()
+        previous = self.snapshot()
+        self.run_hook('check', False)
+        # Whatever fails, every question is still caught by an old or a new rule.
+        for failure in ('nat', 'filter', 'mangle', 'listing'):
+            with self.subTest(failure=failure):
+                self.run_hook('apply', ok=None, MOCK_FAIL=failure)
+                now = self.snapshot()
+                for family in FAMILIES:
+                    rules = now[family + '.nat'].splitlines()
+                    for row in previous[family + '.nat'].splitlines():
+                        self.assertTrue(row in rules or row.replace('-m mark', '-m connmark') in rules, row)
+                for name, text in previous.items():
+                    (self.cwd / name).write_text(text)
+        trace = self.run_hook('apply')
+        for family in FAMILIES:
+            nat = [r for r in trace if r.startswith(family + ' -t nat -')]
+            added = [i for i, r in enumerate(nat) if ' -I ' in r]
+            removed = [i for i, r in enumerate(nat) if ' -D ' in r]
+            count = 2 if family == 'iptables' else 4
+            self.assertEqual((len(added), len(removed)), (count, count))
+            self.assertLess(max(added), min(removed))
+            self.assertTrue(all('-m connmark ' in nat[i] for i in added))
+            self.assertTrue(all('-m mark ' in nat[i] for i in removed))
+        self.assertEqual(self.snapshot(), expected)
+        self.run_hook('check')
+        self.assertFalse(any(' -I ' in r or ' -D ' in r for r in self.run_hook('apply')))
+        # Removal takes the rules of both versions.
+        for family in FAMILIES:
+            path = self.cwd / (family + '.nat')
+            path.write_text(path.read_text() + previous[family + '.nat'])
+        self.run_hook('remove')
+        self.assertEqual(self.snapshot(), original)
+
+    def test_firmware_rebuild_installs_only_new_redirects(self):
+        self.seed_filter()
+        self.run_hook('apply')
+        expected = self.snapshot()
+        for family in FAMILIES:
+            (self.cwd / (family + '.nat')).write_text('')
+            self.run_hook('start', table='nat', type=family)
+        self.assertEqual(self.snapshot(), expected)
+
+    def test_closed_policy_rule_is_recognized_in_every_order(self):
+        """On the router the closed policy's rule stood after the XKeen jumps
+        for IPv4 and between the DNS rules and the jumps for IPv6. The hook took
+        it for a foreign rule and failed, and could not repair itself."""
+        self.seed_filter()
+        self.run_hook('apply')
+        clean = self.snapshot()
+        for family in FAMILIES:
+            key = family + '.mangle'
+            rows = clean[key].splitlines()
+            chain = [r for r in rows if r.startswith(('-P PREROUTING', '-A PREROUTING'))]
+            rest = [r for r in rows if r not in chain]
+            dns = [r for r in chain if 'xkp-dns-udp-v1' in r]
+            jumps = [r for r in chain if r.endswith('-j xkeen')]
+            lead = [r for r in chain if r not in dns and r not in jumps]
+            self.assertTrue(dns and jumps and lead)
+            good = {'after the jumps': lead + dns + jumps + [LOCKED], 'before the jumps': lead + dns + [LOCKED] + jumps}
+            bad = {'DNS after it': (lead + [LOCKED] + dns + jumps, lead + dns + [LOCKED] + jumps),
+                   'DNS missing': (lead + [LOCKED] + jumps, lead + dns + [LOCKED] + jumps),
+                   'DNS missing, it is last': (lead + jumps + [LOCKED], lead + dns + jumps + [LOCKED])}
+            path = self.cwd / key
+            def write(order):
+                path.write_text('\n'.join(order + rest) + '\n')
+            def order():
+                return [r for r in path.read_text().splitlines() if r.startswith(('-P PREROUTING', '-A PREROUTING'))]
+            for name, rules in good.items():
+                with self.subTest(family=family, order=name):
+                    write(rules)
+                    self.run_hook('check')
+                    trace = self.run_hook('start', table='mangle', type=family)
+                    self.assertFalse(any('COMMIT' in r for r in trace))
+                    self.assertEqual(order(), rules)
+            for name, (rules, want) in bad.items():
+                with self.subTest(family=family, order=name):
+                    write(rules)
+                    self.run_hook('check', False)
+                    self.run_hook('start', table='mangle', type=family)
+                    self.assertEqual(order(), want)
+                    self.run_hook('check')
+            with self.subTest(family=family, order='repair'):
+                write(lead + jumps + [LOCKED])
+                self.run_hook('repair', type=family)
+                self.assertEqual(order(), lead + dns + jumps + [LOCKED])
+            # Only this very rule: anything else there is still refused.
+            for foreign in (LOCKED.replace('0x123', '0x456'), LOCKED.replace('XKP_LOCKED_DIRECT', 'ACCEPT'),
+                            LOCKED + ' -m comment --comment x'):
+                with self.subTest(family=family, foreign=foreign):
+                    write(lead + dns + jumps + [foreign])
+                    self.run_hook('check', False)
+                    self.run_hook('start', False, table='mangle', type=family)
+                    self.assertEqual(order(), lead + dns + jumps + [foreign])
+            with self.subTest(family=family, order='firmware rule behind it'):
+                write(lead + dns + [LOCKED, lead[-1]] + jumps)
+                self.run_hook('check', False)
+            path.write_text(clean[key])
 
     def test_no_guard_and_preceding_accept(self):
         self.seed_filter(guard=False)

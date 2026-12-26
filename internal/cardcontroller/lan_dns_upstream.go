@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
-	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -39,7 +38,7 @@ func (tr *lanDoHTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		}
 		return nil, errLANDoH
 	}
-	// dialWorker sets an absolute deadline. Retain it for any proxy
+	// dialRouteTCP sets an absolute deadline. Retain it for any proxy
 	// negotiation, then clear it for the lifetime of the pooled TLS session.
 	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
 		if err := info.Conn.SetDeadline(time.Time{}); err != nil {
@@ -54,11 +53,9 @@ func (tr *lanDoHTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	return resp, nil
 }
 
-func newLANDoH(worker map[string]interface{}, isp *ISPSettings) (*http.Client, error) {
-	// Reuse the existing verifier with only the supplied worker available.
-	// Pin a snapshot so changes to a profile cannot repurpose a live client.
-	w := maps.Clone(worker)
-	if _, err := neutralVPNWorker(profile{doc: map[string]any{stateKey: map[string]any{}, "proxies": []any{w}}}); err != nil {
+func newLANDoH(route routeListener, isp *ISPSettings) (*http.Client, error) {
+	// route is a value: later changes to a profile cannot repurpose a client.
+	if !route.valid() {
 		return nil, errLANDoH
 	}
 	tr := &http.Transport{
@@ -91,7 +88,7 @@ func newLANDoH(worker map[string]interface{}, isp *ISPSettings) (*http.Client, e
 		// net/http can continue dialing after the requesting goroutine leaves.
 		ctx, cancel := context.WithTimeout(ctx, lanDoHTimeout/2)
 		defer cancel()
-		return dialWorkerTCP(ctx, w, endpoint.Addr(), int(endpoint.Port()))
+		return dialRouteTCP(ctx, route, endpoint.Addr(), int(endpoint.Port()))
 	}
 	return &http.Client{
 		Transport: &lanDoHTransport{tr}, Timeout: lanDoHTimeout,

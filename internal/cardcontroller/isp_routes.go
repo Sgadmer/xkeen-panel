@@ -1,11 +1,9 @@
 package cardcontroller
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 )
@@ -70,8 +68,6 @@ func ispLiveMode(group string, live map[string]selector) string {
 		return "proxy"
 	case active == "REJECT" || active == "REJECT-DROP":
 		return "blocked"
-	case strings.HasPrefix(group, ispFallbackPrefix) && active != "" && active != "DIRECT":
-		return "vpn_fallback"
 	}
 	return ""
 }
@@ -151,64 +147,4 @@ func filterISPAdapters(groups []interface{}, enabled bool) error {
 		g["exclude-filter"] = strings.TrimPrefix(old+"`"+filter, "`")
 	}
 	return nil
-}
-
-// A fallback's selected member can change without a profile reload. Close
-// only connections positively identified as using its VPN-only reserve when
-// the same group once again selects its ISP. Both TCP and UDP trackers carry
-// the group in their chain. The next poll retries failed closes after restart.
-func (c *Controller) drainRecoveredISP(ctx context.Context, p profile) {
-	const pending = "isp-reserve"
-	if !p.isp.Configured() {
-		delete(c.pending, pending)
-		return
-	}
-	var reserves []string
-	for _, raw := range list(p.doc["proxy-groups"]) {
-		name := str(object(raw)["name"])
-		if strings.HasPrefix(name, ispFallbackPrefix) {
-			reserves = append(reserves, name)
-		}
-	}
-	if len(reserves) == 0 {
-		delete(c.pending, pending)
-		return
-	}
-	live, err := p.api.selectors(ctx)
-	if err != nil {
-		c.pending[pending] = true
-		return
-	}
-	primary := make(map[string]string)
-	for _, name := range reserves {
-		g := live[name]
-		if len(g.All) == 2 && ispTag(ispFallbackPrefix, g.All[0], g.All[1]) == name && g.Now == g.All[0] {
-			primary[name] = g.Now
-		}
-	}
-	if len(primary) == 0 {
-		delete(c.pending, pending)
-		return
-	}
-	var snapshot struct{ Connections []connectionTracker }
-	if p.api.request(ctx, "GET", "/connections", nil, &snapshot) != nil {
-		c.pending[pending] = true
-		return
-	}
-	delete(c.pending, pending)
-	for _, flow := range snapshot.Connections {
-		for _, hop := range flow.Chains {
-			if want := primary[hop]; want != "" && !slices.Contains(flow.Chains, want) {
-				if flow.ID == "" {
-					c.pending[pending] = true
-					break
-				}
-				err := p.api.request(ctx, "DELETE", "/connections/"+url.PathEscape(flow.ID), nil, nil)
-				if err != nil && !errors.Is(err, apiResponseError(404)) {
-					c.pending[pending] = true
-				}
-				break
-			}
-		}
-	}
 }

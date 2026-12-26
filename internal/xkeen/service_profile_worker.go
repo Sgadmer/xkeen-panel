@@ -339,6 +339,51 @@ func prepareProfileWorker(rt Runtime, targetID string, server models.Server, tem
 
 // PruneServiceProfiles runs only after a successful main configuration commit.
 // It also removes orphaned preparations after the next panel reconciliation.
+// StopCardWorkers stops the helper cores an older panel ran for cards and
+// pools, once the router's Mihomo carries every route itself. Their files
+// stay where they are: going back to the older panel starts them again. It
+// creates nothing and stops only processes whose command line is exactly a
+// panel worker's.
+func StopCardWorkers(rt Runtime) error {
+	if !filepath.IsAbs(rt.XrayConfDir) {
+		return fmt.Errorf("не обнаружено рабочее окружение карточек")
+	}
+	root := filepath.Join(filepath.Dir(rt.XrayConfDir), "xkeen-panel-cards", "xkeen-panel-service-workers")
+	workers.Lock()
+	defer workers.Unlock()
+	targets, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, target := range targets {
+		if !target.IsDir() || !profileHashPattern.MatchString(target.Name()) {
+			continue
+		}
+		versions, err := os.ReadDir(filepath.Join(root, target.Name()))
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		for _, version := range versions {
+			if !version.IsDir() || !profileHashPattern.MatchString(version.Name()) {
+				continue
+			}
+			dir := filepath.Join(root, target.Name(), version.Name())
+			if proc, ok := workerPID(dir); ok {
+				if err := proc.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+					failures = append(failures, err)
+				}
+				delete(workers.children, dir)
+			}
+		}
+	}
+	return errors.Join(failures...)
+}
+
 func PruneServiceProfiles(rt Runtime, keep map[string]bool) error {
 	return pruneServiceProfiles(rt, keep, false)
 }

@@ -7,9 +7,9 @@ import (
 
 // This is a fixed policy group, not a caller-provided list: Claude must never
 // be omitted when the client asks for one consistent AI/telemetry exit.
-var aiGroupServices = [...]string{"claude", "openai", "ai", "analytics"}
+var aiGroupServices = [...]string{"claude", "openai", "ai", googleAICard, "analytics"}
 
-// SetAIGroup prepares all four assignments in one candidate and publishes one
+// SetAIGroup prepares all assignments in one candidate and publishes one
 // verified reload. Any validation/preparation/reload failure keeps the previous
 // complete configuration rather than leaving a partially changed group.
 func (c *Controller) SetAIGroup(ctx context.Context, target string) (View, error) {
@@ -32,6 +32,7 @@ func (c *Controller) SetAIGroup(ctx context.Context, target string) (View, error
 		if _, managed := p.doc[stateKey]; !managed {
 			p.doc[serviceAutoKey] = true
 		}
+		p.adoptGoogleAI() // its first proxy mode, if the update has not set it
 		for _, id := range aiGroupServices {
 			p.assigned[id] = target
 		}

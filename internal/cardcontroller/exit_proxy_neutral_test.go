@@ -2,63 +2,14 @@ package cardcontroller
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/tls"
-	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"io"
-	"net"
 	"net/http"
-	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
 )
-
-func TestNeutralProxyWorkerIgnoresServiceAssignments(t *testing.T) {
-	first, other := strings.Repeat("1", 64), strings.Repeat("2", 64)
-	worker := func(key string) map[string]interface{} {
-		return map[string]interface{}{
-			"name": nodePrefix + key, "type": "vless", "server": "127.0.0.1", "tls": true,
-			"port": 11111, "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "fingerprint": strings.Repeat("a", 64),
-		}
-	}
-	wFirst, wOther := worker(first), worker(other)
-	p := profile{doc: map[string]interface{}{"proxies": []interface{}{wOther, wFirst}}, assigned: map[string]string{"claude": other, defaultID: first}}
-	got, err := neutralVPNWorker(p)
-	if err != nil || got["name"] != wFirst["name"] {
-		t.Fatal("neutral probe did not use configured default VPN")
-	}
-	delete(p.assigned, "claude")
-	got, err = neutralVPNWorker(p)
-	if err != nil || got["name"] != wFirst["name"] {
-		t.Fatal("neutral probe requires a service assignment")
-	}
-	delete(p.assigned, defaultID)
-	if _, err = neutralVPNWorker(p); err == nil {
-		t.Fatal("an unmanaged profile was used as the neutral VPN")
-	}
-	p.doc[stateKey] = map[string]any{}
-	if got, err = neutralVPNWorker(p); err != nil || got["name"] != wFirst["name"] {
-		t.Fatal("direct default did not choose a deterministic managed worker")
-	}
-	p.assigned[defaultID] = strings.Repeat("f", 64)
-	if _, err = neutralVPNWorker(p); err == nil {
-		t.Fatal("a missing explicit VPN was silently replaced")
-	}
-	delete(p.assigned, defaultID)
-	wPool := worker(allPoolID + "-" + strings.Repeat("a", 64))
-	p.doc["proxies"] = []interface{}{wOther, wPool}
-	if got, err = neutralVPNWorker(p); err != nil || got["name"] != wPool["name"] {
-		t.Fatal("general automatic pool not found")
-	}
-	wPool["dialer-proxy"] = "DIRECT"
-	delete(wOther, "fingerprint")
-	if _, err = neutralVPNWorker(p); err == nil {
-		t.Fatal("unexpected worker accepted")
-	}
-}
 
 type exitLookupTransport func(*http.Request) (*http.Response, error)
 
@@ -95,16 +46,10 @@ func TestExitObservationUsesMeasuredIPForLocation(t *testing.T) {
 	}
 }
 
-func TestProxyRejectionRequiresReachablePinnedNeutralWorker(t *testing.T) {
-	// Pretend to be the local VLESS worker and verify the SOCKS5 negotiation
-	// is delivered to the configured ISP IP inside that authenticated socket.
-	certServer := httptest.NewTLSServer(http.NotFoundHandler())
-	certificate := certServer.TLS.Certificates[0]
-	certServer.Close()
-	listen, err := tls.Listen("tcp4", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{certificate}})
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestProxyRejectionRequiresReachableNeutralRoute(t *testing.T) {
+	// Pretend to be the card's private entrance and verify the SOCKS5
+	// negotiation is delivered to the configured ISP IP inside that route.
+	listen, route := fakeEntrance(t)
 	defer listen.Close()
 	handshake := make(chan bool, 1)
 	go func() {
@@ -116,8 +61,7 @@ func TestProxyRejectionRequiresReachablePinnedNeutralWorker(t *testing.T) {
 		}
 		defer stream.Close()
 		stream.SetDeadline(time.Now().Add(3 * time.Second))
-		var hdr [26]byte
-		if _, err = io.ReadFull(stream, hdr[:]); err != nil || hdr[18] != 1 || binary.BigEndian.Uint16(hdr[19:21]) != 10000 || hdr[21] != 1 || string(hdr[22:]) != string([]byte{192, 0, 2, 12}) {
+		if dest, accepted := acceptEntrance(stream); !accepted || dest != netip.MustParseAddrPort("192.0.2.12:10000") {
 			return
 		}
 		var pre [2]byte
@@ -128,9 +72,9 @@ func TestProxyRejectionRequiresReachablePinnedNeutralWorker(t *testing.T) {
 		if _, err = io.ReadFull(stream, methods); err != nil {
 			return
 		}
-		if _, err = stream.Write([]byte{0, 0, 5, 2}); err != nil {
+		if _, err = stream.Write([]byte{5, 2}); err != nil {
 			return
-		} // VLESS response + user/pass auth
+		}
 		if _, err = io.ReadFull(stream, pre[:]); err != nil || pre[0] != 1 {
 			return
 		}
@@ -149,13 +93,11 @@ func TestProxyRejectionRequiresReachablePinnedNeutralWorker(t *testing.T) {
 		ok = err == nil
 	}()
 	id := strings.Repeat("1", 64)
-	sum := sha256.Sum256(certificate.Certificate[0])
-	w := map[string]interface{}{"name": nodePrefix + id, "server": "127.0.0.1", "type": "vless", "tls": true, "port": listen.Addr().(*net.TCPAddr).Port,
-		"uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "fingerprint": hex.EncodeToString(sum[:]), "servername": "fixture"}
-	p := profile{doc: map[string]interface{}{"proxies": []interface{}{w}}, assigned: map[string]string{defaultID: id}}
+	node := map[string]interface{}{"name": route.Node, "type": "vless", "server": "192.0.2.1", "port": 443, "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}
+	p := profile{doc: map[string]interface{}{"proxies": []interface{}{node}, "listeners": []interface{}{route.entry()}}, assigned: map[string]string{defaultID: id}}
 	s := ISPSettings{Protocol: "socks5", Host: "192.0.2.12", Port: 10000, Username: "fixture-user", Password: "fixture-secret"}
 	c := new(Controller)
-	_, err = c.probeNeutralExit(context.Background(), p, s)
+	_, err := c.probeNeutralExit(context.Background(), p, s)
 	if !errors.Is(err, errExitProxyUnreachable) || strings.Contains(err.Error(), s.Password) {
 		t.Fatalf("unsafe or unclassified refusal: %v", err)
 	}

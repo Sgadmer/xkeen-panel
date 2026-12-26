@@ -212,6 +212,54 @@ func TestLiveDNSChoiceIsKeptOnlyWhenItResolves(t *testing.T) {
 	if stored, err := c.read(); err != nil || stored.doc["dns"] != nil || stored.doc[dnsKey] != nil {
 		t.Fatalf("DNS settings were left in the profile: %v", err)
 	}
+	// With service addresses on, the core asks the panel first (here nobody
+	// listens there). It is still the chosen servers that must answer.
+	oldCore, oldPanel := fakeCorePort, fakePanelPort
+	t.Cleanup(func() { fakeCorePort, fakePanelPort = oldCore, oldPanel })
+	for _, port := range []*int{&fakeCorePort, &fakePanelPort} {
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		*port = l.Addr().(*net.TCPAddr).Port
+		l.Close()
+	}
+	c.mu.Lock()
+	_, err = c.apply(ctx, "", "", func(p *profile) error {
+		p.doc[lanDNSKey] = map[string]interface{}{"version": 1, "interface": "br0"}
+		return nil
+	})
+	c.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.fakeDNS.start(0)
+	if view, err = c.SetDNS(ctx, DNSSettings{Mode: dnsModeSecure, Preset: "silent"}); err == nil || !strings.Contains(err.Error(), "возвращены") {
+		t.Fatalf("a silent DNS was accepted: %+v %v", view, err)
+	}
+	if view, err = c.SetDNS(ctx, DNSSettings{Mode: dnsModeSecure, Preset: "answers"}); err != nil || view.Preset != "answers" || view.Foreign {
+		t.Fatalf("a DNS that answers was not kept: %+v %v", view, err)
+	}
+	kept, err := c.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := readFakeDNS(kept.doc); state.Off || !ownFakeSection(kept.doc) || c.fakeDNS.live() {
+		t.Fatal("the pause did not end, or old addresses are still issued", kept.doc[fakeDNSKey])
+	}
+	if _, err = c.SetDNS(ctx, DNSSettings{Mode: dnsModeRouter}); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	_, err = c.apply(ctx, "", "", func(p *profile) error { delete(p.doc, lanDNSKey); return nil })
+	c.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored, err := c.read(); err != nil || stored.doc["dns"] != nil {
+		t.Fatal("the core is left with the panel's DNS section", err)
+	}
+
 	// A profile with DNS settings of its own is left alone.
 	stored, _ := c.read()
 	stored.doc["dns"] = map[string]interface{}{"enable": false}

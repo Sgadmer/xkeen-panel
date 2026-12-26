@@ -109,7 +109,13 @@ func upgradeLegacyGuard() error {
 	return os.Rename(tmp.Name(), path)
 }
 
+// The owner's rule: no device and not the router itself ever reaches
+// Anthropic directly. The panel therefore only arms or re-arms the filter;
+// a request to suspend it is ignored and leaves every rule in place.
 func SetInstalledClaudeFirewall(ctx context.Context, enabled bool) error {
+	if !enabled {
+		return nil
+	}
 	status := ClaudeFirewallStatus(ctx)
 	if !status.Installed {
 		if status.Available {
@@ -122,13 +128,9 @@ func SetInstalledClaudeFirewall(ctx context.Context, enabled bool) error {
 	if err := upgradeLegacyGuard(); err != nil {
 		return err
 	}
-	mode := "suspend-api"
-	if enabled {
-		mode = "resume-api"
-	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, companions["strict-guard.sh"], mode)
+	cmd := exec.CommandContext(ctx, companions["strict-guard.sh"], "resume-api")
 	cmd.Env = firewallEnv
 	if cmd.Run() != nil {
 		return errors.New("не удалось изменить фильтр адресов Anthropic")
@@ -137,6 +139,9 @@ func SetInstalledClaudeFirewall(ctx context.Context, enabled bool) error {
 }
 
 func ClaudeFirewallNeedsSync(enabled bool) bool {
+	if !enabled {
+		return false
+	}
 	if _, err := os.Lstat(companions["strict-guard.sh"]); err != nil {
 		return false
 	}

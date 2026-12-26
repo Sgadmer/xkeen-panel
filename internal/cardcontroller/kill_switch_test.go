@@ -1,10 +1,10 @@
 package cardcontroller
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -125,11 +125,19 @@ func TestKillSwitchRealMihomoPolicy(t *testing.T) {
 			t.Fatal("protected request reached the direct destination")
 		}
 	}
-	desired = false
+	// Strict routing against a real core: protection can not be switched off,
+	// globally or for the card, and the dead VPN never leads to DIRECT.
+	// The fixture starts as the owner's unmanaged profile; let the panel
+	// render it once, then try to weaken it.
 	set(&desired, "", "")
 	reject()
+	desired = false
+	if _, err := c.SetKillSwitch(ctx, &desired, "", ""); !errors.Is(err, errProtectionAlwaysOn) {
+		t.Fatal("global protection was switched off", err)
+	}
+	reject()
 	initial, err := c.KillSwitch()
-	if err != nil || initial.Enabled || !initial.Protects("openai") || initial.Services["openai"] != "" {
+	if err != nil || !initial.Enabled || !initial.Protects("openai") {
 		t.Fatalf("initial card policy: %+v, %v", initial, err)
 	}
 	desired = true
@@ -139,6 +147,7 @@ func TestKillSwitchRealMihomoPolicy(t *testing.T) {
 		t.Fatalf("unsafe automatic members: %+v %v", live["Inner"], err)
 	}
 	reject()
+	// The owner's own selector switched to DIRECT is the owner's route.
 	if err := p.api.request(ctx, "PUT", "/proxies/ChatGPT", map[string]string{"name": "DIRECT"}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -147,56 +156,18 @@ func TestKillSwitchRealMihomoPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	reject()
-	set(nil, "openai", "off")
-	waitDirect()
-	if c.CheckCoreInterruption() == nil {
-		t.Fatal("global protection allowed removal of interception")
+	if _, err := c.SetKillSwitch(ctx, nil, "openai", "off"); !errors.Is(err, errProtectionAlwaysOn) {
+		t.Fatal("card protection was switched off", err)
 	}
-	set(nil, "openai", "on")
 	reject()
-	desired = false
-	set(&desired, "", "")
-	reject()
-	if c.CheckCoreInterruption() == nil {
-		t.Fatal("service override allowed removal of interception")
-	}
 	set(nil, "openai", "inherit")
-	waitDirect()
-	policy, err := c.KillSwitch()
-	if err != nil || policy.Services["openai"] != "inherit" || policy.Protects("openai") || !policy.Protects("claude") {
-		t.Fatalf("explicit inherit did not round-trip: %+v, %v", policy, err)
-	}
-	// A CONNECT remains live across a config reload on several Mihomo builds.
-	// Once protection returns, the old connection must stop delivering bytes.
-	tunnel, err := net.DialTimeout("tcp4", client.String(), time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tunnel.Close()
-	dst := dest.Listener.Addr().String()
-	fmt.Fprintf(tunnel, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", dst, dst)
-	reader := bufio.NewReader(tunnel)
-	_ = tunnel.SetDeadline(time.Now().Add(3 * time.Second))
-	reply, err := http.ReadResponse(reader, &http.Request{Method: "CONNECT"})
-	if err != nil || reply.StatusCode != 200 {
-		t.Fatal("CONNECT", err)
-	}
-	// Establish the outbound before tightening. A CONNECT 200 can precede dial.
-	fmt.Fprintf(tunnel, "GET / HTTP/1.1\r\nHost: %s\r\n\r\n", dst)
-	reply, err = http.ReadResponse(reader, &http.Request{Method: "GET"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	io.Copy(io.Discard, reply.Body)
-	reply.Body.Close()
-	desired = true
-	set(&desired, "", "")
 	reject()
-	before := hits.Load()
-	_ = tunnel.SetDeadline(time.Now().Add(time.Second))
-	fmt.Fprintf(tunnel, "GET / HTTP/1.1\r\nHost: %s\r\n\r\n", dst)
-	if _, err = http.ReadResponse(reader, &http.Request{Method: "GET"}); err == nil || hits.Load() != before {
-		t.Fatal("preexisting DIRECT connection survived rearming")
+	if c.CheckCoreInterruption() == nil {
+		t.Fatal("protection allowed removal of interception")
+	}
+	policy, err := c.KillSwitch()
+	if err != nil || !policy.Protects("openai") || !policy.Protects("claude") {
+		t.Fatalf("protection weakened: %+v, %v", policy, err)
 	}
 }
 
@@ -219,13 +190,16 @@ func TestKillSwitchRefilterConditionalRuleIsAccepted(t *testing.T) {
 	if _, err := render(&p, []xkeen.ServiceRouteView{card}, nil, true); err != nil {
 		t.Fatal(err)
 	}
+	// Strict routing: a legacy per-card "off" no longer creates a conditional
+	// override; the unassigned card simply follows Re:filter like the others.
 	rules := namesOf(doc["rules"])
-	dst := cardPrefix + "openai-inherited"
-	domain := slices.Index(rules, "AND,((DOMAIN-SUFFIX,example.invalid),(RULE-SET,"+refilterSites+")),"+dst)
-	noDomain := slices.Index(rules, "DOMAIN-REGEX,.+,"+cardPrefix+"direct")
-	ip := slices.Index(rules, "AND,((IP-CIDR,203.0.113.0/25,no-resolve),(RULE-SET,"+refilterIPs+")),"+dst)
-	if domain < 0 || noDomain <= domain || ip <= noDomain {
-		t.Fatal("conditional rules missed the service or overrode named direct traffic")
+	for _, rule := range rules {
+		if strings.Contains(rule, cardPrefix+"openai-inherited") {
+			t.Fatalf("legacy kill switch override still rendered: %q", rule)
+		}
+	}
+	if !slices.Contains(rules, "DOMAIN-REGEX,.+,"+cardPrefix+"direct") {
+		t.Fatal("Re:filter named-direct boundary disappeared")
 	}
 	body, err := json.Marshal(doc)
 	if err != nil {
@@ -266,23 +240,26 @@ func TestKillSwitchCardDefaultsKeepOwnerDestinations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Strict routing: the stored legacy "off" is ignored. The owner's DIRECT
+	// and REJECT keep their place, and every VPN rule of the owner is followed
+	// by the managed reject terminal, so a failed VPN never reaches DIRECT.
+	_ = expected
 	rules := namesOf(doc["rules"])
 	ownerDirect := slices.Index(rules, "DOMAIN,local.example,DIRECT")
 	ownerBlock := slices.Index(rules, "DOMAIN,blocked.example,REJECT")
-	site := "AND,((DOMAIN-SUFFIX,example),(RULE-SET," + strictDomains + ")),"
-	index := slices.IndexFunc(rules, func(rule string) bool { return strings.HasPrefix(rule, site) })
-	if ownerDirect < 0 || ownerBlock < ownerDirect || index <= ownerBlock || expected[strings.TrimPrefix(rules[index], site)] != "VPN2" || rules[index+1] != site+cardPrefix+"reject" {
+	vpn2 := slices.Index(rules, "DOMAIN-SUFFIX,example,VPN2")
+	match := slices.Index(rules, "MATCH,VPN1")
+	if ownerDirect < 0 || ownerBlock < ownerDirect || vpn2 <= ownerBlock || match <= vpn2 {
 		t.Fatalf("owner destination or ordering changed: %v", rules)
 	}
-	match := "RULE-SET," + strictDomains + ","
-	index = slices.IndexFunc(rules, func(rule string) bool { return strings.HasPrefix(rule, match) })
-	if index < 0 || expected[strings.TrimPrefix(rules[index], match)] != "VPN1" || rules[index+1] != match+cardPrefix+"reject" {
-		t.Fatalf("missing strict service fallback on owner MATCH: %v", rules)
+	if rules[vpn2+1] != "DOMAIN-SUFFIX,example,"+cardPrefix+"reject" || rules[match+1] != "MATCH,"+cardPrefix+"reject" {
+		t.Fatalf("owner VPN rule can fall through to a later DIRECT: %v", rules)
 	}
-	providers := object(doc["rule-providers"])
-	payload := namesOf(object(providers[strictDomains])["payload"])
-	if !slices.Contains(payload, "AND,((DOMAIN-SUFFIX,example),(NOT,((DOMAIN-SUFFIX,video.example))))") || !slices.Contains(namesOf(object(providers[relaxedDomains])["payload"]), "DOMAIN-SUFFIX,video.example") {
-		t.Fatalf("inherited child captured by strict parent: %v", providers)
+	for _, raw := range list(doc["proxy-groups"]) {
+		g := object(raw)
+		if str(g["type"]) == "fallback" || slices.Contains(namesOf(g["proxies"]), "DIRECT") && str(g["name"]) != cardPrefix+"direct" {
+			t.Fatalf("a managed group can fall back to DIRECT: %v", g)
+		}
 	}
 	// Repeated rendering must not duplicate managed rules or groups.
 	raw, _ := json.Marshal(doc)
@@ -340,9 +317,12 @@ func TestKillSwitchLegacyFallbackSockets(t *testing.T) {
 			t.Fatalf("unexpected closed sockets %v", closed)
 		}
 	}
-	check("leak", "udp-ip", "udp-registered")
+	// Strict routing: the stored "off" is ignored, so a known service's
+	// socket left on an old DIRECT fallback ("relaxed") is closed too.
+	// Unidentified traffic and the owner's own DIRECT are not touched here.
+	check("leak", "relaxed", "udp-ip", "udp-registered")
 	doc[refilterKey] = map[string]interface{}{"enabled": true}
-	check("leak", "udp-registered")
+	check("leak", "relaxed", "udp-registered")
 	doc["rules"] = []string{"RULE-SET," + refilterSites + ",DIRECT", "MATCH,DIRECT"}
-	check("leak")
+	check("leak", "relaxed")
 }

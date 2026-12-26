@@ -66,8 +66,11 @@ func TestExclusionCanNotTakeAnAddressFromAProtectedCard(t *testing.T) {
 	allowed := []string{
 		"example.org", "full:www.example.org", "8.8.8.8", "203.0.113.0/24",
 		"steampowered.com", // the Steam card goes direct anyway
-		"youtube.com",      // its kill switch is off: the owner decided
 		"www.mydomen.*", "*.cdn.mydomen.com",
+	}
+	// Strict routing: a legacy "kill switch off" no longer releases a card.
+	if id, _, refusal := guard.conflict(exclusion(t, "youtube.com")); id != "youtube" || refusal == nil {
+		t.Errorf("youtube.com left its card despite strict routing: %q %v", id, refusal)
 	}
 	for _, value := range allowed {
 		if id, _, refusal := guard.conflict(exclusion(t, value)); refusal != nil {

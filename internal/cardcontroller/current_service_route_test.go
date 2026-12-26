@@ -14,53 +14,43 @@ import (
 	"xkeen-panel/internal/xkeen"
 )
 
-func TestServicePoolSamplesOncePerSnapshot(t *testing.T) {
-	generation := strings.Repeat("e", 64)
-	tag := nodePrefix + allPoolID + "-" + generation
+// A card on a pool shows the pool and the server the core uses in it now,
+// read from the pool group itself. Nothing is invented when the core has not
+// chosen a member.
+func TestServicePoolShowsLiveMember(t *testing.T) {
+	group := nodePrefix + allPoolID
 	first, second := poolServer("first", "DE", "10001"), poolServer("second", "SE", "10002")
 	first.Name, first.SourceName = "Berlin", "First source"
 	second.Name = "Stockholm"
-	p := profile{doc: map[string]interface{}{"proxies": []interface{}{map[string]interface{}{"name": tag, "type": "vless", "server": "127.0.0.1", "port": 11001}}}}
-	live := map[string]selector{
-		cardPrefix + "youtube": {Type: "Selector", Now: tag}, cardPrefix + defaultID: {Type: "Selector", Now: tag},
-		tag: {Type: "Vless"}, "by-flow": {Type: "LoadBalance", Now: "DIRECT"},
-		"cycle":          {Type: "Selector", Now: "cycle"},
-		"secret://value": {Type: "HTTP"},
-	}
-	member := xkeen.ServiceTargetID(first)
-	samples := 0
-	snapshot := func() *workerSnapshot {
-		return newWorkerSnapshot(context.Background(), xkeen.Runtime{}, p, func() []models.Server { return []models.Server{first, second} },
-			func(_ context.Context, _ xkeen.Runtime, gen string, port int) string {
-				if gen != generation || port != 11001 {
-					t.Fatalf("unexpected worker %s:%d", gen, port)
-				}
-				samples++
-				return member
-			})
-	}
-	missing := func(string) selector { return selector{} }
-	w := snapshot()
-	for _, group := range []string{cardPrefix + "youtube", cardPrefix + defaultID} {
-		got := w.current(group, live, missing)
-		if got.Pool != "Все локации" || got.Kind != "server" || got.Name != first.Name || got.Country != "DE" || got.Source != first.SourceName {
-			t.Fatalf("%s: %+v", group, got)
+	a, b := nodePrefix+xkeen.ServiceTargetID(first), nodePrefix+xkeen.ServiceTargetID(second)
+	p := profile{doc: map[string]interface{}{
+		"proxies":      []interface{}{map[string]interface{}{"name": a, "type": "vless"}, map[string]interface{}{"name": b, "type": "vless"}},
+		"proxy-groups": []interface{}{map[string]interface{}{"name": group, "type": "select", "proxies": []string{a, b}}},
+	}}
+	live := func(now string) map[string]selector {
+		return map[string]selector{
+			cardPrefix + "youtube": {Type: "Selector", Now: group}, cardPrefix + defaultID: {Type: "Selector", Now: group},
+			group: {Type: "Selector", Now: now, All: []string{a, b}}, a: {Type: "Vless"}, b: {Type: "Vless"},
+			"by-flow": {Type: "LoadBalance", Now: "DIRECT"}, "cycle": {Type: "Selector", Now: "cycle"}, "secret://value": {Type: "HTTP"},
 		}
 	}
-	if samples != 1 {
-		t.Fatalf("%d observations shared between two cards", samples)
+	missing := func(string) selector { return selector{} }
+	w := newWorkerSnapshot(p, func() []models.Server { return []models.Server{first, second} })
+	for _, card := range []string{cardPrefix + "youtube", cardPrefix + defaultID} {
+		got := w.current(card, live(a), missing)
+		if got.Pool != "Все локации" || got.Kind != "server" || got.Name != first.Name || got.Country != "DE" || got.Source != first.SourceName {
+			t.Fatalf("%s: %+v", card, got)
+		}
 	}
-	member = xkeen.ServiceTargetID(second)
-	if got := snapshot().current(cardPrefix+"youtube", live, missing); got.Name != second.Name || got.Country != "SE" {
+	if got := w.current(cardPrefix+"youtube", live(b), missing); got.Name != second.Name || got.Country != "SE" || got.Pool != "Все локации" {
 		t.Fatalf("old selection reused: %+v", got)
 	}
-	member = ""
-	if got := snapshot().current(cardPrefix+"youtube", live, missing); got.Pool == "" || got.Kind != "unknown" || got.Name != "" || got.Country != "" {
+	if got := w.current(cardPrefix+"youtube", live(""), missing); got.Pool == "" || got.Kind != "unknown" || got.Name != "" || got.Country != "" {
 		t.Fatalf("fabricated observation: %+v", got)
 	}
-	for _, group := range []string{"by-flow", "cycle", "secret://value"} {
-		if got := w.current(group, live, missing); got.Kind != "unknown" || got.Name != "" {
-			t.Fatalf("%s: %+v", group, got)
+	for _, g := range []string{"by-flow", "cycle", "secret://value"} {
+		if got := w.current(g, live(a), missing); got.Kind != "unknown" || got.Name != "" {
+			t.Fatalf("%s: %+v", g, got)
 		}
 	}
 }
@@ -68,10 +58,10 @@ func TestServicePoolSamplesOncePerSnapshot(t *testing.T) {
 func TestServicePoolCountryComesFromBuiltinIdentity(t *testing.T) {
 	customID := strings.Repeat("c", 64)
 	p := profile{pools: []MultiPool{{ID: customID, PoolSpec: PoolSpec{Name: "NL"}}}}
-	w := newWorkerSnapshot(context.Background(), xkeen.Runtime{}, p, nil, nil)
+	w := newWorkerSnapshot(p, nil)
 	for _, tt := range []struct{ id, country string }{{customID, ""}, {scopeHash("country:NL"), "NL"}} {
-		tag := nodePrefix + tt.id + "-" + strings.Repeat("e", 64)
-		live := map[string]selector{tag: {Type: "Vless"}}
+		tag := nodePrefix + tt.id
+		live := map[string]selector{tag: {Type: "Selector"}}
 		got := w.current(tag, live, nil)
 		if got.Pool != "NL" || got.PoolCountry != tt.country {
 			t.Fatalf("pool %s: got %+v, want country %q", tt.id, got, tt.country)

@@ -64,6 +64,7 @@ type ExitProxyCard struct {
 	HasPassword bool           `json:"has_password"`
 	Active      bool           `json:"active"`
 	LastCheck   *exitCardCheck `json:"last_check,omitempty"`
+	Trouble     *ExitTrouble   `json:"trouble,omitempty"`
 }
 
 type ExitProxyCards struct {
@@ -238,7 +239,11 @@ func (c *Controller) exitProxyCardsLocked() (ExitProxyCards, error) {
 	if err != nil {
 		return ExitProxyCards{}, err
 	}
-	return f.public(p), nil
+	view := f.public(p)
+	for i := range view.Cards {
+		view.Cards[i].Trouble = c.troubles.get(view.Cards[i].ID)
+	}
+	return view, nil
 }
 
 // Creation never reloads the core, even for the first card. The owner chooses
@@ -329,6 +334,9 @@ func (c *Controller) DeleteExitProxyCardWithAction(ctx context.Context, id, expe
 	if err != nil {
 		return ExitProxyCards{}, err
 	}
+	if p.devices.usedBy(id) {
+		return ExitProxyCards{}, errors.New("этот прокси назначен устройствам: сначала снимите его с них")
+	}
 	if file.find(id) == nil {
 		if action == "swap" && (p.activeExitCardID() != replacementID || file.find(replacementID) == nil) {
 			return ExitProxyCards{}, errors.New("выбранный прокси изменился, обновите список")
@@ -350,7 +358,7 @@ func (c *Controller) DeleteExitProxyCardWithAction(ctx context.Context, id, expe
 		}
 	}
 	if state != expectedState || p.isp.KillSwitch != expectedKillSwitch || state != "saved" && p.isp.AllTraffic != expectedAllTraffic {
-		return ExitProxyCards{}, errors.New("выбор прокси, область действия или kill switch изменились; проверьте условия удаления ещё раз")
+		return ExitProxyCards{}, errors.New("выбор прокси или область действия изменились; проверьте условия удаления ещё раз")
 	}
 
 	if action == "swap" {
@@ -429,6 +437,14 @@ func (c *Controller) TestExitProxyCard(ctx context.Context, id string) (ExitProx
 	obs, probeErr := c.probeNeutralExit(ctx, p, card.Endpoint.on(p.isp, id))
 	if ctx.Err() != nil {
 		return ExitProxyCard{}, ctx.Err()
+	}
+	if errors.Is(probeErr, errExitProxyUnreachable) {
+		if hop, err := neutralRoute(p); err == nil {
+			exit := exitEndpoint(card.Endpoint.on(ISPSettings{}, id))
+			if reason := c.exitReason(ctx, exit, []routeListener{hop}); reason != "" {
+				probeErr = errors.New(troubleTexts[reason])
+			}
+		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

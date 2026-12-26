@@ -96,6 +96,10 @@ func TestMihomoPanelKeepsSettingsAndNavigation(t *testing.T) {
 			t.Fatalf("authenticated request did not reach device handler: %s returned %d", path, w.Code)
 		}
 	}
+	// The panel never stops the core: no stop route exists, even signed in.
+	if w := ask("POST", "/api/xkeen/stop", "", true); w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("core stop route must not exist, got HTTP %d", w.Code)
+	}
 	w = ask("GET", "/api/panel/settings", "", true)
 	var saved api.PanelSettings
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &saved) != nil || saved.RefreshMinutes != 60 {

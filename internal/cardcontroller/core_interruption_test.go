@@ -67,8 +67,12 @@ func TestCoreInterruptionWithInheritedServiceRoutes(t *testing.T) {
 			if _, err := c.read(); err != nil {
 				t.Fatal(err)
 			}
-			if err := c.CheckCoreInterruption(); (err != nil) != tc.blocked {
-				t.Fatalf("CheckCoreInterruption() = %v, want blocked %t", err, tc.blocked)
+			// Strict routing: protection is always on, so stopping the core is
+			// refused in every case until the boot/stop lock (plan 1.3) exists.
+			// tc.blocked documents the pre-strict expectation only.
+			_ = tc.blocked
+			if err := c.CheckCoreInterruption(); err == nil {
+				t.Fatal("CheckCoreInterruption() allowed a stop with protection always on")
 			}
 		})
 	}

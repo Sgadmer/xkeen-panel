@@ -4,16 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 )
@@ -83,7 +79,7 @@ func TestLANDoHBoundedExchange(t *testing.T) {
 }
 
 func TestLANDoHRejectsUnsafeInput(t *testing.T) {
-	if _, err := newLANDoH(nil, nil); err == nil {
+	if _, err := newLANDoH(routeListener{}, nil); err == nil {
 		t.Fatal("accepted missing worker")
 	}
 	client := &http.Client{Transport: exitLookupTransport(func(req *http.Request) (*http.Response, error) {
@@ -102,25 +98,19 @@ func TestLANDoHRejectsUnsafeInput(t *testing.T) {
 	}
 }
 
-// The only listener is a simulated local worker. It never forwards a byte.
-// Observe both VLESS destinations before rejecting the proxy or upstream TLS.
-func TestLANDoHPinnedWorkerAndMandatoryProxy(t *testing.T) {
+// The only listener is a simulated private entrance. It never forwards a
+// byte. Observe both destinations before rejecting the proxy or upstream TLS.
+func TestLANDoHPinnedRouteAndMandatoryProxy(t *testing.T) {
 	seed := httptest.NewTLSServer(http.NotFoundHandler())
 	cert := seed.TLS.Certificates[0]
 	seed.Close()
 	config := &tls.Config{Certificates: []tls.Certificate{cert}}
-	pin := sha256.Sum256(cert.Certificate[0])
 	for _, protocol := range []string{"vpn", "http", "socks5"} {
 		t.Run(protocol, func(t *testing.T) {
-			ln, err := tls.Listen("tcp4", "127.0.0.1:0", config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			ln, route := fakeEntrance(t)
 			defer ln.Close()
-			w := map[string]any{"name": nodePrefix + strings.Repeat("1", 64), "type": "vless", "server": "127.0.0.1", "tls": true,
-				"port": ln.Addr().(*net.TCPAddr).Port, "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "fingerprint": hex.EncodeToString(pin[:]), "servername": "fixture"}
 			for _, bad := range []ISPSettings{{}, {Host: "127.0.0.1", Port: 8080, Protocol: "http"}, {Host: "example.invalid", Port: 1080, Protocol: "socks5"}} {
-				if _, err := newLANDoH(w, &bad); err == nil {
+				if _, err := newLANDoH(route, &bad); err == nil {
 					t.Fatal("unsafe proxy accepted")
 				}
 			}
@@ -128,12 +118,12 @@ func TestLANDoHPinnedWorkerAndMandatoryProxy(t *testing.T) {
 			if protocol != "vpn" {
 				proxy = &ISPSettings{Protocol: protocol, Host: "192.0.2.12", Port: 10000, Username: "fixture", Password: "fixture-password"}
 			}
-			client, err := newLANDoH(w, proxy)
+			client, err := newLANDoH(route, proxy)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer client.CloseIdleConnections()
-			w["port"] = 0 // Worker selection must be immutable.
+			route.Port = 0 // Route selection must be immutable.
 			if proxy != nil {
 				proxy.Host = "192.0.2.55"
 			}
@@ -173,21 +163,18 @@ func TestLANDoHPinnedWorkerAndMandatoryProxy(t *testing.T) {
 			}
 			ln.Close()
 			if _, err := queryLANDoH(t.Context(), client, lanUpstreamFixtureQuery()); err != errLANDoH {
-				t.Fatal("worker failure allowed another route", err)
+				t.Fatal("route failure allowed another route", err)
 			}
 		})
 	}
 }
 
 func rejectLANDoHFixture(conn net.Conn, protocol, host string, config *tls.Config) bool {
-	var header [26]byte
-	if _, err := io.ReadFull(conn, header[:]); err != nil || header[18] != 1 || header[21] != 1 {
+	dest, ok := acceptEntrance(conn)
+	if !ok {
 		return false
 	}
-	addr, port := net.IP(header[22:]).String(), int(binary.BigEndian.Uint16(header[19:21]))
-	if _, err := conn.Write([]byte{0, 0}); err != nil {
-		return false
-	}
+	addr, port := dest.Addr().String(), int(dest.Port())
 	if protocol == "vpn" {
 		return addr == host && port == 443 && tls.Server(conn, config).Handshake() != nil
 	}

@@ -17,6 +17,10 @@ import (
 	"time"
 )
 
+// Test fixtures talk to servers on 127.0.0.1; Xray 26.x refuses loopback
+// destinations from freedom unless they are allowed explicitly.
+var loopbackAllowed = []any{map[string]any{"action": "allow", "ip": []string{"127.0.0.1/32"}}}
+
 func TestPoolExitRealCore(t *testing.T) {
 	bin := os.Getenv("XRAY_TEST_BINARY")
 	if bin == "" {
@@ -54,11 +58,11 @@ func TestPoolExitRealCore(t *testing.T) {
 		obj("http", httpPort, "http", map[string]any{"accounts": accounts}),
 		obj("socks", socksPort, "socks", map[string]any{"auth": "password", "accounts": accounts, "udp": false}),
 	}
-	outs := []any{map[string]any{"tag": "reject", "protocol": "blackhole"}, map[string]any{"tag": "origin", "protocol": "freedom"}}
+	outs := []any{map[string]any{"tag": "reject", "protocol": "blackhole"}, map[string]any{"tag": "origin", "protocol": "freedom", "settings": map[string]any{"finalRules": loopbackAllowed}}}
 	var rules []any
 	for _, port := range []int{httpPort, socksPort} {
 		tag := "proxy-" + string(rune('a'+len(rules)))
-		outs = append(outs, map[string]any{"tag": tag, "protocol": "freedom", "settings": map[string]any{"redirect": net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}})
+		outs = append(outs, map[string]any{"tag": tag, "protocol": "freedom", "settings": map[string]any{"redirect": net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), "finalRules": loopbackAllowed}})
 		rules = append(rules, map[string]any{"type": "field", "inboundTag": []string{"good"}, "ip": []string{host + "/32"}, "port": port, "outboundTag": tag})
 	}
 	rules = append(rules, map[string]any{"type": "field", "inboundTag": []string{"http", "socks"}, "ip": []string{"127.0.0.1/32"}, "outboundTag": "origin"})

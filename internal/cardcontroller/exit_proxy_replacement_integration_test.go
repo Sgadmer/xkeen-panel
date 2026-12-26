@@ -79,14 +79,14 @@ func newExitFlowFixture(t *testing.T, strict bool) *exitFlowFixture {
 	for i, tag := range []string{"old", "new"} {
 		port := []int{oldPort, newPort}[i]
 		in = append(in, obj{"tag": tag, "listen": "127.0.0.1", "port": port, "protocol": "http", "settings": obj{}})
-		out = append(out, obj{"tag": "to-" + tag, "protocol": "freedom", "settings": obj{"redirect": "127.0.0.1:" + strconv.Itoa(port)}},
-			obj{"tag": "from-" + tag, "protocol": "freedom", "sendThrough": []string{oldIP, newIP}[i]})
+		out = append(out, obj{"tag": "to-" + tag, "protocol": "freedom", "settings": obj{"redirect": "127.0.0.1:" + strconv.Itoa(port), "finalRules": xrayLoopbackAllowed}},
+			obj{"tag": "from-" + tag, "protocol": "freedom", "sendThrough": []string{oldIP, newIP}[i], "settings": obj{"finalRules": xrayLoopbackAllowed}})
 		rules = append(rules, obj{"type": "field", "inboundTag": []string{"vpn"}, "ip": []string{[]string{a, b}[i] + "/32"}, "outboundTag": "to-" + tag},
 			obj{"type": "field", "inboundTag": []string{tag}, "ip": []string{"127.0.0.0/8"}, "outboundTag": "from-" + tag})
 	}
 	// Without an ISP the selected VPN was still used if the origin observes
 	// vpnIP. The final ISP and the ordinary DIRECT route have distinct IPs.
-	out = append(out, obj{"tag": "from-vpn", "protocol": "freedom", "sendThrough": vpnIP})
+	out = append(out, obj{"tag": "from-vpn", "protocol": "freedom", "sendThrough": vpnIP, "settings": obj{"finalRules": xrayLoopbackAllowed}})
 	rules = append(rules, obj{"type": "field", "inboundTag": []string{"vpn"}, "ip": []string{"127.0.0.0/8"}, "outboundTag": "from-vpn"})
 	providerPath := filepath.Join(dir, "providers.json")
 	providerBytes, err := json.Marshal(obj{"inbounds": in, "outbounds": out, "routing": obj{"rules": rules}})

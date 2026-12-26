@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { IconEye, IconEyeOff, IconTrash } from '@tabler/icons-react'
 import { type ExitProxyCard, type ExitProxyCheck, exitCardsPath } from '@/hooks/useExitProxy'
 import { api } from '@/lib/api'
@@ -65,7 +65,7 @@ function ProxyPassword({ card }: { card: ExitProxyCard }) {
     </div>
 }
 
-export function SavedExitProxyCard({ card, pending, busy, testing, error, onTest, onApply, onDelete }: {
+export function SavedExitProxyCard({ card, pending, busy, testing, error, onTest, onApply, onDelete, children }: {
     card: ExitProxyCard
     pending: boolean
     busy: boolean
@@ -74,11 +74,12 @@ export function SavedExitProxyCard({ card, pending, busy, testing, error, onTest
     onTest: () => void
     onApply: () => void
     onDelete: () => void
+    children?: ReactNode
 }) {
     const check = card.last_check
     const location = [countryLabel(check?.country_code), check?.city].filter(Boolean).join(' · ')
     const checkedAt = check?.checked_at && new Date(check.checked_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })
-    return <article aria-label={'Прокси ' + proxyAddress(card)} className='min-w-0 space-y-3 py-4 text-sm'>
+    return <article aria-label={'Прокси ' + proxyAddress(card)} className={'flex min-w-0 flex-col gap-3 rounded-card border bg-card p-4 text-sm ' + (pending ? 'border-warning/60' : card.active ? 'border-tint' : 'border-transparent')}>
         <header className='flex flex-wrap items-center justify-between gap-x-3 gap-y-1'>
             <h3 className='min-w-0 max-w-full font-semibold'>
                 {card.label && <ProxyLabel label={card.label} />}
@@ -92,6 +93,10 @@ export function SavedExitProxyCard({ card, pending, busy, testing, error, onTest
             {card.username && <><dt className='text-muted-foreground'>Логин</dt><dd className='break-all font-mono'>{card.username}</dd></>}
             {card.has_password && <><dt className='text-muted-foreground'>Пароль</dt><dd><ProxyPassword card={card} /></dd></>}
         </dl>
+        {card.trouble && <div role='status' className='rounded-xl border border-warning/50 px-3 py-2.5'>
+            <p className='font-medium text-warning'>Прокси сейчас не работает</p>
+            <p className='mt-1'>{card.trouble.text}</p>
+        </div>}
         {check && <div role='status' className='space-y-2 rounded-xl bg-fill px-3 py-2.5'>
             <div className='flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1'>
                 <p className={'font-medium ' + (check.ok ? 'text-success' : 'text-warning')}>{check.ok ? 'Проверка пройдена' : 'Последняя проверка не пройдена'}</p>
@@ -105,7 +110,8 @@ export function SavedExitProxyCard({ card, pending, busy, testing, error, onTest
             </dl>}
             {!check.ok && check.error && <p>{check.error}</p>}
         </div>}
-        <div className='flex flex-wrap gap-2'>
+        {children}
+        <div className='mt-auto flex flex-wrap gap-2'>
             <button type='button' disabled={busy} onClick={onTest}
                 className='min-h-11 rounded-xl border px-3 font-medium text-tint disabled:opacity-40'>{testing ? 'Проверяем…' : 'Проверить через VPN'}</button>
             {!card.active && <button type='button' disabled={busy} onClick={onApply} aria-haspopup='dialog'

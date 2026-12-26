@@ -55,7 +55,7 @@ func TestReserveIndependentCheck(t *testing.T) {
 		return []models.Server{b}
 	}
 	w := poolWorker{id: "pool", pool: "group"}
-	tag := nodePrefix + w.pool + "-" + w.id
+	tag := nodePrefix + w.id // the pool group
 	common := true
 	c := &Controller{poolWake: make(chan struct{}, 1), poolPinned: map[string]poolPin{w.key(): {member: ai}}, recordPings: func([]models.Server, bool) {
 		if common {

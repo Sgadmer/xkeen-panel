@@ -128,7 +128,7 @@ func (c *Controller) verifyReserve(ctx context.Context, w poolWorker, ids []stri
 		return ""
 	}
 	c.mu.Lock()
-	tag := nodePrefix + w.pool + "-" + w.id
+	tag := nodePrefix + w.id
 	rev, asked := c.urgent[tag]
 	delete(c.urgent, tag)
 	c.mu.Unlock()

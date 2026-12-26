@@ -64,7 +64,7 @@ export function CustomServiceSheet({ draft, onClose, onSaved }: { draft: CustomD
             </Group>
             <p className='px-4 text-[13px] leading-relaxed text-muted-foreground'>
                 Адрес может принадлежать только одной карточке. Если он уже есть у другой, в том числе у готовой, панель назовёт её и не сохранит изменения.
-                {draft?.id ? ' Соединения этой карточки переподключатся.' : ' Новая карточка сразу идёт через VPN с включённым kill switch.'}
+                {draft?.id ? ' Соединения этой карточки переподключатся.' : ' Новая карточка сразу идёт через VPN.'}
             </p>
             {save.error && <p role='alert' className='px-4 text-sm text-destructive'>{save.error.message}</p>}
         </div>
@@ -84,6 +84,6 @@ export function DeleteCustomService({ service, onClose, onDeleted }: { service: 
     return <ProtectionWarning title='Удалить свой сервис?' confirmLabel='Удалить сервис'
         busy={remove.isPending} error={remove.error?.message}
         onCancel={() => { if (!remove.isPending) { remove.reset(); onClose() } }} onConfirm={() => remove.mutate(service.id)}>
-        <p>Карточка <strong className='text-foreground'>{service.name}</strong> исчезнет. Её адреса пойдут по общим правилам: в защищённом режиме — через основной VPN, в режиме «по списку блокировок» — напрямую, если их нет в списке.</p>
+        <p>Карточка <strong className='text-foreground'>{service.name}</strong> исчезнет. Её адреса пойдут по общим правилам: так же, как остальной неопознанный трафик (раздел «Защита»).</p>
     </ProtectionWarning>
 }

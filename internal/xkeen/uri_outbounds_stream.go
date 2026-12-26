@@ -143,7 +143,14 @@ func buildURIStream(query url.Values, defaultSecurity string) (map[string]interf
 		return nil, uriOutboundError()
 	}
 	if network != "grpc" && network != "xhttp" && query.Get("mode") != "" {
-		return nil, uriOutboundError()
+		// Some providers append the XHTTP mode to every link they issue. A
+		// raw TCP stream has no mode at all, so a known XHTTP mode there is
+		// a leftover with no effect; anything else stays a refusal.
+		switch mode := query.Get("mode"); {
+		case (network == "tcp" || network == "raw") && (mode == "auto" || mode == "packet-up" || mode == "stream-up" || mode == "stream-one"):
+		default:
+			return nil, uriOutboundError()
+		}
 	}
 	header := query.Get("headerType")
 	if network != "tcp" && network != "raw" && header != "" && header != "none" {

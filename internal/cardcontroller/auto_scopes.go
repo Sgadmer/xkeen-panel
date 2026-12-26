@@ -8,6 +8,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"sync"
 
 	"xkeen-panel/internal/models"
 	"xkeen-panel/internal/xkeen"
@@ -98,7 +99,7 @@ func (c *Controller) CheckSourcePoolUnused(source string) error {
 		}
 		name := groupNames[service]
 		if service == defaultID {
-			name = "остальные сайты"
+			name = "неопознанный трафик"
 		}
 		for _, custom := range xkeen.CustomServices() {
 			if custom.ID == service {
@@ -125,6 +126,65 @@ func (p profile) sourcePool(id string) string {
 		}
 	}
 	return ""
+}
+
+// A pool that cards with the exit proxy use gets a twin of its own: the same
+// servers (without the pool's size limit, up to compatCandidates), from which
+// the panel picks only a server whose whole chain «server → exit proxy» it
+// has checked. Cards without the proxy keep the pool itself, so the two never
+// steer one shared choice. The twin is never chosen by the user and exists
+// only while some card uses the proxy through its pool.
+const (
+	compatPoolName   = "Совместимые с прокси"
+	compatCandidates = 32
+)
+
+var compatIDs sync.Map // base pool id → its twin's id
+
+func compatPoolID(base string) string {
+	if id, ok := compatIDs.Load(base); ok {
+		return id.(string)
+	}
+	id := scopeHash("proxy-compatible:" + base)
+	compatIDs.Store(base, id)
+	return id
+}
+
+// compatBase finds the pool behind a twin's id among the pools the routes use.
+func (p profile) compatBase(id string) string {
+	for _, key := range p.assigned {
+		if key != id && validHash(key) && compatPoolID(key) == id && p.ownPool(key) != nil {
+			return key
+		}
+	}
+	return p.deviceTwins()[id].base
+}
+
+// compatNeeded lists the pools whose twin a card with the exit proxy uses
+// now. While the proxy is being switched, removed or kept as a VPN-only
+// reserve the cards do not reach the proxy adapter, and no twin is made.
+func (p profile) compatNeeded() map[string]bool {
+	need := map[string]bool{}
+	if !p.isp.Configured() || p.isp.Vacant || p.switching != nil {
+		return need
+	}
+	ids := []string{defaultID}
+	for id := range groupNames {
+		ids = append(ids, id)
+	}
+	for _, custom := range xkeen.CustomServices() {
+		ids = append(ids, custom.ID)
+	}
+	for _, id := range ids {
+		key := p.assigned[id]
+		if key == "" {
+			key = p.assigned[defaultID]
+		}
+		if validHash(key) && p.ispCovers(id) && p.ownPool(key) != nil {
+			need[key] = true
+		}
+	}
+	return need
 }
 
 func builtinPool(id string) *MultiPool {

@@ -28,7 +28,7 @@ func TestPoolUDPDecisionAndJournal(t *testing.T) {
 	partial := xkeen.PoolUDPResult{}
 	off := xkeen.PoolUDPResult{}
 	current := "a"
-	pin := func(_ context.Context, _ xkeen.Runtime, _ string, _ int, id string) error { current = id; return nil }
+	pin := func(_ context.Context, _ poolWorker, id string) error { current = id; return nil }
 	check := func(want string, results ...xkeen.PoolUDPResult) {
 		t.Helper()
 		prior := current

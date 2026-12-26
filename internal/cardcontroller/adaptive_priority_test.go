@@ -45,7 +45,13 @@ func TestLegacyQUICProtectedPriority(t *testing.T) {
 		}
 		return namesOf(p.doc["rules"])
 	}
+	// The IPv6 refusal (default mode) comes first, then the QUIC rules.
 	strict := build()
+	if ipv6 := ipv6BlockRules(p.doc); !slices.Equal(strict[:len(ipv6)], ipv6) {
+		t.Fatal(strict)
+	} else {
+		strict = strict[len(ipv6):]
+	}
 	local := localDatagramRules(p.doc, cardPrefix+"direct")
 	guards := datagramGuards()
 	if !slices.Equal(strict[:len(local)], local) || !slices.Equal(strict[len(local):len(local)+2], guards) {
@@ -53,7 +59,7 @@ func TestLegacyQUICProtectedPriority(t *testing.T) {
 	}
 	p.doc[adaptiveQUICKey] = true
 	object(object(p.doc["sniffer"])["sniff"])["QUIC"] = map[string]any{"ports": []any{443, 8443}}
-	if !slices.Equal(build(), strict) || p.doc[adaptiveQUICKey] != nil || object(object(p.doc["sniffer"])["sniff"])["QUIC"] != nil {
+	if !slices.Equal(build()[len(ipv6BlockRules(p.doc)):], strict) || p.doc[adaptiveQUICKey] != nil || object(object(p.doc["sniffer"])["sniff"])["QUIC"] != nil {
 		t.Fatal("migration")
 	}
 	for _, rule := range []string{domain, subnet, "DOMAIN,service.test," + cardPrefix + "github", "GEOSITE,category-ru," + cardPrefix + "direct", "GEOIP,RU," + cardPrefix + "direct,no-resolve"} {
@@ -61,7 +67,7 @@ func TestLegacyQUICProtectedPriority(t *testing.T) {
 			t.Fatal(rule)
 		}
 	}
-	if !slices.Equal(build(), strict) {
+	if !slices.Equal(build()[len(ipv6BlockRules(p.doc)):], strict) {
 		t.Fatal("idempotence")
 	}
 }

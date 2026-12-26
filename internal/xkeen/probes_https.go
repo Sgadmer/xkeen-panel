@@ -31,6 +31,9 @@ type ProbeOptions struct {
 	StateDir    string
 	// OnResult receives each finished measurement. Workers may call it concurrently.
 	OnResult func(models.Server)
+	// RoutingMark is the policy-routing mark of the running Mihomo, given to
+	// a temporary Mihomo's own connections; 0 for the default.
+	RoutingMark int
 }
 
 func (o ProbeOptions) report(s models.Server) {
@@ -69,12 +72,12 @@ const ProbeLoadError = "Сервер отвечает, но не загружа�
 const routerProbeTimeout = 5 * time.Second
 
 // probeLikeRouter sends the request of the router's own Xray check: a GET of
-// defaultProbeURL on a fresh connection, timed to the answer, 5 s at most. A
+// probeCheckURL on a fresh connection, timed to the answer, 5 s at most. A
 // provider's mode is measured this way, through its own core.
 func probeLikeRouter(ctx context.Context, client *http.Client) int {
 	attempt, cancel := context.WithTimeout(ctx, routerProbeTimeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(attempt, http.MethodGet, defaultProbeURL, nil)
+	request, err := http.NewRequestWithContext(attempt, http.MethodGet, probeCheckURL, nil)
 	if err != nil {
 		return -1
 	}
@@ -337,7 +340,9 @@ func checkServersHTTPSBatch(rt Runtime, servers []models.Server, options ProbeOp
 			return nil, fmt.Errorf("каталог проверок недоступен")
 		}
 	}
-	dir, err := os.MkdirTemp(base, ".node-probes-")
+	running.begin()
+	defer running.end()
+	dir, err := os.MkdirTemp(base, probeDirPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("каталог проверок недоступен")
 	}
@@ -416,7 +421,7 @@ func checkServersHTTPSBatch(rt Runtime, servers []models.Server, options ProbeOp
 			}
 			socket = path
 			config["observatory"] = map[string]interface{}{
-				"subjectSelector": []interface{}{observedPrefix}, "probeURL": defaultProbeURL,
+				"subjectSelector": []interface{}{observedPrefix}, "probeURL": probeCheckURL,
 				"probeInterval": "1h", "enableConcurrency": true,
 			}
 			addPoolMetrics(config, socket)

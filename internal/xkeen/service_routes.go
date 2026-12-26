@@ -174,6 +174,9 @@ type ServiceRouteView struct {
 	RouteName      string               `json:"route_name,omitempty"`
 	InheritedRoute *InheritedRoute      `json:"inherited_route,omitempty"`
 	CurrentRoute   *CurrentServiceRoute `json:"current_route,omitempty"`
+	// Why the card is blocked now; the detail is a sentence for the owner.
+	BlockReason string `json:"block_reason,omitempty"`
+	BlockDetail string `json:"block_detail,omitempty"`
 	// A card the owner created, with the networks that belong to it.
 	Custom   bool     `json:"custom,omitempty"`
 	Networks []string `json:"networks,omitempty"`

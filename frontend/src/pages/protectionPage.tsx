@@ -1,5 +1,6 @@
 import { Group, PageTitle, Row } from '@/components/ios'
-import { GlobalKillSwitch } from '@/components/killSwitch'
+import { FailureProtection } from '@/components/killSwitch'
+import { IPv6Block } from '@/components/ipv6Block'
 import { ProtectionSummary } from '@/components/protectionSummary'
 import { useStatus } from '@/hooks/usePanelData'
 import { RoutingModeForm } from '@/pages/routingModePage'
@@ -13,10 +14,11 @@ export function ProtectionPage() {
         <div className='grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start'>
             <div className='flex min-w-0 flex-col gap-5'>
                 <ProtectionSummary />
-                {mihomo && <GlobalKillSwitch />}
-                <Group footer='Kill switch отдельной карточки и её маршрут меняются в самой карточке.'>
-                    <Row label='Карточки сервисов' hint='Маршрут и kill switch каждого сервиса' to='/services' />
-                    <Row label='Устройства' hint='Кому из домашних устройств нужен VPN' to='/devices' />
+                {mihomo && <FailureProtection />}
+                {mihomo && <IPv6Block />}
+                <Group>
+                    <Row label='Карточки сервисов' hint='Каким путём идёт каждый сервис' to='/services' />
+                    <Row label='Устройства' hint='Какие устройства идут по правилам панели, а какие напрямую' to='/devices' />
                     <Row label='Исключения' hint='Адреса напрямую или через VPN без прокси' to='/exclusions' />
                 </Group>
             </div>

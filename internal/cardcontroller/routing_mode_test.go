@@ -156,8 +156,9 @@ func TestRoutingStatusDoesNotCallAnUnverifiedProviderProtected(t *testing.T) {
 		t.Fatal("an existing managed VPN fallback was not recognized", s)
 	}
 	p.doc[killSwitchKey] = map[string]interface{}{"enabled": false, "services": map[string]interface{}{}}
-	if s := routingStatus(p, RefilterStatus{}); s.Mode != "custom" || s.ProtectedFallback {
-		t.Fatal("disabled global protection was reported as a guarded fallback", s)
+	// Strict routing: a stored legacy "off" does not weaken the managed fallback.
+	if s := routingStatus(p, RefilterStatus{}); s.Mode != "protected" || !s.ProtectedFallback {
+		t.Fatal("legacy disabled protection weakened the managed fallback", s)
 	}
 }
 
@@ -298,6 +299,14 @@ func TestProtectedRoutingRealMihomoRejectsUnknownWhenPoolIsEmpty(t *testing.T) {
 	proxyURL, _ := url.Parse("http://" + proxyAddr)
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL), DisableKeepAlives: true}, Timeout: time.Second}
 	response, err := client.Get("http://ordinary.fixture:" + port + "/")
+	// The core opens its port a moment before it starts routing.
+	for until := time.Now().Add(5 * time.Second); (err != nil || response.StatusCode != 204) && time.Now().Before(until); {
+		if err == nil {
+			response.Body.Close()
+		}
+		time.Sleep(20 * time.Millisecond)
+		response, err = client.Get("http://ordinary.fixture:" + port + "/")
+	}
 	if err != nil || response.StatusCode != 204 {
 		t.Fatal("the original foreign bypass was not reached", err)
 	}

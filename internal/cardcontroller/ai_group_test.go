@@ -75,6 +75,14 @@ func TestAIGroupRealMihomoAtomicAssignmentAndRollback(t *testing.T) {
 		}
 		return xkeen.CardProxy{Port: 59999, UUID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", ServerName: "test.invalid", Fingerprint: strings.Repeat("a", 64)}, nil
 	}
+	// A single server becomes the core's own proxy; a server it cannot
+	// take fails the same way a helper that did not start used to.
+	c.node = func(s models.Server, name string) (map[string]interface{}, error) {
+		if xkeen.ServiceTargetID(s) == failedWorker {
+			return nil, errors.New("synthetic conversion failure")
+		}
+		return xkeen.MihomoProxy(s, name)
+	}
 	p, err := c.read()
 	if err != nil {
 		t.Fatal(err)

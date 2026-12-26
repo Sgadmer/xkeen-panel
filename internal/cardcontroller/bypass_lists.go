@@ -35,7 +35,7 @@ func (g exclusionGuard) bypassConflict(name, content string) error {
 			}
 			for _, port := range []int{443, 80} {
 				if xkeen.PortListCovers(content, port) {
-					return fmt.Errorf("порт %d — это обычные сайты и приложения. Пока хотя бы у одной карточки включён kill switch (сейчас — «%s»), пустить его в обход VPN нельзя. Уберите порт из списка или сначала выключите kill switch", port, card.name)
+					return fmt.Errorf("порт %d — это обычные сайты и приложения. Пока хотя бы одна карточка идёт через VPN (сейчас — «%s»), пустить его в обход нельзя. Уберите порт из списка", port, card.name)
 				}
 			}
 			break
@@ -45,7 +45,7 @@ func (g exclusionGuard) bypassConflict(name, content string) error {
 			exclusion := xkeen.Exclusion{Type: "ip", Value: entry}
 			for _, card := range g.cards {
 				if card.protected && card.touches(exclusion) {
-					return fmt.Errorf("адрес %s относится к карточке «%s», у которой включён kill switch. В обход VPN его пустить нельзя: выберите маршрут в карточке или сначала выключите её kill switch", entry, card.name)
+					return fmt.Errorf("адрес %s относится к карточке «%s», которая идёт через VPN. В обход его пустить нельзя: маршрут этого адреса выбирается в самой карточке", entry, card.name)
 				}
 			}
 		}

@@ -203,7 +203,7 @@ func (p *lanDNSPlan) first(host string) lanDNSRule {
 			return r
 		}
 	}
-	return lanDNSRule{target: p.fallback, group: cardPrefix + defaultID, description: "Общее правило для остальных сайтов"}
+	return lanDNSRule{target: p.fallback, group: cardPrefix + defaultID, description: "Общее правило для неопознанного трафика"}
 }
 
 func (d domainIndex) project(lines []string, route func(string) string) []lanDNSRule {

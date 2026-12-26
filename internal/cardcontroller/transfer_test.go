@@ -87,9 +87,13 @@ func TestImportPlanSeparatesWhatWeakensProtection(t *testing.T) {
 	changes, skipped := planOf(t, c, p, dir, file)
 
 	// Lowering protection: three sections of their own.
-	weak := changes["weak_kill_switch"]
-	if !has(weak, "Выключить общий kill switch") || !has(weak, "YouTube: всегда выключен") || !has(weak, "Форум: всегда выключен") || !has(weak, "Discord: как в настройках") {
-		t.Errorf("weak kill switch changes: %v", weak)
+	// Strict routing: kill switch settings are never imported; a file that
+	// switched protection off is reported once and changes nothing.
+	if len(changes["weak_kill_switch"])+len(changes["kill_switch"]) != 0 {
+		t.Errorf("kill switch changes planned: %v %v", changes["weak_kill_switch"], changes["kill_switch"])
+	}
+	if !has(skipped["kill_switch"], "не переносится") {
+		t.Errorf("weakened kill switch not reported: %v", skipped["kill_switch"])
 	}
 	if !has(changes["weak_routing_mode"], "по списку блокировок") {
 		t.Errorf("the block-list mode is not a weakening change: %v", changes)
@@ -98,9 +102,6 @@ func TestImportPlanSeparatesWhatWeakensProtection(t *testing.T) {
 		t.Errorf("direct routes: %v", weakRoutes)
 	}
 	// Everything else, including what raises protection.
-	if safe := changes["kill_switch"]; len(safe) != 1 || !has(safe, "Telegram: всегда включён") {
-		t.Errorf("safe kill switch changes: %v", safe)
-	}
 	if routes := changes["routes"]; len(routes) != 3 || !has(routes, "Telegram → пул страны NL") || !has(routes, "Discord → сервер «Амстердам» (Север)") || !has(routes, "Банк → автовыбор") {
 		t.Errorf("routes: %v", routes)
 	}
@@ -126,18 +127,13 @@ func TestImportPlanSeparatesWhatWeakensProtection(t *testing.T) {
 			t.Errorf("routes: no skipped line about %q in %v", part, skipped["routes"])
 		}
 	}
-	for _, part := range []string{"карточки «nobody» здесь нет", "неизвестный режим"} {
-		if !has(skipped["kill_switch"], part) {
-			t.Errorf("kill switch: no skipped line about %q in %v", part, skipped["kill_switch"])
-		}
-	}
 	if has(changes["routes"], "Steam") || has(changes["weak_routes"], "Steam") {
 		t.Error("an unchanged route was planned again")
 	}
 
 	// A file that says what is already so changes nothing.
 	same := Portable{
-		KillSwitch:     &PortableKillSwitch{Enabled: true, Cards: map[string]string{"telegram": "off"}},
+		KillSwitch:     &PortableKillSwitch{Enabled: true, Cards: map[string]string{"telegram": "on"}},
 		RoutingMode:    "protected",
 		DNS:            &DNSSettings{Mode: dnsModeRouter},
 		CustomServices: []PortableService{{Name: "Форум", Addresses: []string{"forum.example.org"}}},
@@ -196,7 +192,8 @@ func TestLiveSettingsTravelBetweenRouters(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	defer cancel()
 	file := Portable{
-		KillSwitch: &PortableKillSwitch{Enabled: true, Cards: map[string]string{"youtube": "off", "custom:Банк": "inherit"}},
+		// Strict routing: kill switch settings no longer travel (see planImport).
+		KillSwitch: &PortableKillSwitch{Enabled: true, Cards: map[string]string{"custom:Банк": "inherit"}},
 		// The fixture has no server for a common route, so the routing mode is left out.
 		DNS:            &DNSSettings{Mode: dnsModeRouter},
 		CustomServices: []PortableService{{Name: "Банк", Addresses: []string{"bank.example.org", "203.0.113.0/24"}}},
@@ -215,7 +212,9 @@ func TestLiveSettingsTravelBetweenRouters(t *testing.T) {
 			weak = append(weak, section.ID)
 		}
 	}
-	if !reflect.DeepEqual(weak, []string{"weak_kill_switch", "weak_routes"}) {
+	// Strict routing: kill switch settings are never imported, so only the
+	// direct routes remain a weakening section.
+	if !reflect.DeepEqual(weak, []string{"weak_routes"}) {
 		t.Fatalf("weakening sections of the preview: %v (all %v)", weak, all)
 	}
 	// Without the weakening sections protection stays as it was.
@@ -236,7 +235,7 @@ func TestLiveSettingsTravelBetweenRouters(t *testing.T) {
 	if state.KillSwitch.Cards["youtube"] == "off" || state.Routes["custom:Банк"].Kind != "auto" {
 		t.Fatalf("a weakening change slipped in with the safe sections: %+v %+v", state.KillSwitch, state.Routes)
 	}
-	if len(state.CustomServices) != 1 || len(state.Exclusions) != 2 || state.Routes["youtube"].Kind != "auto" || state.KillSwitch.Cards["custom:Банк"] != "inherit" {
+	if len(state.CustomServices) != 1 || len(state.Exclusions) != 2 || state.Routes["youtube"].Kind != "auto" || !state.KillSwitch.Enabled {
 		t.Fatalf("the safe sections were not applied: %+v", state)
 	}
 	// With them the router ends up exactly as the file describes.
@@ -251,7 +250,7 @@ func TestLiveSettingsTravelBetweenRouters(t *testing.T) {
 	if state, err = c.ExportPortable(dir); err != nil {
 		t.Fatal(err)
 	}
-	if state.KillSwitch.Cards["youtube"] != "off" || state.KillSwitch.Cards["custom:Банк"] != "inherit" || state.Routes["custom:Банк"].Kind != "direct" || state.Routes["steam"].Kind != "direct" {
+	if !state.KillSwitch.Enabled || len(state.KillSwitch.Cards) != 0 || state.Routes["custom:Банк"].Kind != "direct" || state.Routes["steam"].Kind != "direct" {
 		t.Fatalf("after the full import: %+v %+v", state.KillSwitch, state.Routes)
 	}
 	if left, err := c.PreviewImport(dir, state); err != nil || len(left) != 0 {

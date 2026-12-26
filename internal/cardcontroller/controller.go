@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -41,21 +42,32 @@ type View struct {
 }
 
 type Controller struct {
-	lanDNS               lanDNSRuntime
-	poolChanged          atomic.Int64
-	probeEpoch           atomic.Uint64
-	traffic              *trafficRecorder
-	mu                   sync.Mutex
-	path                 string
-	stateDir             string
-	rt                   xkeen.Runtime
-	catalog              func() []models.Server
-	http                 *http.Client
-	validate             func(context.Context, string) error
-	prepare              func(xkeen.Runtime, string, models.Server) (xkeen.CardProxy, error)
+	lanDNS      lanDNSRuntime
+	fakeDNS     fakeTable
+	deviceExits deviceTracker
+	troubles    exitTroubles
+	failures    liveFailures
+	reachDirect func(ctx context.Context, address string) bool
+	neighbours  func() (map[string]string, error) // address -> hardware address
+	fakeRoute   func(context.Context) error       // closes the range on the router
+	changes     sync.Locker                       // taken before mu by background changes
+	poolChanged atomic.Int64
+	probeEpoch  atomic.Uint64
+	traffic     *trafficRecorder
+	mu          sync.Mutex
+	path        string
+	stateDir    string
+	rt          xkeen.Runtime
+	catalog     func() []models.Server
+	http        *http.Client
+	validate    func(context.Context, string) error
+	prepare     func(xkeen.Runtime, string, models.Server) (xkeen.CardProxy, error)
+	// node turns a single server into the core's own proxy: the core
+	// reaches the VPN server directly, without a helper process.
+	node                 func(models.Server, string) (map[string]interface{}, error)
 	probe                func(xkeen.Runtime, []models.Server, xkeen.ProbeOptions) ([]models.Server, error)
 	probeSwitch          func(context.Context, profile, ISPSettings) (ExitProxyObservation, error)
-	prepareMember        func(xkeen.Runtime, string, models.Server, string) (map[string]interface{}, error)
+	ipv6Router           ipv6RouterBlock
 	pending              map[string]bool
 	autoFlowsChecked     bool
 	refilterError        string
@@ -73,6 +85,8 @@ type Controller struct {
 	udp               poolUDP
 	poolExit          poolExitState
 	poolExitPublished poolExitSnapshot // protected by mu
+	directProxy       directCheck
+	exitCandidate     poolExitSnapshot // servers proven for a proxy before it is chosen; under mu
 	probes            probeCache
 	recheck           chan struct{}
 	// Where the router's measurements are stored (see SetPingRecorder) and
@@ -86,37 +100,54 @@ type Controller struct {
 	poolRevision uint64                   // invalidates observations made during a reload
 	pinUpgrade   bool
 	// Tests replace the pool workers' report and API; nil uses the real ones.
-	observePool   func(ctx context.Context, rt xkeen.Runtime, id string, port int) (string, map[string]xkeen.PoolObservation)
-	pinMember     func(ctx context.Context, rt xkeen.Runtime, id string, port int, member string) error
-	probePoolExit func(context.Context, xkeen.Runtime, string, int, []string, xkeen.PoolExit) ([]bool, error)
+	// Pool hooks; nil means the core's API and the members' entrances.
+	observePool   func(ctx context.Context, w poolWorker) (string, map[string]xkeen.PoolObservation, error)
+	pinMember     func(ctx context.Context, w poolWorker, member string) error
+	probePoolExit func(ctx context.Context, routes []routeListener, exit xkeen.PoolExit) ([]bool, error)
+	probePoolUDP  func(ctx context.Context, routes []routeListener) ([]xkeen.PoolUDPResult, error)
+	poolAPI       coreAPI                  // the core the pools were last read from
+	poolRoutes    map[string]routeListener // member node -> its entrance, guarded by mu
 	// Automatic refresh only. An explicit policy or route edit stays strict.
-	soft         bool
-	retired      map[string]retiredWorker
-	poolsResumed bool
-	updates      poolUpdates
-	panelLogger  func(string, ...any)
+	soft        bool
+	retired     map[string]retiredWorker
+	carryMu     sync.Mutex
+	carries     map[string]bool // server identity -> the core carries it exactly
+	panelLogger func(string, ...any)
+	// dryRun, while set, makes apply report the profile instead of installing it.
+	dryRun       *MihomoCheck
+	panelVersion string // set by main; the first reload after an update is strict
 	retireSweep  bool
-	liveWorkers  map[string]bool     // workers of the last completed reload
-	poolDeps     map[string][]string // profile workers behind each live pool
 }
 
 // SetAutoPoolLimit uses the panel's existing router-wide capacity setting.
 // Called once during setup before HTTP and monitoring start.
 func (c *Controller) SetAutoPoolLimit(n int) { c.autoPoolLimit = n }
 
+// mihomoBinary is the router's core. The panel validates profiles and checks
+// servers with it; rt describes only the older panel's Xray helpers.
+var mihomoBinary = "/opt/sbin/mihomo"
+
+// checkWithMihomo checks servers with a temporary Mihomo whatever rt says:
+// the cards panel runs only beside Mihomo.
+func checkWithMihomo(_ xkeen.Runtime, servers []models.Server, options xkeen.ProbeOptions) ([]models.Server, error) {
+	return xkeen.CheckServersMihomo(mihomoBinary, servers, options)
+}
+
 func New(configPath, stateDir string, rt xkeen.Runtime, catalog func() []models.Server) *Controller {
 	// PrepareCardProxy owns its isolated runtime namespace and still has
 	// access to the existing Xray asset directory and sibling executable.
 	rt.MihomoConf = configPath
-	c := &Controller{recheck: make(chan struct{}, 1), poolWake: make(chan struct{}, 1), path: configPath, stateDir: stateDir, rt: rt, catalog: catalog, prepare: xkeen.PrepareCardProxy, probe: xkeen.CheckCardServersHTTPS, prepareMember: xkeen.PrepareProfileMember, pending: map[string]bool{}}
+	c := &Controller{recheck: make(chan struct{}, 1), poolWake: make(chan struct{}, 1), path: configPath, stateDir: stateDir, rt: rt, catalog: catalog, prepare: xkeen.PrepareCardProxy, node: xkeen.MihomoProxy, probe: checkWithMihomo, pending: map[string]bool{}}
 	c.http = &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	c.validate = func(ctx context.Context, path string) error {
-		cmd := exec.CommandContext(ctx, "/opt/sbin/mihomo", "-t", "-d", filepath.Dir(configPath), "-f", path)
+		cmd := exec.CommandContext(ctx, mihomoBinary, "-t", "-d", filepath.Dir(configPath), "-f", path)
 		if cmd.Run() != nil {
 			return errors.New("Mihomo отклонил конфигурацию карточек")
 		}
 		return nil
 	}
+	c.fakeDNS.rotate, c.fakeRoute = make(chan struct{}, 1), routerRoute
+	c.neighbours, c.reachDirect = readNeighbours, reachDirect
 	return c
 }
 
@@ -206,6 +237,7 @@ type profile struct {
 	doc       map[string]interface{}
 	isp       ISPSettings
 	switching *exitTransition
+	devices   deviceExits
 	assigned  map[string]string
 	pools     []MultiPool
 	// One built-in pool per subscription, rebuilt from the catalogue on every read.
@@ -214,7 +246,6 @@ type profile struct {
 	probeURL    string
 	api         coreAPI
 	carried     map[string]string // old primary per card for this reconciliation only
-	resumeFlows bool
 }
 
 func (c *Controller) read() (profile, error) {
@@ -237,6 +268,9 @@ func (c *Controller) read() (profile, error) {
 		return p, err
 	}
 	if p.switching, err = readExitTransition(p.doc, p.isp); err != nil {
+		return p, err
+	}
+	if p.devices, err = readDeviceExits(p.doc); err != nil {
 		return p, err
 	}
 	if _, err = readServiceLists(p.doc); err != nil {
@@ -353,10 +387,9 @@ func (c *Controller) view(ctx context.Context) (View, error) {
 	for _, t := range result.Targets {
 		names[nodePrefix+t.ID] = t.Name
 	}
-	for _, value := range list(p.doc["proxies"]) {
+	for _, value := range list(p.doc["proxy-groups"]) {
 		name := str(object(value)["name"])
-		id, generation, found := strings.Cut(strings.TrimPrefix(name, nodePrefix), "-")
-		if found && validHash(generation) {
+		if id, ok := strings.CutPrefix(name, nodePrefix); ok {
 			if pool := p.pool(id); pool != nil {
 				names[name] = pool.Name
 			}
@@ -369,9 +402,7 @@ func (c *Controller) view(ctx context.Context) (View, error) {
 		}
 		return providerNodes[name]
 	}
-	metricsCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-	defer cancel()
-	workers := newWorkerSnapshot(metricsCtx, c.rt, p, func() []models.Server { return servers }, xkeen.CardPoolMember)
+	workers := newWorkerSnapshot(p, func() []models.Server { return servers })
 	currentRoutes := map[string]*xkeen.CurrentServiceRoute{}
 	current := func(group string) *xkeen.CurrentServiceRoute {
 		if !result.ControllerReady || !groupRoutes[group] || strings.HasPrefix(group, cardPrefix) && !managedRulesLive {
@@ -423,8 +454,6 @@ func (c *Controller) view(ctx context.Context) (View, error) {
 			if own := cardPrefix + s.ID + "-inherited"; groupRoutes[own] {
 				start = live[own].Now
 				s.CurrentRoute = current(own)
-			} else if wrap := failoverName("native", group); groupRoutes[wrap] {
-				start = wrap
 			} else if !groupRoutes[group] {
 				group = ""
 				start = ""
@@ -485,6 +514,13 @@ func (c *Controller) view(ctx context.Context) (View, error) {
 			}
 		}
 	}
+	if managedRulesLive {
+		for i := range result.Services {
+			s := &result.Services[i]
+			rejected := s.Blocked || s.ExitProxyMode == "blocked" || s.CurrentRoute != nil && s.CurrentRoute.Kind == "reject"
+			s.BlockReason, s.BlockDetail = c.blockReason(p, s.ID, rejected)
+		}
+	}
 	if hasExit && exitMatches {
 		result.ActiveExit = c.activeExitLabel(p)
 	}
@@ -508,7 +544,7 @@ func (c *Controller) CheckCoreInterruption() error {
 		if !policy.hasProtectedRoute(p) {
 			return nil
 		}
-		return errors.New("Kill switch включён. Остановка или перезапуск XKeen снимет перехват защищённых маршрутов")
+		return errors.New("остановка или перезапуск XKeen снимет защиту с маршрутов через VPN")
 	}
 	return nil
 }
@@ -543,6 +579,9 @@ func (c *Controller) EnableServiceAutoDefault(ctx context.Context) (View, error)
 func (c *Controller) Reconcile(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.upgradePending() {
+		return c.upgradeRender(ctx)
+	}
 	return c.refreshPools(ctx)
 }
 
@@ -610,18 +649,13 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 		p.doc[datagramMigration] = time.Now().UTC().Format(time.RFC3339Nano)
 	}
 	chosen := maps.Clone(p.assigned) // the saved choices before a refresh re-points them
-	if !c.poolsResumed {
-		if err := c.resumeActivePools(ctx, p); err != nil {
-			return View{}, err
-		}
-		c.poolsResumed = true
-	}
 	previousRoutes := profile{isp: p.isp, doc: map[string]interface{}{"proxies": p.doc["proxies"], "proxy-groups": p.doc["proxy-groups"]}}
 	if withListener != nil {
 		if err = withListener(&p); err != nil {
 			return View{}, err
 		}
 	}
+	p.adoptGoogleAI()
 	if !p.api.ruleMode(ctx) {
 		return View{}, errors.New("локальный контроллер не подтверждает режим правил")
 	}
@@ -638,9 +672,19 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	}
 	if p.doc[serviceAutoKey] == true {
 		for service := range groupNames {
+			if service == googleAICard && p.switching != nil {
+				continue // its first route waits for the new proxy
+			}
 			if p.assigned[service] == "" {
 				p.assigned[service] = defaultServiceTarget(service)
 			}
+		}
+	}
+	// Every write passes the same check as a single card choice, whatever
+	// edit produced it: Claude (Anthropic) never gets a direct route.
+	for service, key := range p.assigned {
+		if !validAssignment(service, key) {
+			return View{}, errors.New("недопустимое назначение карточки: к Anthropic нельзя напрямую")
 		}
 	}
 	p.rememberSourcePools()
@@ -664,14 +708,11 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 		}
 	}
 	if target != "" && target != directTarget {
-		if _, ok := catalog[target]; !ok && p.pool(target) == nil {
+		if _, ok := catalog[target]; !ok && p.ownPool(target) == nil {
 			return View{}, errors.New("сервер исчез из подписки")
 		}
 	}
 	peers := map[string]cardEndpoint{}
-	workers := map[string]xkeen.CardProxy{}
-	memberWorkers := map[string]bool{} // provider modes running for a pool
-	deps := map[string][]string{}
 	keys := []string{}
 	for service, key := range p.assigned {
 		if service == defaultID && !defaultSourceAvailable {
@@ -681,87 +722,79 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 			keys = append(keys, key)
 		}
 	}
+	// Cards with the exit proxy reach it through their pool's twin.
+	for base := range p.compatNeeded() {
+		keys = append(keys, compatPoolID(base))
+	}
+	// Devices with a proxy of their own reach it through its own twin.
+	for _, card := range p.devices.cards() {
+		keys = append(keys, p.deviceHop(card))
+	}
 	sort.Strings(keys)
 	for i, key := range keys {
 		if i > 0 && key == keys[i-1] {
 			continue
 		}
 		s, ok := catalog[key]
-		workerID := key
 		endpoint := nodePrefix + key
 		if pool := p.pool(key); pool != nil {
 			if nodes == nil {
 				nodes = c.poolNodes(servers)
 			}
-			members := pool.members(nodes)
-			// A provider's mode joins a pool through its own worker. One whose
-			// worker cannot start is left out rather than failing the pool.
-			profiles := map[string]map[string]interface{}{}
-			kept := make([]models.Server, 0, len(members))
-			for _, m := range members {
-				if len(m.RawProfile) == 0 {
-					kept = append(kept, m)
-					continue
-				}
-				if c.prepareMember == nil {
-					continue
-				}
-				id := xkeen.ServiceTargetID(m)
-				out, err := c.prepareMember(c.rt, id, m, "member-"+id)
-				if err != nil {
-					continue
-				}
-				profiles[id], memberWorkers[id] = out, true
-				kept = append(kept, m)
-			}
-			members = kept
+			members := c.poolMembers(pool.members(nodes))
 			if len(members) == 0 {
-				continue
+				continue // an empty pool blocks its cards (REJECT)
 			}
-			s, err = xkeen.MultiPoolProfileWith(members, func(_ models.Server, id, _ string) (map[string]interface{}, error) {
-				return profiles[id], nil
-			})
-			if err != nil {
-				return View{}, &poolStepError{err, "не удалось собрать профиль из серверов пула"}
-			}
-			s = xkeen.ReuseSmallPool(s, len(members), func(old string) bool {
-				for _, raw := range list(previousRoutes.doc["proxies"]) {
-					n := object(raw)
-					if str(n["name"]) != endpoint+"-"+old {
-						continue
-					}
-					port, _ := n["port"].(int)
-					probe, stop := context.WithTimeout(ctx, time.Second)
-					defer stop()
-					_, obs := xkeen.CardPoolObservations(probe, c.rt, old, port)
-					return len(obs) > 0
+			// The member the core uses now stays first: a reload or a core
+			// restart then lands on the panel's choice, not on a new one.
+			first := selections[endpoint].Now
+			if pool.compatOf != "" && !slices.ContainsFunc(members, func(m poolMember) bool { return m.name == first }) {
+				// A new or paused twin starts on a server proven with the
+				// proxy, else on the one its pool uses now. Not yet checked is
+				// not incompatible; REJECT stays for a confirmed absence, which
+				// only the panel's checks select (pool_compat.go). Either way
+				// the chain is server → proxy: nothing goes around the VPN.
+				if first = c.provenMember(p, pool.exitCard, members); first == "" {
+					first = selections[nodePrefix+pool.compatOf].Now
 				}
-				return false
-			})
-			workerID = xkeen.ServiceTargetID(s)
-			endpoint += "-" + workerID
-			for child := range profiles {
-				deps[workerID] = append(deps[workerID], child)
 			}
-			ok = true
+			if i := slices.IndexFunc(members, func(m poolMember) bool { return m.name == first }); i > 0 {
+				lead := members[i]
+				members = append(members[:i:i], members[i+1:]...)
+				members = append([]poolMember{lead}, members...)
+			}
+			peers[key] = cardEndpoint{name: endpoint, members: members, compat: pool.compatOf != ""}
+			continue
 		}
 		if !ok {
 			continue
 		}
-		peer, started := workers[workerID]
-		if !started {
-			peer, err = c.prepare(c.rt, workerID, s)
-			if err != nil {
-				// A failed preparation must not convert a working automatic
-				// pool route into a block (or its optional direct fallback).
-				if target == key || c.soft && p.pool(key) != nil && previousRoutes.hasPoolEndpoint(key) {
-					return View{}, errors.New("не удалось запустить выбранный защищённый маршрут")
-				}
-				continue
+		node, err := c.convert(s, endpoint)
+		if err != nil {
+			// Never weaken a server to fit the core: its card stays blocked.
+			c.panelLog("Сервер «%s» не подходит ядру: %v. Карточки с ним заблокированы", s.Name, err)
+			if target == key {
+				return View{}, fmt.Errorf("этот сервер не подходит ядру: %v", err)
 			}
-			workers[workerID] = peer
+			continue
 		}
-		peers[key] = cardEndpoint{CardProxy: peer, name: endpoint}
+		peers[key] = cardEndpoint{name: endpoint, node: node}
+	}
+	for key, peer := range peers {
+		l, err := assignRouteListener(list(p.doc["listeners"]), key, peer.name)
+		if err != nil {
+			// Only the panel's own checks and DNS use the entrance; without
+			// it they are refused. Device traffic is not affected.
+			c.panelLog("Служебный вход маршрута не создан: %v", err)
+			continue
+		}
+		peer.listener = l
+		for i, m := range peer.members {
+			if ml, err := assignRouteListener(list(p.doc["listeners"]), m.key, m.name); err == nil {
+				peer.members[i].listener = ml
+			}
+		}
+		peers[key] = peer
 	}
 	view, err := xkeen.ReadCardServiceRoutes(c.rt, servers)
 	if err != nil {
@@ -790,20 +823,28 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	if err != nil {
 		return View{}, errors.New("не удалось сериализовать правила")
 	}
+	if c.dryRun != nil {
+		return View{}, c.finishDryRun(ctx, p, body, expected, peers)
+	}
 	// Compare decoded documents as well: a refresh should not rewrite merely
 	// because the owner's indentation or ordering differs from yaml.Marshal.
 	var original map[string]interface{}
 	_ = yaml.Unmarshal(p.raw, &original)
 	var candidate map[string]interface{}
 	_ = yaml.Unmarshal(body, &candidate)
-	if c.soft {
-		if wait := c.blockedSwap(ctx, p, previousRoutes, chosen, expected, selections); wait != nil {
-			return View{}, wait
-		}
-	}
 	if !reflect.DeepEqual(original, candidate) || !groupsReady(selections, expected) || !countryGroups.ready(selections, nil) || !p.api.rulesReady(ctx, candidate) {
 		if err = c.install(ctx, p, body, candidate, selections, expected, countryGroups); err != nil {
 			return View{}, &poolStepError{err, "не удалось применить новую конфигурацию Mihomo"}
+		}
+		// The core remembers what a group of this name used last, even if the
+		// group was gone in between. A new group starts on the panel's choice.
+		for _, peer := range peers {
+			if len(peer.members) == 0 || !used(p.doc, peer.name) || selections[peer.name].Now != "" {
+				continue
+			}
+			if err = p.api.selectPoolMember(ctx, peer.name, peer.members[0].key); err != nil {
+				c.panelLog("Не удалось выбрать сервер нового пула: %v. Его выберет следующая проверка", err)
+			}
 		}
 		c.poolRevision++
 		clear(c.urgent)
@@ -821,7 +862,6 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	}
 	changed := map[string]string{}
 	p.carried = make(map[string]string)
-	p.resumeFlows = c.soft && !c.autoFlowsChecked && p.switching == nil && !p.isp.Vacant
 	for _, service := range view.Services {
 		name := cardPrefix + service.ID
 		want := expected[name]
@@ -871,25 +911,22 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 	}
 	result.ActiveConnectionsPending = len(c.pending) > 0
 	if result.Active && !result.ActiveConnectionsPending {
-		keep := map[string]bool{}
-		for key := range workers {
-			keep[key] = true
-		}
-		for key := range memberWorkers {
-			keep[key] = true
-		}
-		c.liveWorkers = maps.Clone(keep)
-		c.poolDeps = deps
-		// A worker replaced by a reissue serves its open connections to the end.
+		// The core carries every route itself now. Helper processes left by
+		// an older panel serve nothing once this profile is live; their
+		// files stay for a return to that panel.
+		_ = xkeen.StopCardWorkers(c.rt)
+		// A route kept for a reissued server ends with its last connection.
 		if len(c.retired) > 0 {
 			chains, known := c.openChains(ctx, p.api)
-			for _, worker := range c.stillUsed(chains, known, time.Now()) {
-				keep[worker] = true
-			}
+			c.stillUsed(chains, known, time.Now())
 		}
-		_ = xkeen.PruneCardProxies(c.rt, keep)
 	}
 	return result, nil
+}
+
+// used tells whether the rendered profile has a group of this name.
+func used(doc map[string]interface{}, name string) bool {
+	return slices.ContainsFunc(list(doc["proxy-groups"]), func(g interface{}) bool { return str(object(g)["name"]) == name })
 }
 
 func stage(dir string, raw []byte) (string, error) {
@@ -915,18 +952,8 @@ func stage(dir string, raw []byte) (string, error) {
 func groupsReady(live map[string]selector, expected map[string]string) bool {
 	for name, v := range expected {
 		g := live[name]
-		if strings.HasPrefix(name, ispFallbackPrefix) {
-			if !strings.EqualFold(g.Type, "fallback") || len(g.All) != 2 || g.All[0] != v || ispTag(ispFallbackPrefix, v, g.All[1]) != name || g.Now != v && g.Now != g.All[1] {
-				return false
-			}
-			continue
-		}
-		if strings.HasPrefix(name, failoverPrefix) {
-			if !strings.EqualFold(g.Type, "fallback") || len(g.All) != 2 || g.All[0] != v || g.All[1] != "DIRECT" || g.Now != v && g.Now != "DIRECT" {
-				return false
-			}
-			continue
-		}
+		// The panel renders no fallback groups: every managed group must be a
+		// one-member selector, so a live fallback is never accepted as ready.
 		if !strings.EqualFold(g.Type, "selector") || g.Now != v || len(g.All) != 1 || g.All[0] != v {
 			return false
 		}
@@ -939,6 +966,12 @@ func restoreSelectors(ctx context.Context, a coreAPI, before, after map[string]s
 			continue
 		}
 		newGroup, exists := after[name]
+		// A pool group belongs to the panel: the profile already lists the
+		// member to use first. The earlier member is kept only while it is
+		// still in the pool, and a pool nobody uses any more may go.
+		if strings.HasPrefix(name, nodePrefix) && (!exists || !slices.Contains(newGroup.All, g.Now)) {
+			continue
+		}
 		if !exists {
 			return errors.New("исчезла исходная группа Mihomo")
 		}

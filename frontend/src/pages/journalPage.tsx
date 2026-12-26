@@ -159,7 +159,7 @@ export function JournalPage() {
     })
 
     const services = new Map((meta.data?.services ?? live.data?.services ?? []).map(item => [item.id, item.name]))
-    services.set('default', 'Остальные сайты')
+    services.set('default', 'Неопознанный трафик')
     const sourceIP = new Map(known.filter(item => item.ip).map(item => [item.ip!, item]))
     const input = active.search.trim().toLowerCase()
     function liveEvent(event: GuardEvent, isError: boolean): ViewEntry {
@@ -271,7 +271,7 @@ export function JournalPage() {
             </select>
             <select aria-label='События' className={field} value={active.kind} onChange={event => update({ kind: event.target.value as JournalKind | '' })}>
                 <option value=''>Все события</option>
-                <option value='connection'>Соединения</option><option value='kill_switch'>Kill switch</option><option value='quic'>QUIC</option><option value='error'>Ошибки</option>
+                <option value='connection'>Соединения</option><option value='kill_switch'>Остановлено защитой</option><option value='quic'>QUIC</option><option value='error'>Ошибки</option>
                 {canShowPoolSwitch(active) && <option value='pool_switch'>Смена сервера</option>}
             </select>
             <div className='relative'>

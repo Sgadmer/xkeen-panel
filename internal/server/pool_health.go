@@ -9,9 +9,9 @@ import (
 	"xkeen-panel/internal/monitor"
 )
 
-// Reading the pool workers' measurements is local and cheap, so the panel
-// looks often: a new answer reaches every screen and the pool's choice within
-// seconds of the worker's probe, not a whole round later.
+// Reading the core's own measurements of the pool members is local and
+// cheap, so the panel looks often: a new answer reaches every screen and the
+// pool's choice within seconds of the core's check, not a whole round later.
 const poolLoopEvery = 15 * time.Second
 
 func maintainPools(ctx context.Context, cards *cardcontroller.Controller, watchdog *monitor.Watchdog) {
@@ -23,17 +23,6 @@ func maintainPools(ctx context.Context, cards *cardcontroller.Controller, watchd
 			return
 		case <-ticker.C:
 		case <-cards.PoolWake():
-		}
-		if cards.PoolUpdatePending() {
-			if watchdog != nil {
-				watchdog.LockChanges()
-			}
-			retry, done := context.WithTimeout(ctx, 90*time.Second)
-			_ = cards.RetryPoolUpdate(retry) // the controller journals the result
-			done()
-			if watchdog != nil {
-				watchdog.UnlockChanges()
-			}
 		}
 		check, cancel := context.WithTimeout(ctx, 60*time.Second)
 		n, err := cards.MaintainPools(check)

@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { IconInfoCircle } from '@tabler/icons-react'
 import { Link } from 'react-router-dom'
+import { CardStatus, cardStatus } from '@/components/cardStatus'
 import { Hint } from '@/components/hint'
 import { Group, Row, Switch } from '@/components/ios'
 import { ProtectionWarning } from '@/components/protectionWarning'
@@ -71,59 +72,38 @@ function ModeButtons({ label, current, disabled, hasProxy, showTooltips = true, 
     </div>
 }
 
-export function CardExitProxy({ controls, service, disabled, fresh, group }: {
+export function CardExitProxy({ controls, service, disabled, fresh, group, down }: {
     controls: ExitProxyControls
     service: Route & {
         name: string
-        blocked: boolean
-        current_route?: { kind: string }
-        exit_proxy_mode?: 'proxy' | 'vpn_fallback' | 'blocked'
-    }
+    } & Parameters<typeof cardStatus>[0]
     disabled: boolean
     fresh: boolean
+    down: boolean
     group: string[]
 }) {
     const [warning, setWarning] = useState<ExitProxyMode | null>(null)
     const { query, change, busy } = controls
     const policy = query.data
     if (!policy) return null
-    if (isDirectRoute(service)) return <div className='mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-separator pt-3 text-sm'>
-        <span className='font-medium'>Напрямую</span>
-        <span className='text-muted-foreground'>Без VPN и прокси</span>
-    </div>
+    if (isDirectRoute(service)) return <CardStatus status={cardStatus(service, { direct: true, fresh, down })} busy={busy} />
 
     const { id, name } = service
-    const mode = fresh ? service.exit_proxy_mode : undefined
-    const blocked = fresh && (service.blocked || service.current_route?.kind === 'reject' || mode === 'blocked')
-    const directFallback = fresh && service.current_route?.kind === 'direct'
-    const connected = fresh && service.current_route?.kind === 'server'
     const selected = policy.service_modes?.[id]
     const hasProxy = policy.configured && !policy.vacant
     const locked = disabled || !fresh || busy || query.isError || lockedPolicy(policy) || !selected
     const withProxy = usesProxy(selected, policy.all_traffic)
+    const waiting = withProxy && !!policy.waiting_for_proxy && !disabled && fresh && !busy && !query.isError
     const saved = policy.can_restore && policy.saved_service_modes?.[id] === 'proxy'
-    const fallback = mode === 'vpn_fallback' && hasProxy
-    const waiting = withProxy && (policy.waiting_for_proxy || !!policy.pending_id)
-    const stale = query.isError || !fresh
     function apply(next: ExitProxyMode, ids = [id]) {
-        if (locked) return
-        change.mutate({ service_modes: Object.fromEntries(ids.map(key => [key, next])) }, { onSuccess: () => setWarning(null) })
+        if (locked && !(waiting && next === 'vpn')) return
+        change.mutate({ service_modes: Object.fromEntries(ids.map(key => [key, next])), ...(waiting && { leave_pause: true }) }, { onSuccess: () => setWarning(null) })
     }
     const choose = (next: ExitProxyMode) => {
         change.reset()
         if (isAiService(id) && withProxy && !usesProxy(next, policy.all_traffic)) setWarning(next)
         else apply(next)
     }
-
-    let status = 'Маршрут уточняется'
-    if (blocked) status = 'Подключение заблокировано'
-    else if (directFallback) status = 'Сейчас напрямую, без VPN и прокси'
-    else if (fallback) status = 'Резервный маршрут через VPN без прокси'
-    else if (mode === 'proxy') status = 'Сейчас через VPN с прокси'
-    else if (mode === 'vpn_fallback' || (connected && (!hasProxy || !withProxy))) status = 'Сейчас только через VPN'
-    if (policy.pending_id && withProxy) status = 'Ожидаем подключения нового прокси.'
-    if (policy.waiting_for_proxy && withProxy) status = 'Подключение приостановлено до выбора прокси.'
-    if (stale) status = 'Не удалось подтвердить текущий маршрут.'
 
     return <div className='mt-2 space-y-1 border-t border-separator pt-1 text-sm'>
         <div className='flex items-center justify-between'>
@@ -132,17 +112,15 @@ export function CardExitProxy({ controls, service, disabled, fresh, group }: {
         </div>
         <ModeButtons label={'Выходной прокси · ' + name} current={selected} showTooltips={false}
             disabled={locked} hasProxy={hasProxy} onChoose={choose} />
-        <p role='status' className={cn('pt-1 text-[13px] leading-snug',
-            blocked || directFallback || fallback || stale || waiting ? 'text-warning' : 'text-muted-foreground')}>
-            {status}
-        </p>
+        <CardStatus status={cardStatus(service, { direct: false, fresh: fresh && !query.isError, down })} busy={busy}
+            onVpnOnly={waiting ? () => choose('vpn') : undefined} />
         {selected === 'auto' && hasProxy && !policy.pending_id && <p className='text-[13px] text-muted-foreground'>
-            Общая настройка {policy.all_traffic ? 'включена' : 'выключена'}.
+            По умолчанию прокси {policy.all_traffic ? 'включён' : 'выключен'}.
         </p>}
         {saved && <p className='text-[13px] leading-snug text-muted-foreground'>
             Прежний режим «VPN + Proxy» сохранён. Вернём его только с вашего согласия при выборе нового прокси.
         </p>}
-        {!hasProxy && !policy.pending_id && <Link to='/settings/exit-proxy' className='inline-flex min-h-9 items-center text-tint'>
+        {!hasProxy && !policy.pending_id && !waiting && <Link to='/settings/exit-proxy' className='inline-flex min-h-9 items-center text-tint'>
             {policy.vacant ? 'Выбрать прокси' : 'Настроить прокси'}
         </Link>}
         {warning && <ProtectionWarning title={'Изменить режим для ' + name + '?'}
@@ -155,7 +133,7 @@ export function CardExitProxy({ controls, service, disabled, fresh, group }: {
             <p>После смены режима сервис увидит IP выбранного VPN. Открытые соединения могут прерваться.</p>
             {warning === 'auto' && <p>Общая настройка сейчас выключена. Если её включить, сервис снова будет использовать прокси.</p>}
             <p>Если у приложения и аналитики разные режимы, их запросы могут приходить с разных IP.</p>
-            <p className='text-muted-foreground'>В группу входят Claude, ChatGPT, AI и «Аналитика и диагностика». Прямые маршруты сохранятся.</p>
+            <p className='text-muted-foreground'>В группу входят Claude, ChatGPT, AI, «Google для AI» и «Аналитика и диагностика». Прямые маршруты сохранятся.</p>
         </ProtectionWarning>}
     </div>
 }

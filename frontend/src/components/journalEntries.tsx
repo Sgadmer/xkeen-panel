@@ -67,11 +67,11 @@ export function outcome(entry: ViewEntry): Outcome {
     }
     if (entry.kind === 'kill_switch') {
         if (entry.reason === 'guard_reject') {
-            return { label: 'Kill switch', className: warning, explanation: 'Правило защиты остановило эту попытку подключения.' }
+            return { label: 'Защита', className: warning, explanation: 'VPN или прокси не отвечал, поэтому роутер не выпустил это подключение напрямую.' }
         }
         return { label: 'Событие защиты', className: neutral, explanation: entry.reason
             ? 'Панель не распознала причину события.'
-            : 'Прежняя версия панели не сохраняла причину события. По этой записи нельзя подтвердить срабатывание Kill switch.' }
+            : 'Прежняя версия панели не сохраняла причину события. По этой записи нельзя подтвердить срабатывание защиты.' }
     }
     if (entry.kind === 'quic') {
         return { label: 'QUIC', className: neutral, explanation: 'Правило QUIC остановило UDP на порту 443 или 8443. Приложение может повторить запрос по TCP.' }
@@ -96,9 +96,11 @@ function routeParts(flow: ViewEntry, service?: string) {
     const node = location && withCountryFlag(location.name || country, location.country)
     // Older protection events could contain a synthetic REJECT even for a dial error.
     const hops = flow.route.filter(hop => connection || !['Блокировка', 'REJECT', 'REJECT-DROP', 'Kill switch'].includes(hop))
+    // The core's name of the guard rules, in the words of the panel.
+    hops.forEach((hop, i) => { if (hop === 'Kill switch') hops[i] = 'Защита' })
     if (node && (hops.at(-1) === location?.name || hops.at(-1) === node)) hops.pop()
     if (service) {
-        if ((hops[0] === 'Остальные сайты' || hops[0] === 'Общий маршрут') && (hops.length > 1 || node)) hops.shift()
+        if ((hops[0] === 'Неопознанный трафик' || hops[0] === 'Остальные сайты' || hops[0] === 'Общий маршрут') && (hops.length > 1 || node)) hops.shift()
         const head = hops[0]?.replace(/ \((по правилам|прокси устройства)\)$/, '')
         if (!head || service !== head && !service.split(' / ').includes(head)) hops.unshift(service)
     }

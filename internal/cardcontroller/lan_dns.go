@@ -3,12 +3,15 @@ package cardcontroller
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,8 +30,10 @@ type lanDNSRuntime struct {
 	listening             atomic.Bool
 	remote, local, failed atomic.Uint64
 	server                atomic.Pointer[landns.Server]
+	real                  atomic.Pointer[landns.Server] // the core's own questions
 
-	stats dnsStats
+	stats   dnsStats
+	journal dnsJournal
 }
 type lanDNSStatus struct {
 	Listening bool        `json:"listening"`
@@ -55,6 +60,11 @@ type lanDNSRule struct {
 	target             string
 	match              func(string) bool
 }
+type dnsClient struct {
+	client *http.Client
+	path   dnsPath
+}
+
 type lanDNSPlan struct {
 	fallback  string
 	cache     landns.Cache
@@ -62,22 +72,92 @@ type lanDNSPlan struct {
 	clients   map[string]*http.Client
 	paths     map[string]dnsPath
 	localName string
+	devices   map[string]dnsClient // own proxy card -> its encrypted DNS
+	fake      int                  // slice of service addresses in use, or -1
 }
 
 func (p *lanDNSPlan) close() {
 	for _, c := range p.clients {
 		c.CloseIdleConnections()
 	}
+	for _, d := range p.devices {
+		d.client.CloseIdleConnections()
+	}
 }
 
 const dnsLocal = "DIRECT"
+
+var routerServiceName = regexp.MustCompile(`^[0-9a-f]{24}\.(netcraze|keenetic)\.io$`)
+
+// routerName recognizes the names under which the firmware serves its own
+// pages: the short one, the certificate name it redirects to, and the address
+// the owner registered (the parent of the panel's own name).
+func routerName(host, panel string) bool {
+	switch host {
+	case "my.keenetic.net", "my.netcraze.net":
+		return true
+	}
+	if _, own, found := strings.Cut(panel, "."); found && strings.Count(own, ".") >= 2 && host == own {
+		return true
+	}
+	return routerServiceName.MatchString(host)
+}
+
+// lanAddress replaces, in an answer about the router itself, an address of
+// another of its interfaces with the one in the home network. The firmware
+// answers with a service address outside every private range; connections of
+// a device behind the VPN to it are taken by the VPN and never arrive.
+func lanAddress(reply []byte, own func() ([]netip.Addr, netip.Addr)) []byte {
+	addrs, home := own()
+	if !home.Is4() {
+		return reply
+	}
+	return landns.MapAddresses(reply, func(a netip.Addr) netip.Addr {
+		if a.Is4() && a != home && slices.Contains(addrs, a) {
+			return home
+		}
+		return a
+	})
+}
+
+// interfaceAddresses lists the router's own addresses and its IPv4 address on
+// the home interface.
+func interfaceAddresses(iface string) ([]netip.Addr, netip.Addr) {
+	var own []netip.Addr
+	var home netip.Addr
+	parse := func(list []net.Addr) (out []netip.Addr) {
+		for _, a := range list {
+			if p, err := netip.ParsePrefix(a.String()); err == nil {
+				out = append(out, p.Addr().Unmap())
+			}
+		}
+		return
+	}
+	if list, err := net.InterfaceAddrs(); err == nil {
+		own = parse(list)
+	}
+	if nic, err := net.InterfaceByName(iface); err == nil {
+		if list, err := nic.Addrs(); err == nil {
+			for _, a := range parse(list) {
+				if a.Is4() && a.IsPrivate() {
+					home = a
+					break
+				}
+			}
+		}
+	}
+	return own, home
+}
 
 func localDNSName(host, panel string) bool {
 	if host == "" || !strings.Contains(host, ".") || host == panel {
 		return true
 	}
 	switch host {
-	case "my.keenetic.net", "my.keenetic.ru", "my.netcraze.ru", "my.netcraze.link":
+	case "my.keenetic.ru", "my.netcraze.ru", "my.netcraze.link":
+		return true
+	}
+	if routerName(host, panel) {
 		return true
 	}
 	for _, zone := range []string{"local", "lan", "home.arpa", "localhost", "10.in-addr.arpa", "168.192.in-addr.arpa", "127.in-addr.arpa", "254.169.in-addr.arpa", "d.f.ip6.arpa", "c.f.ip6.arpa", "8.e.f.ip6.arpa", "9.e.f.ip6.arpa", "a.e.f.ip6.arpa", "b.e.f.ip6.arpa"} {
@@ -252,18 +332,17 @@ func (a *lanDNSAssets) compile(dir string, p profile) (*lanDNSPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := &lanDNSPlan{clients: map[string]*http.Client{}, paths: map[string]dnsPath{}}
+	plan := &lanDNSPlan{clients: map[string]*http.Client{}, paths: map[string]dnsPath{}, fake: -1}
+	if state, usable := readFakeDNS(p.doc); usable && !state.Off && ownFakeSection(p.doc) {
+		plan.fake = state.Slice
+	}
 	cfg := object(p.doc[lanDNSKey])
 	if h := str(cfg["panel"]); validServiceDomain(h) && strings.Contains(h, ".") {
 		plan.localName = h
 	}
 	byHop := map[string]*http.Client{}
 	targets := map[string]string{}
-	proxies := map[string]map[string]interface{}{}
-	for _, v := range list(p.doc["proxies"]) {
-		node := object(v)
-		proxies[str(node["name"])] = node
-	}
+	routes := p.routeListeners()
 	route := func(tag string) string {
 		if target, found := targets[tag]; found {
 			return target
@@ -285,7 +364,7 @@ func (a *lanDNSAssets) compile(dir string, p profile) (*lanDNSPlan, error) {
 		}
 		client := byHop[key]
 		if client == nil {
-			client, err = newLANDoH(proxies[hop], isp)
+			client, err = newLANDoH(routes[hop], isp)
 			if err != nil {
 				targets[tag] = ""
 				return ""
@@ -301,6 +380,12 @@ func (a *lanDNSAssets) compile(dir string, p profile) (*lanDNSPlan, error) {
 		targets[tag] = tag
 		return tag
 	}
+	plan.devices = map[string]dnsClient{}
+	for _, card := range p.devices.cards() {
+		if d, ok := p.deviceDNS(card, routes); ok {
+			plan.devices[card] = d
+		}
+	}
 	plan.fallback = route(cardPrefix + defaultID)
 	plan.rules = (domainIndex{assets: a, dir: dir, sets: sets}).project(namesOf(p.doc["rules"]), route)
 	return plan, nil
@@ -312,10 +397,18 @@ func sameDNSFile(a, b os.FileInfo) bool {
 
 // This resolver is used only for local zones and explicit direct rules.
 // The firewall redirects PREROUTING on the LAN bridge, never local OUTPUT.
+// routerFailure tells silence from a refusal, so the log names the cause.
+func routerFailure(err error) error {
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return context.DeadlineExceeded
+	}
+	return errLANDoH
+}
+
 func askRouter(ctx context.Context, request []byte) ([]byte, error) {
 	dial := net.Dialer{Timeout: time.Second}
 	for _, network := range []string{"udp", "tcp"} {
-		conn, err := dial.DialContext(ctx, network, "127.0.0.1:53")
+		conn, err := dial.DialContext(ctx, network, routerDNS)
 		if err != nil {
 			return nil, errLANDoH
 		}
@@ -327,7 +420,7 @@ func askRouter(ctx context.Context, request []byte) ([]byte, error) {
 				return nil, errLANDoH
 			}
 			if _, err = io.ReadFull(conn, msg); err != nil {
-				return nil, errLANDoH
+				return nil, routerFailure(err)
 			}
 			answer := make([]byte, int(binary.BigEndian.Uint16(msg)))
 			_, err = io.ReadFull(conn, answer)
@@ -339,7 +432,7 @@ func askRouter(ctx context.Context, request []byte) ([]byte, error) {
 		answer := make([]byte, 4096)
 		n, err := conn.Read(answer)
 		if err != nil || n < 12 {
-			return nil, errLANDoH
+			return nil, routerFailure(err)
 		}
 		if answer[2]&2 == 0 {
 			return answer[:n], nil
@@ -355,6 +448,16 @@ type lanDNSResolver struct {
 	assets lanDNSAssets
 	plan   *lanDNSPlan
 	file   os.FileInfo
+	fake   *fakeTable
+	device func(netip.Addr) (card string, ok bool)
+	own    func() ([]netip.Addr, netip.Addr) // nil reads the interfaces
+}
+
+func (r *lanDNSResolver) addresses() ([]netip.Addr, netip.Addr) {
+	if r.own != nil {
+		return r.own()
+	}
+	return interfaceAddresses(r.iface)
 }
 
 func (r *lanDNSResolver) current() (*lanDNSPlan, error) {
@@ -389,24 +492,97 @@ type dnsPath struct {
 	kind landns.Kind
 }
 
-func (r *lanDNSResolver) route(name string) landns.Route {
+// route answers the devices: names that go through the VPN or the proxy get a
+// service address while those can be trusted.
+func (r *lanDNSResolver) route(name string) landns.Route { return r.routeFor(name, netip.Addr{}) }
+
+func (r *lanDNSResolver) routeFor(name string, client netip.Addr) landns.Route {
+	real, plan := r.plannedRoute(name)
+	if r.device != nil && plan != nil && real.Kind != landns.Local {
+		card, ruled := r.device(client)
+		if !ruled {
+			return landns.Route{Label: "Свой прокси устройства"}
+		}
+		if card != "" {
+			// Its own proxy answers whatever state the common route is in.
+			real = landns.Route{Label: "Свой прокси устройства"}
+			if d, ok := plan.devices[card]; ok {
+				real = landns.Route{Cache: &plan.cache, Kind: d.path.kind, Key: d.path.key, Label: real.Label,
+					Resolve: func(ctx context.Context, _ string, wire []byte) ([]byte, error) {
+						return queryLANDoH(ctx, d.client, wire)
+					}}
+			}
+		}
+	}
+	if r.fake == nil || plan == nil || plan.fake < 0 || !fakeSuitable(name) || !r.fake.usable(plan.fake) {
+		return real
+	}
+	return withFake(r.fake, plan.fake, real)
+}
+
+// withFake tries a service address first and keeps the route's own answer for
+// every other case. The accounting and the path stay those of the card.
+func withFake(table *fakeTable, slice int, real landns.Route) landns.Route {
+	if real.Resolve == nil || real.Kind != landns.VPN && real.Kind != landns.Proxy {
+		return real
+	}
+	// The cache belongs to real addresses; a service address must not outlive
+	// the core's table.
+	route, resolve := real, real.Resolve
+	route.Cache = nil
+	route.Resolve = func(ctx context.Context, name string, wire []byte) ([]byte, error) {
+		if reply, err := table.answer(ctx, slice, name, wire); err == nil {
+			return reply, nil
+		}
+		if real.Cache == nil {
+			return resolve(ctx, name, wire)
+		}
+		if hit := real.Cache.Get(real.Key, wire, time.Now()); hit != nil {
+			return hit, nil
+		}
+		reply, err := resolve(ctx, name, wire)
+		if err == nil && ctx.Err() == nil {
+			real.Cache.Put(real.Key, wire, reply, time.Now())
+		}
+		return reply, err
+	}
+	return route
+}
+
+// realRoute answers the core: always the real address, through the same card.
+func (r *lanDNSResolver) realRoute(name string) landns.Route {
+	route, _ := r.plannedRoute(name)
+	return route
+}
+
+// localRoute asks the router's own DNS.
+func (r *lanDNSResolver) localRoute(plan *lanDNSPlan) landns.Route {
+	return landns.Route{Cache: &plan.cache, Kind: landns.Local, Key: dnsLocal, Resolve: func(ctx context.Context, name string, wire []byte) ([]byte, error) {
+		reply, err := askRouter(ctx, wire)
+		if err == nil && routerName(name, plan.localName) {
+			reply = lanAddress(reply, r.addresses)
+		}
+		return reply, err
+	}}
+}
+
+func (r *lanDNSResolver) plannedRoute(name string) (landns.Route, *lanDNSPlan) {
 	plan, err := r.current()
 	if err != nil {
-		return landns.Route{}
+		return landns.Route{}, nil
 	}
 	tag := plan.target(name)
 	if tag == dnsLocal {
-		return landns.Route{Kind: landns.Local, Key: dnsLocal, Resolve: func(ctx context.Context, _ string, wire []byte) ([]byte, error) {
-			return askRouter(ctx, wire)
-		}}
+		return r.localRoute(plan), plan
 	}
+	label := strings.TrimSuffix(strings.TrimPrefix(tag, cardPrefix), "-inherited")
 	client, path := plan.clients[tag], plan.paths[tag]
 	if client == nil {
-		return landns.Route{}
+		return landns.Route{Label: label}, plan
 	}
-	return landns.Route{Cache: &plan.cache, Kind: path.kind, Key: path.key, Resolve: func(ctx context.Context, _ string, wire []byte) ([]byte, error) {
+	return landns.Route{Cache: &plan.cache, Kind: path.kind, Key: path.key, Label: label, Resolve: func(ctx context.Context, _ string, wire []byte) ([]byte, error) {
 		return queryLANDoH(ctx, client, wire)
-	}}
+	}}, plan
 }
 
 // RunLANDNS is opt-in. Invalid input or a port conflict must not take down
@@ -422,16 +598,7 @@ func (c *Controller) RunLANDNS(ctx context.Context) {
 	if cfg["version"] != 1 || !regexp.MustCompile("^br[0-9]{1,3}$").MatchString(iface) {
 		return
 	}
-	// The independent FORWARD guard remains necessary while the DNS
-	// socket is unavailable or being rebound. Do not tie it to a listener.
-	go installer.WatchForward(ctx, iface, func(ok bool) {
-		if ok {
-			c.panelLog("Защита UDP при обновлении сетевых правил восстановлена")
-		} else {
-			c.panelLog("Не удалось подтвердить защиту UDP. Проверьте правила XKeen и ограничения по портам")
-		}
-	})
-	r := &lanDNSResolver{reader: reader, iface: iface}
+	r := &lanDNSResolver{reader: reader, iface: iface, fake: &c.fakeDNS, device: c.deviceCard}
 	defer func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -439,14 +606,31 @@ func (c *Controller) RunLANDNS(ctx context.Context) {
 			r.plan.close()
 		}
 	}()
+	// The core asks the panel for real addresses on loopback only. Service
+	// addresses are not issued without it: UDP would have no address to use.
+	if local, err := landns.ListenLocal(ctx, fakePanelPort, landns.Policy{Plan: r.realRoute}); err == nil {
+		defer local.Close()
+		c.lanDNS.real.Store(local)
+		var moves sync.WaitGroup
+		moves.Go(func() { c.runFakeDNS(ctx) })
+		defer moves.Wait()
+	} else if _, usable := readFakeDNS(p.doc); usable {
+		c.panelLog("Служебные адреса DNS не включены: порт %d занят. Сайты открываются по настоящим адресам через тот же маршрут", fakePanelPort)
+	}
 	for ctx.Err() == nil {
-		server, err := landns.Listen(ctx, iface, lanDNSPort, nil, landns.Policy{Plan: r.route, Observe: c.lanDNS.observe})
+		server, err := landns.Listen(ctx, iface, lanDNSPort, nil, landns.Policy{PlanFor: r.routeFor, Observe: c.lanDNS.observe, Journal: c.lanDNS.journal.add})
 		if err == nil {
 			c.lanDNS.server.Store(server)
 
 			c.lanDNS.listening.Store(true)
 			watch, stop := context.WithCancel(ctx)
 			go func() { <-server.Done(); stop() }()
+			// The listener answers already: only now may the rules move to it.
+			if changed, err := installer.UpgradeLANHook(watch, iface); err != nil {
+				c.panelLog("Перехват DNS. Новая версия не установлена, работает прежняя: %v", err)
+			} else if changed {
+				c.panelLog("Перехват DNS обновлён: вопросы по TCP к адресу роутера тоже идут через панель")
+			}
 			installer.WatchLANDNS(watch, iface, func(family string, ok bool) {
 				if ok {
 					c.panelLog("DNS %s. Восстановлено перенаправление UDP/53 после изменения сетевых правил", family)

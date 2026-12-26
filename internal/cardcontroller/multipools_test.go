@@ -80,15 +80,21 @@ func TestMultiPoolSourceCountryComposition(t *testing.T) {
 		// A mode the panel never saw working stays out.
 		{SourceID: "B", Country: "NL", RawProfile: json.RawMessage(`{"outbounds":[{"protocol":"freedom","tag":"unchecked"}]}`)}}
 	pool := MultiPool{PoolSpec: PoolSpec{SourceIDs: []string{"B"}, Countries: []string{"NL", "DE"}}}
-	// The provider's mode of source B in NL takes its place like any server.
+	// A provider's whole Xray config ("mode") is not a server the core can
+	// carry: it never takes a place in a pool.
 	members := pool.members(c.poolNodes(servers))
-	if len(members) != 4 {
-		t.Fatalf("wanted 4 unique allowed nodes after source and country filters, got %d", len(members))
+	if len(members) != 3 {
+		t.Fatalf("wanted 3 unique allowed nodes after source and country filters, got %d", len(members))
+	}
+	for _, m := range members {
+		if len(m.RawProfile) != 0 {
+			t.Fatal("a provider mode joined a pool")
+		}
 	}
 	blockedAlias := duplicate
 	blockedAlias.Country = "RU"
 	members = pool.members(c.poolNodes(append(servers, blockedAlias)))
-	if len(members) != 4 {
+	if len(members) != 3 {
 		t.Fatal("excluded alias hid the subscription's allowed location")
 	}
 	pool.SourceIDs = []string{"missing"}
@@ -392,8 +398,10 @@ func TestNamedPoolThroughMihomoAndXray(t *testing.T) {
 	if err = c.SetDefault(ctx, pool.ID); err != nil {
 		t.Fatal(err)
 	}
+	// The pool is the selection; the server it uses now is the current one.
 	initial, err := c.Default(ctx)
-	if err != nil || initial.Current != pool.ID || initial.Name != spec.Name {
+	if err != nil || initial.SelectionKind != "auto" || initial.ScopeID != pool.ID || initial.SelectionName != spec.Name ||
+		initial.Current != xkeen.ServiceTargetID(member) || initial.Name != member.Name {
 		t.Fatal("default pool", initial, err)
 	}
 	live, err := p.api.selectors(ctx)
@@ -401,7 +409,7 @@ func TestNamedPoolThroughMihomoAndXray(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := live[cardPrefix+"openai"].Now
-	if old == "" || !strings.HasPrefix(old, nodePrefix+pool.ID+"-") || live[cardPrefix+defaultID].Now != old {
+	if old != nodePrefix+pool.ID || live[cardPrefix+defaultID].Now != old || live[old].Now != nodePrefix+xkeen.ServiceTargetID(member) {
 		t.Fatal("pool not shared by assigned routes")
 	}
 	if _, err = c.EditMultiPool(ctx, pool.ID, nil, nil); err == nil {
@@ -413,7 +421,7 @@ func TestNamedPoolThroughMihomoAndXray(t *testing.T) {
 		t.Fatal("rename lost pool", err)
 	}
 	current, err := c.Default(ctx)
-	if err != nil || current.Current != pool.ID || current.Name != spec.Name {
+	if err != nil || current.ScopeID != pool.ID || current.SelectionName != spec.Name || current.Current != xkeen.ServiceTargetID(member) {
 		t.Fatal("active rename lost assignment", err)
 	}
 	// Edit the global limit while a different pool is active. Then route an
@@ -437,30 +445,30 @@ func TestNamedPoolThroughMihomoAndXray(t *testing.T) {
 			t.Fatal("unrelated route changed", err)
 		}
 		active := live[cardPrefix+"github"]
-		if len(active.All) != 1 || active.All[0] != active.Now || !strings.HasPrefix(active.Now, nodePrefix+allPoolID+"-") {
-			t.Fatal("All lost its VPN-only route", active)
+		group := live[nodePrefix+allPoolID]
+		if len(active.All) != 1 || active.All[0] != active.Now || active.Now != nodePrefix+allPoolID || len(group.All) != want {
+			t.Fatal("All lost its VPN-only route", active, group)
 		}
-		return active.Now
+		return strings.Join(group.All, ",")
 	}
 	priorWorker := checkLimit(1)
-	prepare := c.prepare
-	c.prepare = func(rt xkeen.Runtime, key string, target models.Server) (xkeen.CardProxy, error) {
-		if target.GeneratedPool && len(target.RawProfile) > 0 {
-			return xkeen.CardProxy{}, errors.New("fixture: pool worker unavailable")
-		}
-		return prepare(rt, key, target)
-	}
+	// The core refuses the resized profile: the working pool stays.
+	validate := c.validate
+	c.validate = func(context.Context, string) error { return errors.New("fixture: the core rejected the pool") }
 	if err := c.ChangeAutoPoolLimit(ctx, 2); err == nil {
 		t.Fatal("failed worker accepted")
 	}
 	if got := checkLimit(1); got != priorWorker {
 		t.Fatal("failed resize replaced healthy worker")
 	}
-	c.prepare = func(rt xkeen.Runtime, key string, target models.Server) (xkeen.CardProxy, error) {
-		if key == xkeen.ServiceTargetID(pinned) {
-			return xkeen.CardProxy{}, errors.New("fixture: pinned worker unavailable")
+	c.validate = validate
+	// A single server is the core's own proxy: its node cannot be built.
+	node := c.node
+	c.node = func(s models.Server, name string) (map[string]interface{}, error) {
+		if xkeen.ServiceTargetID(s) == xkeen.ServiceTargetID(pinned) {
+			return nil, errors.New("fixture: pinned server unavailable")
 		}
-		return prepare(rt, key, target)
+		return node(s, name)
 	}
 	if err := c.ChangeAutoPoolLimit(ctx, 2); err == nil {
 		t.Fatal("resize dropped unrelated working route")
@@ -468,7 +476,7 @@ func TestNamedPoolThroughMihomoAndXray(t *testing.T) {
 	if got := checkLimit(1); got != priorWorker {
 		t.Fatal("unrelated preparation failure replaced the pool")
 	}
-	c.prepare = prepare
+	c.node = node
 	if err := c.ChangeAutoPoolLimit(ctx, 2); err != nil {
 		t.Fatal(err)
 	}
@@ -486,16 +494,18 @@ func TestNamedPoolThroughMihomoAndXray(t *testing.T) {
 	if err != nil || len(saved) != 1 || saved[0].ID != pool.ID || saved[0].Name != spec.Name {
 		t.Fatal("pool list after delete", err)
 	}
-	// Adding a matching member changes only the selected worker generation.
+	// Adding a matching member changes only the pool's members.
 	third, _ := listen()
 	_, p3, _ := net.SplitHostPort(third)
 	servers = append(servers, poolServer("C", "NL", p3))
 	if err = c.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
+	before := live[old].All
 	live, err = p.api.selectors(ctx)
-	if err != nil || live[cardPrefix+defaultID].Now == old || live[cardPrefix+"claude"].Now != nodePrefix+xkeen.ServiceTargetID(pinned) {
-		t.Fatal("refresh did not change only the pool worker", err)
+	if err != nil || live[cardPrefix+defaultID].Now != old || slices.Equal(live[old].All, before) ||
+		!slices.Contains(live[old].All, nodePrefix+xkeen.ServiceTargetID(servers[2])) || live[cardPrefix+"claude"].Now != nodePrefix+xkeen.ServiceTargetID(pinned) {
+		t.Fatal("refresh did not change only the pool members", err)
 	}
 	servers = []models.Server{pinned}
 	if err = c.Reconcile(ctx); err != nil {

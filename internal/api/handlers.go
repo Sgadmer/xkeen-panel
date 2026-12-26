@@ -25,6 +25,7 @@ import (
 type Handlers struct {
 	History      *trafficjournal.Manager
 	Cards        *cardcontroller.Controller
+	Devices      *DevicesHandler
 	FaceID       *PanelFaceID
 	Checks       *sse.ProbeJobs
 	config       *models.Config
@@ -557,9 +558,6 @@ func (h *Handlers) HandleCheckServers(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) HandleProbeJob(w http.ResponseWriter, r *http.Request) {
 	respond := func(status int, job sse.ProbeProgress) {
-		// A pool may be waiting after the job has finished, or even when
-		// there is no job at all (automatic replacement of silent servers).
-		job.PoolUpdatePending = h.Cards != nil && h.Cards.PoolUpdatePending()
 		writeJSON(w, status, job)
 	}
 	if r.Method == http.MethodPost {
@@ -728,21 +726,7 @@ func (h *Handlers) HandleStart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "output": output})
 }
 
-// HandleStop — POST /api/xkeen/stop
-func (h *Handlers) HandleStop(w http.ResponseWriter, r *http.Request) {
-	h.watchdog.LockChanges()
-	defer h.watchdog.UnlockChanges()
-	output, err := xkeen.Stop(h.detector.Runtime().Dispatcher)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{
-			"error":  "не удалось остановить: " + err.Error(),
-			"output": output,
-		})
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "output": output})
-}
+// The panel has no way to stop the core: only start and restart exist.
 
 // HandleSelfTest — POST /api/xkeen/selftest. Replaces the old CLI update: XKeen
 // 2.0 has no `-u` flag, and `-uk`/`-ux` are interactive, so validating the core

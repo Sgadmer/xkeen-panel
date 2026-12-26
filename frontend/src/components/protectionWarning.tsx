@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { IconAlertTriangle, IconX } from '@tabler/icons-react'
 
-export function ProtectionWarning({ title, children, confirmLabel, cancelLabel = 'Отмена', secondaryAction, busy = false, destructive = false, error, onConfirm, onCancel }: {
+export function ProtectionWarning({ title, children, confirmLabel, cancelLabel = 'Отмена', secondaryAction, busy = false, destructive = false, preferCancel = false, error, onConfirm, onCancel }: {
     title: string
     children: ReactNode
     confirmLabel: string
@@ -10,6 +10,7 @@ export function ProtectionWarning({ title, children, confirmLabel, cancelLabel =
     secondaryAction?: { label: string; onConfirm: () => void }
     busy?: boolean
     destructive?: boolean
+    preferCancel?: boolean
     error?: string
     onConfirm: () => void
     onCancel: () => void
@@ -24,7 +25,7 @@ export function ProtectionWarning({ title, children, confirmLabel, cancelLabel =
     return <Dialog.Root open onOpenChange={next => { if (!next) cancel() }}>
         <Dialog.Portal>
             <Dialog.Backdrop className='fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]' />
-            <Dialog.Popup initialFocus={destructive ? cancelButton : undefined} className='fixed inset-x-3 top-1/2 z-50 flex max-h-[90dvh] -translate-y-1/2 flex-col overflow-hidden rounded-[26px] border bg-popover text-popover-foreground shadow-2xl outline-none sm:inset-x-auto sm:left-1/2 sm:w-[min(34rem,calc(100vw-2rem))] sm:-translate-x-1/2'>
+            <Dialog.Popup initialFocus={destructive || preferCancel ? cancelButton : undefined} className='fixed inset-x-3 top-1/2 z-50 flex max-h-[90dvh] -translate-y-1/2 flex-col overflow-hidden rounded-[26px] border bg-popover text-popover-foreground shadow-2xl outline-none sm:inset-x-auto sm:left-1/2 sm:w-[min(34rem,calc(100vw-2rem))] sm:-translate-x-1/2'>
                 <header className='flex shrink-0 items-center gap-3 border-b px-4 py-3'>
                     <IconAlertTriangle aria-hidden className='size-6 shrink-0 text-warning' />
                     <Dialog.Title className='min-w-0 flex-1 font-semibold'>{title}</Dialog.Title>

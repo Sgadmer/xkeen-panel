@@ -148,12 +148,13 @@ func TestMihomoReloadExactRouteAndKeepDirect(t *testing.T) {
 	// Activation is a single validated reload. A failed pool leaves the
 	// installed legacy profile untouched; a successful retry preserves pins.
 	legacy, _ := os.ReadFile(path)
-	prepare := c.prepare
-	c.prepare = func(rt xkeen.Runtime, hash string, target models.Server) (xkeen.CardProxy, error) {
-		if target.GeneratedPool {
-			return xkeen.CardProxy{}, errors.New("fixture: unavailable pool")
+	// The core refuses the candidate that carries the pool group.
+	accept := c.validate
+	c.validate = func(ctx context.Context, candidate string) error {
+		if raw, _ := os.ReadFile(candidate); strings.Contains(string(raw), nodePrefix+allPoolID) {
+			return errors.New("fixture: the core rejected the pool")
 		}
-		return prepare(rt, hash, target)
+		return accept(ctx, candidate)
 	}
 	if _, err := c.EnableServiceAutoDefault(ctx); err == nil {
 		t.Fatal("failed pool accepted by migration")
@@ -161,7 +162,7 @@ func TestMihomoReloadExactRouteAndKeepDirect(t *testing.T) {
 	if raw, _ := os.ReadFile(path); string(raw) != string(legacy) {
 		t.Fatal("failed migration changed profile")
 	}
-	c.prepare = prepare
+	c.validate = accept
 	validations := 0
 	validateCandidate := c.validate
 	c.validate = func(ctx context.Context, path string) error {
@@ -277,7 +278,7 @@ func TestMihomoReloadExactRouteAndKeepDirect(t *testing.T) {
 		} else {
 			again, err := c.EnableServiceProxy(ctx, "127.0.0.1", "openai")
 			live, liveErr := p.api.selectors(ctx)
-			if err != nil || again != second || liveErr != nil || !strings.HasPrefix(live[dedicatedGroup("openai")].Now, nodePrefix+allPoolID+"-") {
+			if err != nil || again != second || liveErr != nil || live[dedicatedGroup("openai")].Now != nodePrefix+allPoolID {
 				t.Fatal("changing to auto did not preserve dedicated proxy with new target", err, liveErr)
 			}
 		}

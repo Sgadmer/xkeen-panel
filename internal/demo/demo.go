@@ -30,7 +30,7 @@ var (
 )
 
 func Handler(frontend fs.FS) http.Handler {
-	status := object{"connected": true, "internet": true, "proxy_checked": true, "xray_running": true, "restarting": false, "current_server": "Нидерланды · основной", "protocol": "vless", "latency_ms": 48, "uptime": "2 д 4 ч", "last_check": time.Now().UTC().Format(time.RFC3339), "watchdog_active": true, "panel_version": "v3.0.4", "core": "xray", "mode": "TProxy", "xkeen_version": "2.1 Stable", "generation": 2}
+	status := object{"connected": true, "internet": true, "proxy_checked": true, "xray_running": true, "restarting": false, "current_server": "Нидерланды · основной", "protocol": "vless", "latency_ms": 48, "uptime": "2 д 4 ч", "last_check": time.Now().UTC().Format(time.RFC3339), "watchdog_active": true, "panel_version": "v3.0.5", "core": "xray", "mode": "TProxy", "xkeen_version": "2.1 Stable", "generation": 2}
 	mihomo := os.Getenv(mihomoCoreEnv) == "mihomo"
 	if mihomo {
 		status = demoMihomoStatus(status)
@@ -65,6 +65,10 @@ func Handler(frontend fs.FS) http.Handler {
 					}
 				}
 				json.NewEncoder(w).Encode(serversView)
+				return
+			}
+			if strings.HasPrefix(r.URL.Path, "/api/exit-proxy/cards/") && strings.HasSuffix(r.URL.Path, "/servers") {
+				json.NewEncoder(w).Encode(object{"found": 2, "checked": 4, "total": 9})
 				return
 			}
 			if r.Method != "GET" {
@@ -107,7 +111,7 @@ func Handler(frontend fs.FS) http.Handler {
 			case "/api/account":
 				data = object{"username": "admin", "recovery_codes_left": 8, "passkeys": 0, "remember": true}
 			case "/api/update":
-				data = object{"locked": false, "repository": "Sgadmer/xkeen-panel", "channel": "stable", "current": "v3.0.4", "latest": object{"tag": "v3.0.4", "prerelease": false, "url": "https://github.com/Sgadmer/xkeen-panel/releases/tag/v3.0.4"}, "versions": []object{{"tag": "v3.0.4", "prerelease": false}, {"tag": "v3.0.3", "prerelease": false}, {"tag": "v3.0.2", "prerelease": false}}, "supported": true, "available": false, "auto": true, "auto_hour": 4, "last_check": time.Now().UTC().Format(time.RFC3339)}
+				data = object{"locked": false, "repository": "Sgadmer/xkeen-panel", "channel": "stable", "current": "v3.0.5", "latest": object{"tag": "v3.0.5", "prerelease": false, "url": "https://github.com/Sgadmer/xkeen-panel/releases/tag/v3.0.5"}, "versions": []object{{"tag": "v3.0.5", "prerelease": false}, {"tag": "v3.0.4", "prerelease": false}, {"tag": "v3.0.3", "prerelease": false}}, "supported": true, "available": false, "auto": true, "auto_hour": 4, "last_check": time.Now().UTC().Format(time.RFC3339)}
 			case "/api/setup/state":
 				data = object{"xkeen_installed": true, "xkeen_version": "2.1 Stable", "core": "xray", "core_running": true, "autostart": true, "subscription": true, "servers": 3, "configured": true, "pool_nodes": 2, "router_api": true, "policy_found": true, "devices_in_vpn": 2, "new_devices_vpn": false, "watchdog": true, "complete": true, "routing_mode_configured": true}
 			case "/api/logs":

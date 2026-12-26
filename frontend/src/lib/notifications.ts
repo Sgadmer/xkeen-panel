@@ -59,7 +59,7 @@ export function observeTabNotification(status?: Status, update?: UpdateState) {
             // Inside an automatic pool the router moves to the server with the
             // best number by itself; that is routine and not worth a message.
             // An outage is announced by the «Связь через VPN» notice instead.
-            if (prefs.server && !status.pool && last.route && last.route !== route) send('Смена VPN-сервера', 'Изменился сервер для остальных сайтов.', '/servers', 'server')
+            if (prefs.server && !status.pool && last.route && last.route !== route) send('Смена VPN-сервера', 'Изменился сервер для неопознанного трафика.', '/servers', 'server')
             last.route = route
         }
         if (status.proxy_checked && Date.parse(status.last_check) > 0) {
@@ -96,8 +96,8 @@ export function observeTabGuard(events: GuardNotice[]) {
     const send = !last.guard_notice_at || Date.now() - last.guard_notice_at >= 60000
     if (send) last.guard_notice_at = Date.now()
     localStorage.setItem(baselineKey, JSON.stringify(last))
-    if (send) void tabNotice('Сработал Kill switch',
-        'Правило защиты остановило подключение. Подробности в журнале.',
+    if (send) void tabNotice('Сработала защита',
+        'VPN или прокси не отвечал, подключение не ушло напрямую. Подробности в журнале.',
         '/journal?kind=kill_switch', 'kill_switch').catch(() => {})
 }
 

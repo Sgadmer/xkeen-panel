@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"xkeen-panel/internal/models"
@@ -79,9 +80,9 @@ func (c *Controller) defaultRoute(p profile, live map[string]selector) DefaultRo
 	state.Selective = refilterEnabled(p.doc)
 	if state.Pinned != "" || state.Selective {
 		state.Group = cardPrefix + defaultID
-	} else if policy, err := readKillSwitch(p.doc); err == nil && (!policy.Enabled || p.ispCovers(defaultID)) {
+	} else if p.ispCovers(defaultID) {
 		// The original MATCH remains in the file for lossless restoration.
-		// The running rule above it uses the health-checked direct fallback.
+		// The running rule above it uses the proxy wrapper (never DIRECT).
 		for _, raw := range list(p.doc["rules"]) {
 			parts, end := targetPart(str(raw))
 			if end == 1 && parts[0] == "MATCH" {
@@ -94,8 +95,10 @@ func (c *Controller) defaultRoute(p profile, live map[string]selector) DefaultRo
 	}
 	name := state.Group
 	seen := map[string]bool{}
+	var path []string
 	for !seen[name] {
 		seen[name] = true
+		path = append(path, name)
 		if next := live[name].Now; next != "" {
 			name = next
 			continue
@@ -126,7 +129,8 @@ func (c *Controller) defaultRoute(p profile, live map[string]selector) DefaultRo
 	if pool := p.pool(state.Pinned); pool != nil {
 		state.ScopeID, state.SelectionKind, state.SelectionName = pool.ID, "auto", pool.Name
 		state.Auto, state.Pinned = pool.ID, ""
-		if p.endpointName(pool.ID, name) {
+		// The walk passes the pool group on its way to the member in use.
+		if slices.ContainsFunc(path, func(hop string) bool { return p.endpointName(pool.ID, hop) }) {
 			state.Current, state.Name, state.Protocol = pool.ID, pool.Name, "leastPing"
 		}
 		return state
@@ -197,33 +201,26 @@ func (c *Controller) currentDefault(ctx context.Context) (profile, DefaultRoute,
 	}
 	state := c.defaultRoute(p, live)
 	if state.Group == "" || !p.api.ruleMode(ctx) {
-		return p, DefaultRoute{}, errors.New("Mihomo не подтвердил маршрут для остальных сайтов")
+		return p, DefaultRoute{}, errors.New("Mihomo не подтвердил маршрут для неопознанного трафика")
 	}
 	if state.SelectionKind == "auto" && state.Current == state.ScopeID {
 		endpoint := p.firstHop(fallbackSelection(live[state.Group].Now, live))
-		for _, raw := range list(p.doc["proxies"]) {
-			proxy := object(raw)
-			if str(proxy["name"]) != endpoint {
-				continue
-			}
-			port, _ := proxy["port"].(int)
-			// The nodes show their servers' numbers: the pool's own answers are
-			// already in them (see MaintainPools).
-			id := xkeen.CardPoolMember(ctx, c.rt, strings.TrimPrefix(endpoint, nodePrefix+state.ScopeID+"-"), port)
-			if id != "" {
-				for _, node := range state.Nodes {
-					if node.Tag == id {
-						for _, s := range c.catalog() {
-							if s.ID == node.ServerID && xkeen.ServiceTargetID(s) == id {
-								state.Current, state.Name, state.Protocol, state.SourceName, state.CurrentSource = id, s.Name, s.Protocol, s.SourceName, s.SourceID
-								break
-							}
-						}
-						break
+		// With the exit proxy the route takes the pool's twin, whose servers
+		// need not be among the pool's own members.
+		twin := endpoint == nodePrefix+compatPoolID(state.ScopeID)
+		if twin || endpoint == nodePrefix+state.ScopeID {
+			// The pool group's live choice is the server new connections use.
+			id, _ := strings.CutPrefix(live[endpoint].Now, nodePrefix)
+			if validHash(id) {
+				at := slices.IndexFunc(state.Nodes, func(n xkeen.PoolNodeView) bool { return n.Tag == id })
+				for _, s := range c.catalog() {
+					if at >= 0 && s.ID != state.Nodes[at].ServerID || at < 0 && !twin || xkeen.ServiceTargetID(s) != id {
+						continue
 					}
+					state.Current, state.Name, state.Protocol, state.SourceName, state.CurrentSource = id, s.Name, s.Protocol, s.SourceName, s.SourceID
+					break
 				}
 			}
-			break
 		}
 	}
 	return p, state, nil
@@ -234,7 +231,8 @@ func (c *Controller) Default(ctx context.Context) (DefaultRoute, error) {
 	defer c.mu.Unlock()
 	p, state, err := c.currentDefault(ctx)
 	if err == nil {
-		state.PoolExit = c.poolExitView(p, state)
+		live, _ := p.api.selectors(ctx)
+		state.PoolExit = c.poolExitView(p, state, live)
 	}
 	return state, err
 }
@@ -373,7 +371,7 @@ func (c *Controller) ProbeDefault(ctx context.Context, checkURL string) (models.
 		return probe, err
 	}
 	if state.probeTarget == "" {
-		return probe, errors.New("для остальных сайтов не выбран рабочий VPN-сервер")
+		return probe, errors.New("для неопознанного трафика не выбран рабочий VPN-сервер")
 	}
 	result := c.measured(ctx, p.api, state.probeTarget, checkURL, mainProbeInterval, before)
 	switch result.state {
@@ -391,9 +389,17 @@ func (c *Controller) ProbeDefault(ctx context.Context, checkURL string) (models.
 	}
 }
 
-// A batched probe uses a temporary Xray process, like the workers that serve
-// imported complete profiles. It leaves the active Mihomo configuration alone.
+// A batched probe uses a temporary core of its own and leaves the active
+// Mihomo configuration alone. Its connections to the servers carry the
+// running core's routing mark.
 func (c *Controller) CheckServers(servers []models.Server, options xkeen.ProbeOptions) ([]models.Server, error) {
+	if options.RoutingMark == 0 {
+		if p, err := c.read(); err == nil {
+			if mark, ok := p.doc["routing-mark"].(int); ok && mark > 0 {
+				options.RoutingMark = mark
+			}
+		}
+	}
 	if c.probe == nil {
 		return xkeen.CheckCardServersHTTPS(c.rt, servers, options)
 	}

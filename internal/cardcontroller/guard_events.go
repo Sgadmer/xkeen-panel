@@ -247,6 +247,9 @@ func (c *Controller) readGuardStream(ctx context.Context, p profile) {
 		if event, ok := parseGuardLog(line.Type, line.Payload, p); ok {
 			event.At = time.Now()
 			c.guard.add(event)
+			if c.failures.note(event, event.At) {
+				c.RecheckPaths()
+			}
 			c.recordTraffic(line.Type, line.Payload, p, &event)
 		} else {
 			c.recordTraffic(line.Type, line.Payload, p, nil)

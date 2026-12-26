@@ -105,7 +105,7 @@ func TestPoolUDPRealCore(t *testing.T) {
 		return map[string]any{"type": "field", "ip": []string{"127.0.0.1/32"}, "network": "udp", "port": dest.port, "inboundTag": tags, "outboundTag": "fixture"}
 	}
 	cfg, _ := json.Marshal(map[string]any{"log": map[string]string{"loglevel": "none"}, "inbounds": inputs,
-		"outbounds": []any{map[string]string{"protocol": "blackhole", "tag": "reject"}, map[string]string{"protocol": "freedom", "tag": "fixture"}},
+		"outbounds": []any{map[string]string{"protocol": "blackhole", "tag": "reject"}, map[string]any{"protocol": "freedom", "tag": "fixture", "settings": map[string]any{"finalRules": loopbackAllowed}}},
 		"routing":   map[string]any{"rules": []any{rule("both", "only-3478")}}})
 	for _, l := range held {
 		l.Close()

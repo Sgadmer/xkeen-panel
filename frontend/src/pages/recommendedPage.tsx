@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { IconShieldCheckFilled } from '@tabler/icons-react'
 import { Group, PageTitle, Row } from '@/components/ios'
-import { serviceKillSwitch, useKillSwitch } from '@/components/killSwitch'
 import { usePanelSettings, useStatus } from '@/hooks/usePanelData'
 import { aiServiceIds, isAiService } from '@/lib/aiServiceGroup'
 import { api } from '@/lib/api'
@@ -33,7 +32,6 @@ export function RecommendedPage() {
     const client = useQueryClient()
     const status = useStatus().data
     const mihomo = status?.core === 'mihomo'
-    const policy = useKillSwitch(mihomo)
     const settings = usePanelSettings().data
     const routes = useQuery({ queryKey: ['service-routes'], queryFn: () => api.get<Routes>('/api/service-routes'), enabled: mihomo }).data
     const mode = useQuery({ queryKey: ['routing-blocklist'], queryFn: () => api.get<Mode>('/api/routing/blocklist'), enabled: mihomo }).data
@@ -44,17 +42,8 @@ export function RecommendedPage() {
     const [problem, setProblem] = useState('')
 
     const items: Item[] = []
-    if (mihomo && policy.data) {
-        if (!policy.data.enabled) items.push({ id: 'kill-switch', group: 'Защита', title: 'Общий kill switch', now: 'Выключен', advice: 'Включён: при отказе VPN трафик ждёт, а не выходит напрямую.',
-            restore: () => policy.saveAsync({ enabled: true }) })
-        for (const service of routes?.services ?? []) {
-            const state = serviceKillSwitch(policy.data, service.id)
-            if (state.mode !== 'on' && service.target !== 'direct') items.push({ id: 'kill-switch-' + service.id, group: 'Защита', title: 'Kill switch · ' + service.name,
-                now: state.mode === 'off' ? 'Всегда выключен' : 'Как в настройках', advice: 'Всегда включён.', restore: () => policy.saveAsync({ service_id: service.id, mode: 'on' }) })
-        }
-    }
     if (mihomo && mode && mode.mode !== 'protected') items.push({ id: 'routing-mode', group: 'Защита', title: 'Неопознанный трафик',
-        now: mode.mode === 'blocklist' ? 'Только по списку блокировок' : 'По правилам профиля', advice: 'Защищённый режим: всё неопознанное идёт через VPN.',
+        now: mode.mode === 'blocklist' ? 'Через VPN только заблокированное' : 'По правилам профиля', advice: 'Всё через VPN.',
         restore: () => api.put('/api/routing/blocklist', { enabled: false }) })
     if (mihomo && routes) {
         for (const service of routes.services) {
@@ -64,7 +53,7 @@ export function RecommendedPage() {
                     : { restore: () => api.put('/api/service-routes', { service_id: service.id, target_id: routes.default_service_target }) }) })
         }
         const servers = new Set(aiServiceIds.flatMap(id => routes.services.find(service => service.id === id)?.target ?? []).filter(target => target && target !== 'direct'))
-        if (servers.size > 1) items.push({ id: 'ai-group', group: 'Защита', title: 'AI и аналитика', now: 'У четырёх карточек разные серверы', advice: 'Один сервер на все четыре карточки.', link: '/services' })
+        if (servers.size > 1) items.push({ id: 'ai-group', group: 'Защита', title: 'AI и аналитика', now: 'У карточек группы разные серверы', advice: 'Один сервер на всю группу.', link: '/services' })
     }
     if (mihomo && dns && !dns.foreign && dns.mode !== 'router') items.push({ id: 'dns', group: 'Автоматика', title: 'DNS ядра', now: 'Зашифрованный DNS', advice: 'Как у роутера.',
         restore: () => api.put('/api/dns', { mode: 'router' }) })
@@ -93,7 +82,7 @@ export function RecommendedPage() {
         setBusy('')
         await client.invalidateQueries()
     }
-    const loading = !status || mihomo && (!policy.data || !routes || !mode)
+    const loading = !status || mihomo && (!routes || !mode)
     const restorable = items.filter(item => item.restore)
     const groups: Item['group'][] = ['Защита', 'Автоматика', 'Журнал и списки']
 
@@ -129,7 +118,7 @@ export function RecommendedPage() {
                     <Row label={busy ? 'Возвращаем…' : `Вернуть всё (${restorable.length})`} tone='tint' disabled={!!busy} onClick={() => void run(restorable)} />
                 </Group>}
                 <Group title='Что считается рекомендованным' footer='Маршруты карточек, выбранные серверы, исключения и свои сервисы — ваш выбор; здесь они не оцениваются, кроме прямого выхода.'>
-                    <Row label='Защита' hint='Общий kill switch включён, у карточек — «Всегда включён», неопознанный трафик идёт через VPN, AI-карточки на одном сервере.' />
+                    <Row label='Защита' hint='Неопознанный трафик идёт через VPN, AI-карточки на одном сервере.' />
                     <Row label='Автоматика' hint='Подписки обновляются каждый час, упавший сервер заменяется, ядро спрашивает адреса у роутера.' />
                     <Row label='Журнал и списки' hint='Недавние соединения запоминаются, список блокировок обновляется раз в сутки.' />
                 </Group>

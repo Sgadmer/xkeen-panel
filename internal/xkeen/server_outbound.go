@@ -39,36 +39,12 @@ func BuildServerOutbound(server models.Server, tag string, template map[string]i
 				return nil, fmt.Errorf("некорректная VLESS-ссылка")
 			}
 			parsed, _ := url.Parse(server.RawURI)
-			query := parsed.Query()
-			if params.Network == "grpc" {
-				for _, key := range []string{"serviceName", "grpcServiceName", "path"} {
-					if value := query.Get(key); value != "" {
-						params.Path = value
-						break
-					}
-				}
-			}
 			outbound = buildOutboundFromURI(params, tag, detectOutboundFormat(template))
-			stream := mapOf(outbound["streamSettings"])
-			if params.Network == "grpc" {
-				grpc := mapOf(stream["grpcSettings"])
-				if authority := query.Get("authority"); authority != "" {
-					grpc["authority"] = authority
-				}
-				if query.Has("multiMode") {
-					grpc["multiMode"] = boolQuery(query.Get("multiMode"))
-				}
+			stream, streamErr := vlessURIStream(parsed.Query())
+			if streamErr != nil {
+				return nil, streamErr
 			}
-			if params.Network == "httpupgrade" {
-				upgrade := map[string]interface{}{}
-				if params.Path != "" {
-					upgrade["path"] = params.Path
-				}
-				if params.Host != "" {
-					upgrade["host"] = params.Host
-				}
-				stream["httpupgradeSettings"] = upgrade
-			}
+			outbound["streamSettings"] = stream
 		case strings.HasPrefix(server.RawURI, "hy2://"), strings.HasPrefix(server.RawURI, "hysteria2://"):
 			outbound, err = buildHysteria2Outbound(server.RawURI, tag)
 			if err != nil {
@@ -272,4 +248,30 @@ func jsonPort(value interface{}) int {
 		return parsed
 	}
 	return 0
+}
+
+// The transport and its security come from the shared, strict URI reader:
+// a certificate pin (pcs), name check (vcn), ML-DSA check (pqv) or HTTP
+// header is either kept exactly or the link is refused, never dropped.
+// The one VLESS leniency kept from earlier versions: "insecure" without a
+// pin is ignored and the certificate is verified as usual (stricter than
+// the link asks), so such servers keep working.
+func vlessURIStream(query url.Values) (map[string]interface{}, error) {
+	if query.Get("pcs") == "" {
+		for _, key := range []string{"insecure", "allowInsecure", "skip-cert-verify"} {
+			query.Del(key)
+		}
+	}
+	stream, err := buildURIStream(query, "none")
+	if err != nil {
+		return nil, err
+	}
+	// Earlier versions sent the TLS name as the XHTTP host when the link
+	// named none; keep that so existing servers see the same request.
+	if xs := mapOf(stream["xhttpSettings"]); xs != nil && xs["host"] == nil {
+		if sni, _ := uriQueryAlias(query, "sni", "peer", "serverName"); sni != "" {
+			xs["host"] = sni
+		}
+	}
+	return stream, nil
 }

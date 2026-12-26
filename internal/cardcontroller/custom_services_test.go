@@ -44,26 +44,26 @@ func TestCustomServiceCanNotClaimAnotherCardsAddress(t *testing.T) {
 	p := profile{assigned: map[string]string{}, doc: map[string]interface{}{serviceListsKey: analyticsSnapshot(t, dir)}}
 
 	refused := map[string]string{
-		"claude.ai":                   "Claude",       // the built-in domain itself
-		"full:api.anthropic.com":      "Claude",       // a host inside it
-		"anthropic.com":               "Claude",       //
-		"160.79.104.10":               "Claude",       // inside a published network
-		"160.0.0.0/8":                 "Claude",       // a network that contains one
-		"api.openai.com":              "ChatGPT",      //
-		"full:api.revenuecat.com":     "ChatGPT",      // a shared dependency routed by the card
-		"sub.collector.fixture":       "Аналитика",    // inside the downloaded list of another card
-		"youtube.com":                 "YouTube",      // whatever its kill switch says
-		"steampowered.com":            "Steam",        // even a card that goes direct
-		"com.example.org.youtube.com": "YouTube",      //
-		"149.154.167.99":              "Telegram",     // a built-in network of an ordinary card
-		"forum.example.org":           "Форум",        // another card of the owner
-		"new.forum.example.org":       "Форум",        //
-		"example.org":                 "Форум",        // a domain that would contain it
-		"full:chat.example.net":       "Форум",        //
-		"203.0.113.128/25":            "Форум",        //
-		"co.uk":                       "Amazon",       // a zone that contains a card's domain
-		"googleapis.com":              "YouTube",      // contains youtubei.googleapis.com
-		"gemini.google.com":           "YouTube|Goog", // inside Google; whichever card is met first
+		"claude.ai":                   "Claude",        // the built-in domain itself
+		"full:api.anthropic.com":      "Claude",        // a host inside it
+		"anthropic.com":               "Claude",        //
+		"160.79.104.10":               "Claude",        // inside a published network
+		"160.0.0.0/8":                 "Claude",        // a network that contains one
+		"api.openai.com":              "ChatGPT",       //
+		"full:api.revenuecat.com":     "ChatGPT",       // a shared dependency routed by the card
+		"sub.collector.fixture":       "Аналитика",     // inside the downloaded list of another card
+		"youtube.com":                 "YouTube",       // whatever its kill switch says
+		"steampowered.com":            "Steam",         // even a card that goes direct
+		"com.example.org.youtube.com": "YouTube",       //
+		"149.154.167.99":              "Telegram",      // a built-in network of an ordinary card
+		"forum.example.org":           "Форум",         // another card of the owner
+		"new.forum.example.org":       "Форум",         //
+		"example.org":                 "Форум",         // a domain that would contain it
+		"full:chat.example.net":       "Форум",         //
+		"203.0.113.128/25":            "Форум",         //
+		"co.uk":                       "Amazon",        // a zone that contains a card's domain
+		"googleapis.com":              "Google для AI", // contains oauth2.googleapis.com; YouTube has names there too
+		"gemini.google.com":           "YouTube|Goog",  // inside Google; whichever card is met first
 	}
 	for address, card := range refused {
 		err := c.customConflict(p, customService(t, customCard, "Новый", address))
@@ -254,9 +254,9 @@ func TestLiveCustomServices(t *testing.T) {
 	if stored, err := xkeen.LoadCustomServices(dir); err != nil || len(stored) != 1 || stored[0].ID != id {
 		t.Fatalf("the card was not saved: %v %v", stored, err)
 	}
-	// The kill switch of the card is its own setting.
-	if _, err = c.SetKillSwitch(ctx, nil, id, "off"); err != nil {
-		t.Fatalf("the kill switch of a custom card was refused: %v", err)
+	// Strict routing: the protection of a custom card can not be switched off.
+	if _, err = c.SetKillSwitch(ctx, nil, id, "off"); err == nil {
+		t.Fatal("the protection of a custom card was switched off")
 	}
 	if code, _, problem = ask("PUT", "/api/custom-services/"+id, `{"name":"Мой банк","addresses":["pay.example.net"]}`); code != 200 {
 		t.Fatalf("the card was not changed: %d %s", code, problem)
@@ -292,8 +292,9 @@ func TestCustomServiceHasItsOwnKillSwitchAndSurvivesRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a setting of a removed card broke the policy: %v", err)
 	}
-	if policy.Protects(customCard) || !policy.Protects("claude") || policy.Protects("youtube") {
-		t.Fatalf("the owner's card does not follow its own kill switch: %+v", policy)
+	// Strict routing: stored per-card "off" values are ignored.
+	if !policy.Protects(customCard) || !policy.Protects("claude") || !policy.Protects("youtube") {
+		t.Fatalf("a legacy per-card off weakened protection: %+v", policy)
 	}
 	if _, kept := policy.Services[otherCustomCard]; kept {
 		t.Fatal("the setting of a removed card was kept")

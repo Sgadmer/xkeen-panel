@@ -1,16 +1,18 @@
 import { useRef, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
     IconDevices,
     IconPencil,
     IconSearch,
 } from '@tabler/icons-react'
-import { Group, IconTile, Row, Switch } from '@/components/ios'
+import { Group, IconTile, Row } from '@/components/ios'
 import { DeviceEditor } from '@/components/deviceEditor'
+import { type DeviceExit, deviceExitsKey, deviceExitsPath } from '@/hooks/useExitProxy'
 import { ProtectionWarning } from '@/components/protectionWarning'
 import { api } from '@/lib/api'
 import { plural } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import type { Device, DevicesResponse } from '@/types'
 
 
@@ -25,6 +27,17 @@ function offlineShown() {
 }
 
 
+// Two modes on purpose: a device cannot be left without the proxy the panel's
+// rules give it, only be given another one (on the proxy screen).
+function DeviceMode({ vpn, onChange, label, disabled }: { vpn: boolean; onChange: (vpn: boolean) => void; label: string; disabled?: boolean }) {
+    return <select aria-label={label} value={vpn ? 'rules' : 'direct'} disabled={disabled}
+        onChange={event => onChange(event.target.value === 'rules')}
+        className={cn('min-h-11 shrink-0 cursor-pointer rounded-xl bg-fill px-2.5 text-[15px] disabled:cursor-default disabled:opacity-60', !vpn && 'text-warning')}>
+        <option value='rules'>По правилам</option>
+        <option value='direct'>Напрямую</option>
+    </select>
+}
+
 export function DeviceGroups({
     data,
     columns,
@@ -37,6 +50,11 @@ export function DeviceGroups({
     manage?: boolean
 }) {
     const qc = useQueryClient()
+    const exits = useQuery({
+        queryKey: deviceExitsKey,
+        queryFn: () => api.get<{ devices: DeviceExit[] }>(deviceExitsPath),
+        enabled: showConnections,
+    }).data?.devices ?? []
     const [editing, setEditing] = useState<Device | null>(null)
     const [leaving, setLeaving] = useState<Device | null>(null)
     const [notice, setNotice] = useState('')
@@ -70,7 +88,8 @@ export function DeviceGroups({
     // The router does not tell what kind of device it is, so every device has
     // the same icon instead of a guess from its name.
     const row = (d: Device) => {
-        const route = d.vpn ? (d.via === 'segment' ? 'Через VPN, как вся сеть' : 'Через VPN') : 'Напрямую'
+        const own = d.vpn && exits.some(exit => exit.mac === d.mac.toLowerCase())
+        const route = d.vpn ? [own ? 'Свой прокси' : '', d.via === 'segment' ? 'Как вся сеть' : ''].filter(Boolean).join(' · ') : 'Без VPN и прокси'
         return (
             <Row
                 key={d.mac}
@@ -90,22 +109,22 @@ export function DeviceGroups({
                 </button> : <span className='block break-words'>{d.name}</span>}
                 hint={<>
                     {route}
-                    {showConnections && d.mac && <>{' · '}
+                    {showConnections && d.mac && <>{route && ' · '}
                         <Link className='inline-block py-1 text-tint hover:underline'
                             to={'/journal?device=' + encodeURIComponent('mac:' + d.mac.toLowerCase())}
                             aria-label={'Журнал устройства ' + d.name}>Журнал</Link>
                     </>}
                 </>}
                 trailing={
-                    <Switch
-                        checked={d.vpn}
+                    <DeviceMode
+                        vpn={d.vpn}
                         onChange={vpn => {
                             toggle.reset()
                             // Taking a device out of the VPN lowers protection: ask first.
                             if (vpn) toggle.mutate({ mac: d.mac, vpn })
                             else setLeaving(d)
                         }}
-                        label={`VPN для ${d.name}`}
+                        label={`Режим устройства ${d.name}`}
                         disabled={!data.policy_found || toggle.isPending}
                     />
                 }
@@ -155,16 +174,16 @@ export function DeviceGroups({
                         <span className='normal-case text-tint'>{offlineOpen ? 'Свернуть' : 'Показать'}</span>
                     </button> : 'Не в сети'}>
                         {offlineOpen ? offline.map(row) : <Row label={`${offline.length} ${plural(offline.length, 'устройство', 'устройства', 'устройств')}`}
-                            hint={`Через VPN: ${offline.filter(d => d.vpn).length}`} onClick={toggleOffline} />}
+                            hint={`По правилам панели: ${offline.filter(d => d.vpn).length}`} onClick={toggleOffline} />}
                     </Group>
                 )}
             </div>
-            {leaving && <ProtectionWarning key={leaving.mac} title='Отключить VPN для устройства?' confirmLabel='Пустить напрямую'
+            {leaving && <ProtectionWarning key={leaving.mac} title='Пустить устройство напрямую?' confirmLabel='Пустить напрямую'
                 busy={toggle.isPending}
                 onCancel={() => setLeaving(null)}
                 onConfirm={() => { toggle.mutate({ mac: leaving.mac, vpn: false }); setLeaving(null) }}>
-                <p>Устройство <strong className='text-foreground'>{leaving.name}</strong> будет выходить в интернет напрямую, с домашнего адреса. Роутер перестанет направлять его трафик в VPN, поэтому карточки сервисов и kill switch на него действовать не будут.</p>
-                <p className='text-muted-foreground'>Claude, ChatGPT и другие сервисы на этом устройстве увидят ваш настоящий адрес.</p>
+                <p>Устройство <strong className='text-foreground'>{leaving.name}</strong> будет выходить в интернет напрямую, с домашнего адреса. Правила панели, VPN и прокси перестанут на него действовать.</p>
+                <p className='text-muted-foreground'>ChatGPT и другие сервисы увидят ваш настоящий адрес. Прямые подключения к сетям Anthropic роутер по-прежнему не пропустит.</p>
             </ProtectionWarning>}
             {editing && <DeviceEditor key={editing.mac}
                 device={data.devices.find(d => d.mac === editing.mac) ?? editing}
@@ -201,16 +220,16 @@ export function NewDevicesGroup({ data }: { data: DevicesResponse }) {
             }
         >
             <Row
-                label='Новые устройства через VPN'
+                label='Новые устройства'
                 trailing={
-                    <Switch
-                        checked={data.new_devices_vpn}
+                    <DeviceMode
+                        vpn={data.new_devices_vpn}
                         onChange={vpn => {
                             newDevices.reset()
                             if (vpn) newDevices.mutate(vpn)
                             else setConfirming(true)
                         }}
-                        label='Новые устройства через VPN'
+                        label='Режим новых устройств'
                         disabled={newDevices.isPending}
                     />
                 }

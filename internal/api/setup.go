@@ -79,17 +79,17 @@ func (h *SetupHandler) state() SetupState {
 	c := h.devices.client()
 	if policies, err := c.Policies(); err == nil {
 		s.RouterAPI = true
-		policy, found := keenetic.XKeenPolicy(policies)
+		_, vpnNames, found := keenetic.VPNPolicy(policies)
 		s.PolicyFound = found
 		if found {
 			if hosts, err := c.Hosts(); err == nil {
 				if cfg, err := c.HotspotConfig(); err == nil {
-					for _, d := range keenetic.Devices(hosts, cfg, policy.Name) {
+					for _, d := range keenetic.Devices(hosts, cfg, vpnNames...) {
 						if d.VPN {
 							s.DevicesInVPN++
 						}
 					}
-					s.NewDevicesVPN = cfg.NewDevicesVPN(policy.Name)
+					s.NewDevicesVPN = cfg.NewDevicesVPN(vpnNames...)
 				}
 			}
 		}

@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Group, PageTitle } from '@/components/ios'
+import { PageTitle } from '@/components/ios'
 import { AddExitProxyForm } from '@/components/addExitProxyForm'
 import { proxyAddress, SavedExitProxyCard } from '@/components/savedExitProxyCard'
-import { ExitProxyPolicySettings } from '@/components/exitProxyControls'
+import { ExitProxyPolicySettings, isDirectRoute } from '@/components/exitProxyControls'
 import { ExitProxyDecisionDialog, type ProxyDecision } from '@/components/exitProxyDecisionDialog'
 import { ProtectionWarning } from '@/components/protectionWarning'
-import { exitCardsKey, exitCardsPath, exitProxyKey, useExitProxy, type ExitProxyCard, type ExitProxyLibrary, type ExitProxyScope } from '@/hooks/useExitProxy'
-import { useStatus } from '@/hooks/usePanelData'
+import { ProxyDevices } from '@/components/proxyDevices'
+import { type DeviceExit, deviceExitsKey, deviceExitsPath, exitCardsKey, exitCardsPath, exitProxyKey, useExitProxy, type ExitProxyCard, type ExitProxyLibrary, type ExitProxyScope } from '@/hooks/useExitProxy'
+import { useDevices, useStatus } from '@/hooks/usePanelData'
 import { api } from '@/lib/api'
 
 type Choice = { card: ExitProxyCard; added: boolean }
@@ -22,8 +23,15 @@ export function ExitProxyPage() {
         queryKey: exitCardsKey,
         queryFn: () => api.get<ExitProxyLibrary>(exitCardsPath),
         enabled: supported,
-        refetchInterval: query => query.state.data?.pending_id ? 5000 : false,
+        refetchInterval: query => query.state.data?.pending_id ? 5000 : 30000,
     })
+    const exits = useQuery({
+        queryKey: deviceExitsKey,
+        queryFn: () => api.get<{ devices: DeviceExit[] }>(deviceExitsPath),
+        enabled: supported,
+        refetchInterval: query => query.state.data?.devices.length ? 15000 : false,
+    })
+    const devices = useDevices()
     const policy = controls.query.data
     const [choice, setChoice] = useState<Choice | null>(null)
     const [removal, setRemoval] = useState<Removal | null>(null)
@@ -41,6 +49,15 @@ export function ExitProxyPage() {
     const vacant = !pending && !active && !!library.data?.vacant
     const waiting = vacant && !!library.data?.waiting_for_proxy
     const canRestore = !active && !pending && !waiting && !!policy?.can_restore
+    const routes = useQuery({
+        queryKey: ['service-routes'],
+        queryFn: () => api.get<{ services: { id: string; name: string; target: string; inherited_route?: { kind: string } }[] }>('/api/service-routes'),
+        enabled: supported && !!removal && removal.state !== 'saved',
+    }).data
+    const affected = [
+        ...(policy?.all_traffic ? ['Неопознанный трафик'] : []),
+        ...(routes?.services ?? []).filter(service => !isDirectRoute(service) && policy?.services[service.id]).map(service => service.name),
+    ]
     const alternatives = cards.filter(card => card.id !== removal?.card.id)
     const previousPending = useRef<string | undefined>(undefined)
 
@@ -112,7 +129,7 @@ export function ExitProxyPage() {
             if (next.active_id === card.id) {
                 const failedProbe = next.cards.find(item => item.id === card.id)?.last_check?.ok === false
                 setNotice(failedProbe
-                    ? 'Прокси выбран. Автопулы подбирают совместимые VPN-серверы.' + (policy?.kill_switch === false ? ' Для маршрутов без Kill switch доступен резерв через VPN.' : '')
+                    ? 'Прокси выбран. Автопулы подбирают совместимые VPN-серверы.'
                     : 'Выбран прокси ' + proxyAddress(card) + '.')
             }
             closeDialogs()
@@ -183,7 +200,7 @@ export function ExitProxyPage() {
         if (!waiting || busy) return
         controls.change.mutate({ resume_without_proxy: true }, {
             onSuccess: () => {
-                setNotice('Подключения через прокси переведены на VPN. Общая защита VPN не изменилась.')
+                setNotice('Подключения через прокси переведены на VPN.')
                 closeDialogs()
             },
         })
@@ -198,12 +215,9 @@ export function ExitProxyPage() {
         {(!status.data || supported && (!policy || !library.data)) && !loadError && <p role='status'>Загружаем прокси…</p>}
         {status.data && !supported && <p className='rounded-card bg-card p-4'>Выходной прокси доступен при работающем ядре Mihomo.</p>}
         {supported && policy && library.data && <>
-            <div className='grid grid-cols-1 items-start gap-5 lg:grid-cols-2'>
-                <div className='min-w-0 space-y-5'>
+            <div className='min-w-0 space-y-5'>
                     {pending && <p role='status' className='rounded-xl border border-warning/40 px-3 py-2 text-sm text-warning'>
-                        {policy.kill_switch
-                            ? 'Подключения через прокси приостановлены. Панель повторит проверку и подключит прокси, когда он ответит.'
-                            : 'Панель проверяет новый прокси. При отказе разрешён резерв через выбранный VPN.'}
+                        Подключения через прокси приостановлены. Панель повторит проверку и подключит прокси, когда он ответит.
                     </p>}
                     {vacant && <section className='space-y-3 rounded-card bg-card p-4 text-sm'>
                         <div role='status' className='space-y-1'>
@@ -225,21 +239,29 @@ export function ExitProxyPage() {
                         </div>}
                     </section>}
                     {notice && <p role='status' className='px-1 text-sm text-muted-foreground'>{notice}</p>}
-                    {cards.length > 0 && <Group title='Сохранённые прокси'>
+                    {cards.length > 0 && <section className='space-y-1.5'>
+                        <h2 className='px-4 text-[13px] uppercase tracking-[-0.08px] text-muted-foreground'>Сохранённые прокси</h2>
+                        {(exits.error || devices.error) && <p role='alert' className='px-4 text-sm text-destructive'>Не удалось загрузить устройства: {(exits.error ?? devices.error)?.message}</p>}
+                        <div className='grid grid-cols-[repeat(auto-fill,minmax(min(100%,18.5rem),1fr))] gap-4'>
                         {cards.map(card => <SavedExitProxyCard key={card.id} card={card} pending={pending === card.id} busy={busy}
                             testing={testing === card.id} error={!choice && !removal && !recovery && error?.id === card.id ? error.text : undefined}
                             onTest={() => void check(card)} onApply={() => { setError(null); setNotice(''); setChoice({ card, added: false }) }}
-                            onDelete={() => askDelete(card)} />)}
-                    </Group>}
-                    <AddExitProxyForm disabled={busy} saving={saving} onSaving={setSaving} onAdded={onAdded} />
-                </div>
-                <ExitProxyPolicySettings controls={controls} disabled={busy || !!pending} />
+                            onDelete={() => askDelete(card)}>
+                            {exits.data && devices.data && <ProxyDevices card={card} cards={cards} exits={exits.data.devices}
+                                devices={devices.data.devices} disabled={busy} />}
+                        </SavedExitProxyCard>)}
+                        </div>
+                    </section>}
+                    <div className='grid grid-cols-1 items-start gap-5 lg:grid-cols-2'>
+                        <AddExitProxyForm disabled={busy} saving={saving} onSaving={setSaving} onAdded={onAdded} />
+                        <ExitProxyPolicySettings controls={controls} disabled={busy || !!pending} />
+                    </div>
             </div>
             {choice && <ProtectionWarning key={choice.card.id}
-                title={canRestore ? 'Вернуть прежние настройки прокси?' : choice.added ? 'Прокси сохранён. Подключить сейчас?' : 'Применить этот прокси?'}
-                confirmLabel={canRestore ? 'Вернуть прежние настройки' : waiting ? 'Проверить и подключить' : 'Применить прокси'}
+                title={canRestore ? 'Вернуть прежние настройки прокси?' : choice.added ? active || pending ? 'Прокси сохранён. Какой использовать?' : 'Прокси сохранён. Подключить сейчас?' : 'Применить этот прокси?'}
+                confirmLabel={canRestore ? 'Вернуть прежние настройки' : waiting ? 'Проверить и подключить' : choice.added && (active || pending) ? 'Включить новый' : 'Применить прокси'}
                 secondaryAction={canRestore ? { label: 'Настроить заново', onConfirm: () => void activate(choice.card, 'fresh') } : undefined}
-                cancelLabel={choice.added ? 'Оставить без активации' : 'Отмена'}
+                cancelLabel={!choice.added ? 'Отмена' : active || pending ? 'Оставить текущий' : 'Пока не включать'} preferCancel={choice.added}
                 busy={applying} error={error?.id === choice.card.id ? error.text : undefined}
                 onConfirm={() => void activate(choice.card, canRestore ? 'restore' : 'keep')} onCancel={closeDialogs}>
                 <p className='break-all font-mono font-semibold'>{proxyAddress(choice.card)}</p>
@@ -250,9 +272,7 @@ export function ExitProxyPage() {
                     : active || pending ? <p>Общая настройка прокси и выбор для каждого сервиса сохранятся.</p>
                     : <p>Панель проверит подключение. При первом включении сервисы с VPN будут использовать прокси по умолчанию.</p>}
                 {replaces && <p>Соединения через прежний прокси закроются. На время проверки нового прокси они будут приостановлены.</p>}
-                {(active || pending) && <p>{policy.kill_switch
-                    ? 'Если проверка не пройдёт, подключения останутся приостановленными.'
-                    : 'При ошибке разрешён резерв через VPN. Сайты смогут увидеть IP вашего VPN-сервера.'}</p>}
+                {(active || pending) && <p>Если проверка не пройдёт, подключения останутся приостановленными.</p>}
                 <p className='text-muted-foreground'>Прямые подключения не изменятся.</p>
             </ProtectionWarning>}
             {removal?.state === 'saved' && <ProtectionWarning title='Удалить сохранённый прокси?'
@@ -263,7 +283,7 @@ export function ExitProxyPage() {
             </ProtectionWarning>}
             {removal && removal.state !== 'saved' && <ExitProxyDecisionDialog
                 key={removal.card.id + ':' + alternatives.map(card => card.id).join(':')}
-                removal={{ card: removal.card, state: removal.state }} alternatives={alternatives} busy={deleting}
+                removal={{ card: removal.card, state: removal.state }} affected={affected} alternatives={alternatives} busy={deleting}
                 error={error?.text} onChange={() => setError(null)} onConfirm={decision => void remove(decision)} onCancel={closeDialogs} />}
             {recovery === 'proxy' && waiting && cards.length > 0 && <ExitProxyDecisionDialog
                 key={cards.map(card => card.id).join(':')} alternatives={cards} busy={applying}
@@ -273,7 +293,7 @@ export function ExitProxyPage() {
                 confirmLabel='Перейти на VPN' busy={controls.change.isPending} error={controls.change.error?.message}
                 onCancel={() => { controls.change.reset(); closeDialogs() }} onConfirm={resumeWithoutProxy}>
                 <p>Роутер снимет паузу. Сайты, которые открывались через прокси, увидят IP вашего VPN-сервера.</p>
-                <p>Общая защита VPN и прямые подключения не изменятся. Настройки прокси для сервисов можно будет вернуть позже.</p>
+                <p>Напрямую ничего не пойдёт. Настройки прокси для сервисов можно будет вернуть позже.</p>
             </ProtectionWarning>}
         </>}
     </>

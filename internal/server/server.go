@@ -96,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 	setupHandler.Updater = s.updater
 	sitesHandler := api.NewSitesHandler(s.sites)
 	handlers := api.NewHandlers(s.config, s.subscription, s.watchdog, s.detector, s.pool)
+	handlers.Devices = devicesHandler
 	handlers.Cards = s.Cards
 	handlers.History = s.History
 	if s.History != nil {
@@ -248,7 +249,6 @@ func (s *Server) Handler() http.Handler {
 
 			r.Post("/xkeen/restart", handlers.HandleRestart)
 			r.Post("/xkeen/start", handlers.HandleStart)
-			r.Post("/xkeen/stop", handlers.HandleStop)
 			r.Post("/xkeen/selftest", handlers.HandleSelfTest)
 
 			r.Get("/xkeen/settings", handlers.HandleGetSettings)

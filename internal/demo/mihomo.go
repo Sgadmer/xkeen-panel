@@ -20,7 +20,18 @@ func demoMihomoStatus(status object) object {
 	next["mode"] = "Hybrid"
 	next["current_server"] = "Стокгольм"
 	next["latency_ms"] = 41
+	// The panel trusts only fresh checks, so the demo's are always recent.
+	next["last_check"] = checkedNow{}
+	next["paths"] = []object{{"id": "vpn", "state": "ok", "checked": checkedNow{}, "latency_ms": 41},
+		{"id": "proxy", "state": "ok", "checked": checkedNow{}, "latency_ms": 118}}
 	return next
+}
+
+// checkedNow is the moment the answer is written.
+type checkedNow struct{}
+
+func (checkedNow) MarshalJSON() ([]byte, error) {
+	return time.Now().UTC().MarshalJSON()
 }
 
 // Two made-up subscriptions with servers in several countries.
@@ -105,11 +116,18 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 		}
 		return object{"configured": true, "protocol": "socks5", "host": "192.0.2.40", "port": 1080, "has_credentials": true,
 			"all_traffic": false, "kill_switch": true, "default_services": true, "services": enabled, "service_modes": modes}, true
+	case "/api/exit-proxy/devices":
+		return object{"devices": []object{{"mac": "02:00:00:00:00:02", "proxy_id": "demo-spare", "address": "192.168.1.20", "blocked": false}}}, true
 	case "/api/exit-proxy/cards":
 		return object{"active_id": "demo-exit", "cards": []object{{
 			"id": "demo-exit", "label": exitLabel, "protocol": "socks5", "host": "192.0.2.40", "port": 1080, "username": "demo", "has_password": true, "active": true,
 			"last_check": object{"ok": true, "checked_at": now.Add(-2 * time.Minute).Format(time.RFC3339), "ip": "198.51.100.24",
 				"country_code": "FI", "city": "Хельсинки", "provider": "Example Network", "udp": "verified"},
+		}, {
+			"id": "demo-spare", "label": object{"code": "B20C4E"}, "protocol": "http", "host": "192.0.2.41", "port": 8080, "username": "demo", "has_password": true, "active": false,
+		}, {
+			"id": "demo-third", "label": object{"code": "7D11A0"}, "protocol": "socks5", "host": "192.0.2.42", "port": 1080, "username": "", "has_password": false, "active": false,
+			"last_check": object{"ok": false, "checked_at": now.Add(-20 * time.Minute).Format(time.RFC3339), "error": "выходной прокси не подтвердил соединение через VPN"},
 		}}}, true
 	case "/api/servers":
 		return object{"servers": demoServerRows()}, true
@@ -151,6 +169,7 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 				card("claude", "Claude / Anthropic", "srv-nl", server, "domain:claude.ai", "domain:anthropic.com"),
 				card("openai", "ChatGPT / OpenAI", "srv-nl", server, "domain:chatgpt.com", "domain:openai.com"),
 				card("ai", "AI", "srv-nl", server, "domain:perplexity.ai", "domain:gemini.google.com"),
+				card("googleai", "Google для AI", "srv-nl", server, "domain:accounts.google.com", "domain:recaptcha.net"),
 				card("analytics", "Аналитика и диагностика", "srv-nl", server, "full:api3.siftscience.com"),
 				card("youtube", "YouTube", "pool-all", server, "domain:youtube.com"),
 				card("telegram", "Telegram", "pool-all", server, "domain:telegram.org"),
@@ -168,8 +187,7 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 	case "/api/custom-services":
 		return object{"limit": 30, "services": []object{{"id": "custom-0a1b2c3d", "name": "Рабочий портал", "addresses": []string{"portal.example.com", "full:files.example.net", "203.0.113.0/24"}}}}, true
 	case "/api/kill-switch":
-		// One card departs from the recommended setting, to show how that looks.
-		return object{"enabled": true, "services": object{"steam": "inherit", "twitch": "off"}}, true
+		return object{"enabled": true, "services": object{}}, true
 	case "/api/service-routes/claude-api-firewall":
 		return object{"available": true, "installed": true, "ready": true}, true
 	case "/api/routing/blocklist":
@@ -184,13 +202,14 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 			"mode": "Hybrid", "core": "mihomo", "router_time": now.Format(time.RFC3339), "geodata": object{"sources": []string{}, "auto": false, "day": -1, "hour": 4, "minute": 0},
 			"sources": []object{}, "backups": []object{}, "notes": []string{}, "settings": demoMihomoSettings()}, true
 	case "/api/dns":
-		return object{"mode": "router", "foreign": false, "presets": []object{
+		return object{"mode": "router", "foreign": false, "fake": object{"available": true, "enabled": true, "active": true}, "presets": []object{
 			{"id": "cloudflare", "name": "Cloudflare", "servers": []string{"https://1.1.1.1/dns-query", "https://1.0.0.1/dns-query"}},
 			{"id": "google", "name": "Google", "servers": []string{"https://8.8.8.8/dns-query", "https://8.8.4.4/dns-query"}},
 			{"id": "quad9", "name": "Quad9", "servers": []string{"https://9.9.9.9/dns-query", "https://149.112.112.112/dns-query"}},
 			{"id": "adguard", "name": "AdGuard", "servers": []string{"https://94.140.14.14/dns-query", "https://94.140.15.15/dns-query"}}}}, true
 	case "/api/components/refilter":
-		return object{"supported": true, "auto": true, "busy": false, "checked_at": now.Add(-3 * time.Hour).Format(time.RFC3339), "updated_at": now.Add(-27 * time.Hour).Format(time.RFC3339),
+		// Departs from the recommended setting, to show how that looks.
+		return object{"supported": true, "auto": false, "busy": false, "checked_at": now.Add(-3 * time.Hour).Format(time.RFC3339), "updated_at": now.Add(-27 * time.Hour).Format(time.RFC3339),
 			"version": "21112026", "files_changed_at": now.Add(-27 * time.Hour).Format(time.RFC3339)}, true
 	case "/api/components/mihomo":
 		return object{"supported": true, "installed": "v1.19.34", "latest": "v1.19.35", "checked_at": now.Add(-2 * time.Hour).Format(time.RFC3339), "staged": false, "busy": false}, true
@@ -208,6 +227,11 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 				{"id": "pool-video", "name": "Видео", "kind": "custom", "member_count": 2, "server_ids": []int{0, 2}}}}, true
 	case "/api/account":
 		return object{"username": "admin", "recovery_codes_left": 8, "passkeys": 0, "remember": true}, true
+	case "/api/overview":
+		check := func(ms int) object { return object{"state": "ok", "ms": ms, "checked_at": now.Format(time.RFC3339)} }
+		return object{"main": object{"name": "Стокгольм", "country": "SE", "source": "Северный ветер", "pool": "Все локации", "check": check(41)},
+			"proxy_server": object{"name": "Амстердам", "country": "NL", "source": "Северный ветер", "pool": "Совместимые с прокси", "check": check(52)},
+			"proxy":        object{"label": exitLabel, "via": check(118), "direct": check(37)}}, true
 	case "/api/kill-switch/events":
 		return object{"events": []object{}}, true
 	case "/api/exclusions":

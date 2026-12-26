@@ -2,7 +2,6 @@ package cardcontroller
 
 import (
 	"context"
-	"errors"
 	"sort"
 	"time"
 
@@ -234,12 +233,17 @@ func (c *Controller) RunPoolUDP(ctx context.Context) {
 		if len(ids) == 0 {
 			continue
 		}
-		results, err := xkeen.CheckPoolUDP(ctx, c.rt, w.id, w.port, ids)
+		routes, ok := c.memberRoutes(ids)
+		if !ok {
+			continue
+		}
+		probe := c.probePoolUDP
+		if probe == nil {
+			probe = checkMembersUDP
+		}
+		results, err := probe(ctx, routes)
 		if ctx.Err() != nil {
 			return
-		}
-		if errors.Is(err, xkeen.ErrPoolUDPBusy) {
-			continue
 		}
 		if err != nil {
 			results = nil

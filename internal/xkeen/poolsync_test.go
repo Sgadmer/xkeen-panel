@@ -36,7 +36,8 @@ func TestPoolMatchesSubscriptionDetectsDrift(t *testing.T) {
 		"server removed": poolServers()[:1],
 		"server added": append(poolServers(), models.Server{
 			Protocol: "vless",
-			RawURI:   "vless://33333333-4444-5555-6666-777777777777@new.example:443?type=tcp&security=reality",
+			// A Reality link needs the server's public key to be usable at all.
+			RawURI: "vless://33333333-4444-5555-6666-777777777777@new.example:443?type=tcp&security=reality&pbk=G1GsOUOa65aBdfg31BnjfP7jmLtwP2zHEl1OBfwWSX4",
 		}),
 		"different endpoint": {
 			{Protocol: "vless", RawURI: "vless://11111111-2222-3333-4444-555555555555@other.example:443?type=tcp"},

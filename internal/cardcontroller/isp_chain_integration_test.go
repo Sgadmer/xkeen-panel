@@ -3,6 +3,7 @@ package cardcontroller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -25,6 +26,11 @@ import (
 // Use independent source addresses on loopback. The bridge sees the VPN that
 // actually connected to the ISP. The origin independently sees the final IP.
 // All fixture outbounds are restricted to loopback.
+
+// Test servers live on 127.0.0.x; Xray 26.x refuses loopback destinations
+// from freedom unless they are allowed explicitly.
+var xrayLoopbackAllowed = []any{map[string]any{"action": "allow", "ip": []string{"127.0.0.0/8"}}}
+
 func TestISPExitSurvivesPoolSwitch(t *testing.T) {
 	mihomo, xray := os.Getenv("MIHOMO_TEST_BINARY"), os.Getenv("XRAY_TEST_BINARY")
 	if mihomo == "" || xray == "" {
@@ -99,8 +105,8 @@ func TestISPExitSurvivesPoolSwitch(t *testing.T) {
 		}
 	}()
 
-	// The real Xray leastPing worker checks both local providers. Increase the
-	// latency of the initially preferred one to force a genuine pool switch.
+	// The pool group's own check reaches the health site through both local
+	// providers; the counters prove each member was checked through itself.
 	var switched atomic.Bool
 	var probesA, probesB atomic.Int32
 	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +136,7 @@ func TestISPExitSurvivesPoolSwitch(t *testing.T) {
 			settings = obj{"auth": "password", "accounts": []obj{{"user": login, "pass": password}}, "udp": true, "ip": "127.0.0.1"}
 		}
 		inbounds = append(inbounds, obj{"tag": tag, "listen": "127.0.0.1", "port": []int{aPort, bPort, ispPort}[i], "protocol": protocol, "settings": settings})
-		outbounds = append(outbounds, obj{"tag": tag + "-out", "protocol": "freedom", "sendThrough": src})
+		outbounds = append(outbounds, obj{"tag": tag + "-out", "protocol": "freedom", "sendThrough": src, "settings": obj{"finalRules": xrayLoopbackAllowed}})
 		rule := obj{"type": "field", "inboundTag": []string{tag}, "ip": []string{"127.0.0.0/8"}, "outboundTag": tag + "-out"}
 		if i == 2 {
 			// Accept UDP only when it really arrives from a VPN. The SOCKS
@@ -141,6 +147,11 @@ func TestISPExitSurvivesPoolSwitch(t *testing.T) {
 		rules = append(rules, rule)
 	}
 	start("providers.json", xray, obj{"inbounds": inbounds, "outbounds": outbounds, "routing": obj{"rules": rules}}, "run", "-config")
+	// The pool group checks its members once when the core starts: the
+	// providers must already be listening, as real servers are.
+	for _, p := range []int{aPort, bPort, ispPort} {
+		waitPort(t, p)
+	}
 
 	// Capture the actual peer of each incoming SOCKS session before passing it
 	// to the authenticated ISP fixture. Refuse fresh sessions for an outage.
@@ -185,31 +196,21 @@ func TestISPExitSurvivesPoolSwitch(t *testing.T) {
 		}
 	}()
 
-	pool, err := xkeen.MultiPoolProfile([]models.Server{poolServer("A", "DE", strconv.Itoa(aPort)), poolServer("B", "NL", strconv.Itoa(bPort))})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var poolDoc obj
-	if err = json.Unmarshal(pool.RawProfile, &poolDoc); err != nil {
-		t.Fatal(err)
-	}
-	observer := object(poolDoc["observatory"])
-	observer["probeURL"], observer["probeInterval"] = health.URL, "1s"
-	pool.RawProfile, err = json.Marshal(poolDoc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rt := xkeen.Runtime{Core: xkeen.CoreXray, CoreBin: xray, XrayConfDir: filepath.Join(root, "configs")}
-	generation := xkeen.ServiceTargetID(pool)
-	worker, err := xkeen.PrepareCardProxy(rt, generation, pool)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := xkeen.PruneCardProxies(rt, nil); err != nil {
-			t.Error(err)
+	// The pool is the panel's own select group of two vless members; the
+	// core checks both members through the local health site.
+	previousProbe := poolProbeURL
+	poolProbeURL = health.URL
+	t.Cleanup(func() { poolProbeURL = previousProbe })
+	var members []poolMember
+	for _, s := range []models.Server{poolServer("A", "DE", strconv.Itoa(aPort)), poolServer("B", "NL", strconv.Itoa(bPort))} {
+		id := xkeen.ServiceTargetID(s)
+		node, err := xkeen.MihomoProxy(s, nodePrefix+id)
+		if err != nil {
+			t.Fatal(err)
 		}
-	})
+		members = append(members, poolMember{key: id, name: nodePrefix + id, node: node})
+	}
+	group := nodePrefix + allPoolID
 
 	proxyPort := port()
 	originPort := portOf(origin.Listener.Addr())
@@ -217,6 +218,7 @@ func TestISPExitSurvivesPoolSwitch(t *testing.T) {
 	br := gate.Addr().(*net.TCPAddr)
 	p := profile{
 		doc: obj{"mode": "rule", "port": proxyPort, "log-level": "silent",
+			"external-controller": net.JoinHostPort("127.0.0.1", strconv.Itoa(port())), "secret": "fixture-isp-chain",
 			"tunnels":      []string{fmt.Sprintf("udp,127.0.0.1:%d,%s", udpPort, originTCP.String())},
 			"proxy-groups": []any{obj{"name": "Claude", "type": "select", "proxies": []string{"DIRECT"}}},
 			"rules":        []any{"DST-PORT," + originPort + ",Claude", "MATCH,DIRECT"}},
@@ -225,10 +227,11 @@ func TestISPExitSurvivesPoolSwitch(t *testing.T) {
 			Services: map[string]bool{"claude": true}, KillSwitch: true},
 	}
 	cards := []xkeen.ServiceRouteView{{RoutingService: xkeen.RoutingService{ID: "claude", Name: "Claude"}}}
-	if _, err = render(&p, cards, map[string]cardEndpoint{allPoolID: {CardProxy: worker, name: nodePrefix + allPoolID + "-" + generation}}, true); err != nil {
+	if _, err = render(&p, cards, map[string]cardEndpoint{allPoolID: {name: group, members: members}}, true); err != nil {
 		t.Fatal(err)
 	}
 	start("mihomo.yaml", mihomo, p.doc, "-d", root, "-f")
+	api := coreAPI{base: "http://" + str(p.doc["external-controller"]), secret: "fixture-isp-chain", client: &http.Client{Timeout: 3 * time.Second}}
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(proxyPort))
 	proxiedClient := func(keepAlive bool) *http.Client {
 		tr := origin.Client().Transport.(*http.Transport).Clone()
@@ -292,7 +295,18 @@ func TestISPExitSurvivesPoolSwitch(t *testing.T) {
 	}
 	expectUDP := func() {
 		t.Helper()
-		if ip, err := udpFetch(); err != nil || ip != ispIP {
+		// UDP promises no delivery: a datagram lost under load is sent again,
+		// as a client would. A wrong origin fails at once.
+		var ip string
+		var err error
+		for range 3 {
+			ip, err = udpFetch()
+			var timeout net.Error
+			if !errors.As(err, &timeout) || !timeout.Timeout() {
+				break
+			}
+		}
+		if err != nil || ip != ispIP {
 			t.Fatalf("UDP origin expected ISP IP, saw %q: %v", ip, err)
 		}
 	}
@@ -302,7 +316,11 @@ func TestISPExitSurvivesPoolSwitch(t *testing.T) {
 	if err != nil || initialSocket == "" {
 		t.Fatal("opening long-lived connection", err)
 	}
+	// The panel moves the pool to the other member, as MaintainPools does.
 	switched.Store(true)
+	if err := api.selectPoolMember(ctx, group, members[1].key); err != nil {
+		t.Fatal(err)
+	}
 	expectVPN(b)
 	expectUDP()
 	if current, err := observedSocket(); err != nil || current != initialSocket {

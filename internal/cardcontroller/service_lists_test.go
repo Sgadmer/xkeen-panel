@@ -88,6 +88,8 @@ func TestServiceListRenderingPreservesPinnedCardsAndScopesDiscord(t *testing.T) 
 		}
 	}
 	rules := namesOf(p.doc["rules"])
+	// The IPv6 refusal (default mode) comes first, then the QUIC rules.
+	rules = rules[len(ipv6BlockRules(p.doc)):]
 	localCount := len(localDatagramRules(p.doc, cardPrefix+"direct"))
 	if len(rules) < localCount+2 || rules[localCount] != datagramGuards()[0] || rules[localCount+1] != datagramGuards()[1] {
 		t.Fatal("QUIC guard was not placed before service/direct rules", rules[:2])

@@ -62,6 +62,7 @@ type DNSSettings struct {
 type DNSView struct {
 	DNSSettings
 	LAN     *lanDNSStatus `json:"lan,omitempty"`
+	Fake    *FakeDNSView  `json:"fake,omitempty"`
 	Presets []dnsPreset   `json:"presets"`
 	// The profile carries DNS settings the panel did not write. They are shown
 	// and left alone.
@@ -179,7 +180,7 @@ func readDNS(doc map[string]interface{}) DNSView {
 	section, present := doc["dns"]
 	marker := object(doc[dnsKey])
 	if marker == nil {
-		if present && section != nil {
+		if present && section != nil && !ownFakeSection(doc) {
 			view.Foreign = true
 			for _, key := range []string{"nameserver", "fallback"} {
 				for _, item := range list(object(section)[key]) {
@@ -217,7 +218,7 @@ func (c *Controller) DNS() (DNSView, error) {
 		return DNSView{}, err
 	}
 	view := readDNS(p.doc)
-	view.LAN = c.lanDNS.status(p.doc)
+	view.LAN, view.Fake = c.lanDNS.status(p.doc), c.fakeDNSView(p.doc)
 	return view, nil
 }
 
@@ -281,17 +282,24 @@ func (c *Controller) SetDNS(ctx context.Context, wanted DNSSettings) (DNSView, e
 	if previous.Mode == dnsModeSecure && previous.Preset != dnsCustom {
 		previousServers = presetServers(previous.Preset)
 	}
-	apply := func(settings DNSSettings, servers []string) error {
+	apply := func(settings DNSSettings, servers []string, hold bool) error {
 		_, err := c.apply(ctx, "", "", func(next *profile) error {
 			if readDNS(next.doc).Foreign {
 				return errors.New("в профиле Mihomo уже есть свои настройки DNS; панель их не меняет")
+			}
+			if _, usable := readFakeDNS(next.doc); usable {
+				setFakeDNS(next.doc, "hold", hold)
 			}
 			writeDNS(next.doc, settings, servers)
 			return nil
 		})
 		return err
 	}
-	if err = apply(settings, servers); err != nil {
+	// With service addresses on, the core asks the panel first. Pause them for
+	// the check: it is the chosen servers that have to answer.
+	_, paused := readFakeDNS(p.doc)
+	paused = paused && settings.Mode == dnsModeSecure
+	if err = apply(settings, servers, paused); err != nil {
 		return before, err
 	}
 	if settings.Mode == dnsModeSecure {
@@ -307,11 +315,20 @@ func (c *Controller) SetDNS(ctx context.Context, wanted DNSSettings) (DNSView, e
 			restore, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 			ctx = restore
-			if err = apply(previous, previousServers); err != nil {
+			if err = apply(previous, previousServers, false); err != nil {
 				return before, errors.New("зашифрованный DNS не ответил, а вернуть прежние настройки не удалось: выберите «Как у роутера» ещё раз")
 			}
 			return before, errors.New("этот DNS не ответил с вашего роутера. Прежние настройки возвращены")
 		}
+		if paused {
+			if err = apply(settings, servers, false); err != nil {
+				return before, err
+			}
+		}
+	}
+	if paused {
+		// The core's table did not survive the pause.
+		c.fakeDNS.renew()
 	}
 	current, err := c.read()
 	if err != nil {
@@ -328,6 +345,28 @@ func (c *Controller) MountDNS(r chi.Router) {
 		_ = json.NewEncoder(w).Encode(body)
 	}
 	r.Get("/dns", func(w http.ResponseWriter, r *http.Request) {
+		view, err := c.DNS()
+		if err != nil {
+			answer(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
+		answer(w, http.StatusOK, view)
+	})
+	r.Put("/dns/service-addresses", func(w http.ResponseWriter, r *http.Request) {
+		var wanted struct {
+			Enabled *bool `json:"enabled"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+		if json.NewDecoder(r.Body).Decode(&wanted) != nil || wanted.Enabled == nil {
+			answer(w, http.StatusBadRequest, map[string]string{"error": "некорректный запрос"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		defer cancel()
+		if err := c.SetFakeDNS(ctx, *wanted.Enabled); err != nil {
+			answer(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
 		view, err := c.DNS()
 		if err != nil {
 			answer(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})

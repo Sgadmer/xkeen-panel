@@ -135,9 +135,12 @@ forward_layout() {
 # XKeen recreates its own chain on a schedule, independently of NDM.
 # Return to NAT immediately before the trailing XKeen jumps. No firmware
 # rule may be skipped, and RETURN must retain the built-in ACCEPT policy.
+# The rule of the closed policy is the panel's own and stands before or after
+# the jumps, as the firmware happens to call the hooks. It clears the mark of
+# packets for the router itself, so the DNS rules must precede it too.
 prerouting_layout() {
     snapshot=$("$1" -w -t mangle -S PREROUTING) || return 1
-    printf '%s\n' "$snapshot" | awk -v early="$action" -v family="$1" '
+    printf '%s\n' "$snapshot" | awk -v early="$action" -v family="$1" -v locked="-A PREROUTING -m mark --mark $mark -j XKP_LOCKED_DIRECT" '
         BEGIN {
             if (early == "prepare") {
                 # Recognize only a complete firmware rebuild before proxy.sh.
@@ -157,14 +160,15 @@ prerouting_layout() {
             }
         }
         $0 == "-P PREROUTING ACCEPT" { policy = 1 }
+        $0 == locked { closed++; next }
         $1 == "-A" && $2 == "PREROUTING" {
             if ($0 ~ / --comment "?xkp-dns-udp-v1"? / && $0 ~ / -j RETURN$/) {
                 dns++
-                if (jumps) misplaced = 1
+                if (jumps || closed) misplaced = 1
             } else if ($(NF-1) == "-j" && $NF == "xkeen") {
                 jumps++
             } else {
-                if (jumps) unsafe = 1
+                if (jumps || closed) unsafe = 1
                 if (dns) misplaced = 1
                 leading++
                 if (total && $0 != "-A PREROUTING " expected[leading]) unsafe = 1
@@ -172,7 +176,7 @@ prerouting_layout() {
         }
         END {
             if (total) {
-                if (!policy || jumps || unsafe || leading != total || misplaced) {
+                if (!policy || jumps || closed || unsafe || leading != total || misplaced) {
                     print "skip"
                     exit
                 }
@@ -205,11 +209,14 @@ ensure_dns_rules() {
     done
 }
 
+# Match the mark of the connection, not of the packet: the closed policy clears
+# the packet mark on the way to the router's own address, and a question asked
+# there over TCP would pass by the redirect.
 redirect_dns() {
     tool=$1
     protocol=$2
     scope=$3
-    set -- -i "$iface" -p "$protocol" --dport 53 -m mark --mark "$mark" \
+    set -- -i "$iface" -p "$protocol" --dport 53 -m "${4:-connmark}" --mark "$mark" \
         -m set ! --match-set xkeen_deny_mac src -m pkttype --pkt-type unicast \
         -m comment --comment xkp-lan-dns-v1
     case "$scope" in
@@ -221,6 +228,17 @@ redirect_dns() {
         *) exit 2 ;;
     esac
     owned_rule "$tool" nat PREROUTING "$@"
+}
+
+# Rules of the previous version match the packet mark. They redirect to the
+# same place, so they are removed only after the new ones are in place.
+drop_packet_mark_rules() {
+    kept=$action action=remove
+    for old in $scopes; do
+        redirect_dns "$1" udp "$old" mark
+        redirect_dns "$1" tcp "$old" mark
+    done
+    action=$kept
 }
 
 if [ "$tools" != iptables ] && [ "$action" != undo-udp ]; then
@@ -241,10 +259,14 @@ for family in $tools; do
         redirect_dns "$family" udp "$scope"
         redirect_dns "$family" tcp "$scope"
     done
-    case "$action" in remove|undo-udp) continue ;; esac
+    case "$action" in
+        remove) drop_packet_mark_rules "$family"; continue ;;
+        undo-udp) continue ;;
+    esac
     ensure_dns_rules "$family" filter FORWARD forward_layout
     ensure_dns_rules "$family" mangle PREROUTING prerouting_layout
     if [ "$action" = apply ]; then
         for scope in $scopes; do udp_rule legacy "$family" "$scope"; done
+        drop_packet_mark_rules "$family"
     fi
 done

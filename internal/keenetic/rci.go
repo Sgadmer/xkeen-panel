@@ -126,6 +126,26 @@ type Policy struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Mark        string `json:"mark"`
+	// Table4 is the policy's IPv4 routing table. ndm reports a number; any
+	// other form is kept as text so one odd field never breaks the listing.
+	Table4 FlexText `json:"table4"`
+	Table6 FlexText `json:"table6"`
+}
+
+// FlexText accepts a JSON string or number and ignores anything else.
+type FlexText string
+
+func (f *FlexText) UnmarshalJSON(raw []byte) error {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		*f = FlexText(s)
+		return nil
+	}
+	var n json.Number
+	if json.Unmarshal(raw, &n) == nil {
+		*f = FlexText(n.String())
+	}
+	return nil
 }
 
 // Policies lists the router's connection policies.
@@ -151,6 +171,30 @@ func XKeenPolicy(policies []Policy) (Policy, bool) {
 		}
 	}
 	return Policy{}, false
+}
+
+// LockedDescription marks the closed policy (no exits, blocked by the firmware
+// unless XKeen intercepts it). Once installed, VPN devices live there.
+const LockedDescription = "XKP-Locked"
+
+// VPNPolicy picks the policy a device is put into for the VPN: the closed
+// policy when it is installed, XKeen's own otherwise. names lists every policy
+// whose devices count as VPN devices (the XKeen policy stays one of them, so a
+// device left there by an older version is still shown as VPN).
+func VPNPolicy(policies []Policy) (target Policy, names []string, found bool) {
+	xk, ok := XKeenPolicy(policies)
+	if !ok {
+		return Policy{}, nil, false
+	}
+	target, names = xk, []string{xk.Name}
+	for _, p := range policies {
+		if strings.EqualFold(strings.TrimSpace(p.Description), LockedDescription) {
+			target = p
+			names = append(names, p.Name)
+			break
+		}
+	}
+	return target, names, true
 }
 
 // Host is a device the router knows.

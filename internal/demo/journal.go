@@ -26,9 +26,9 @@ func demoJournal(device, service, kind, search string) []object {
 	proxy := object{"kind": "server", "name": "Выходной прокси", "via_proxy": true}
 	block := row("d5", phone, 48, "api.telegram.org", "telegram", "kill_switch", object{"kind": "reject"})
 	block["reason"] = "guard_reject"
-	timeout := row("d7", pc, 85, "192.0.2.45", "", "error", nil, "Остальные сайты")
+	timeout := row("d7", pc, 85, "192.0.2.45", "", "error", nil, "Неопознанный трафик")
 	timeout["reason"], timeout["port"], timeout["rule"] = "timeout", "7680", "Match/"
-	refused := row("d8", pc, 92, "updates.example.com", "", "error", nil, "Остальные сайты")
+	refused := row("d8", pc, 92, "updates.example.com", "", "error", nil, "Неопознанный трафик")
 	refused["reason"] = "refused"
 	quic := row("d9", phone, 126, "video.example.com", "", "quic", object{"kind": "reject"})
 	quic["network"], quic["reason"] = "UDP", "protocol_guard"

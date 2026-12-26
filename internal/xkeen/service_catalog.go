@@ -18,6 +18,9 @@ var serviceCatalog = []struct {
 	{"claude", "Claude / Anthropic", "anthropic", "anthropic.com claude.ai claude.com claudeusercontent.com claudemcpcontent.com claudeassets.com claude.site anthropicusercontent.com"},
 	{"openai", "ChatGPT / OpenAI", "openai", "chatgpt.com openai.com oaistatic.com oaiusercontent.com"},
 	{"analytics", "Аналитика и диагностика", "category-telemetry", ""},
+	// Google addresses AI services depend on. Before Google, whose domains
+	// cover them. The shared www.google.com and www.gstatic.com stay there.
+	{"googleai", "Google для AI", "", "accounts.google.com oauth2.googleapis.com openidconnect.googleapis.com oauthaccountmanager.googleapis.com recaptcha.net recaptcha.google.com recaptchaenterprise.googleapis.com identitytoolkit.googleapis.com securetoken.googleapis.com firebase.google.com firebase.googleapis.com firebaseapp.com firebaseio.com firebaseinstallations.googleapis.com firebaseremoteconfig.googleapis.com firestore.googleapis.com firebasestorage.googleapis.com firebasestorage.app"},
 	{"youtube", "YouTube", "youtube", "youtube.com youtu.be yt.be youtube-nocookie.com googlevideo.com ytimg.com youtubei.googleapis.com youtube.googleapis.com youtubeembeddedplayer.googleapis.com yt3.googleusercontent.com yt3.ggpht.com youtube-ui.l.google.com wide-youtube.l.google.com youtubekids.com"},
 	{"telegram", "Telegram", "telegram", "telegram.org t.me telegram.me tdesktop.com telegram-cdn.org"},
 	{"discord", "Discord", "discord", "discord.com discord.gg discordapp.com discordapp.net discord.media"},

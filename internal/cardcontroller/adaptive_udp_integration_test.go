@@ -165,7 +165,7 @@ func TestDatagramPolicyRealMihomo(t *testing.T) {
 		allow["type"], allow["ip"], allow["outboundTag"] = "field", []string{"127.0.0.0/8"}, "local"
 		proc := start(protocol+".json", xray, obj{
 			"inbounds":  []obj{{"protocol": protocol, "listen": directIP, "port": port, "settings": settings}},
-			"outbounds": []obj{{"tag": "deny", "protocol": "blackhole"}, {"tag": "local", "protocol": "freedom", "sendThrough": source}},
+			"outbounds": []obj{{"tag": "deny", "protocol": "blackhole"}, {"tag": "local", "protocol": "freedom", "sendThrough": source, "settings": obj{"finalRules": xrayLoopbackAllowed}}},
 			"routing":   obj{"domainStrategy": "AsIs", "rules": []obj{allow}},
 		}, nil, "run", "-config")
 		return sync.OnceFunc(func() { proc.Process.Kill(); proc.Wait() })

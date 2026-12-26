@@ -274,7 +274,7 @@ function ListEditor({
                 onCancel={() => { setWarning(null); save.reset() }}
                 onConfirm={() => save.mutate()}>
                 <p>{warning}</p>
-                <p className='text-muted-foreground'>Карточки сервисов и kill switch на такой трафик не действуют: он не доходит до VPN.</p>
+                <p className='text-muted-foreground'>Карточки сервисов и защита при сбое на такой трафик не действуют: он не доходит до VPN.</p>
             </ProtectionWarning>}
         </Group>
     )

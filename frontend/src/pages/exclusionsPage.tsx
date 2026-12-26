@@ -242,7 +242,7 @@ export function ExclusionsPage() {
 
             <Group
                 title={`Ваши исключения${query.data ? ` · ${entries.length}` : ''}`}
-                footer={mihomo ? 'Адреса из карточек сервисов сюда добавить нельзя, пока у карточки включён kill switch: их маршрут выбирается в самой карточке.' : undefined}
+                footer={mihomo ? 'Адреса из карточек сервисов сюда добавить нельзя: их маршрут выбирается в самой карточке.' : undefined}
             >
                 {query.isPending ? (
                     <Row
@@ -277,7 +277,7 @@ export function ExclusionsPage() {
                                 {covered[entry.id] && (
                                     <p className='mt-1.5 flex items-start gap-1.5 text-[13px] text-warning'>
                                         <IconShieldExclamation aria-hidden className='mt-px size-4 shrink-0' />
-                                        Пересекается с карточкой «{covered[entry.id]}», у которой включён kill switch.
+                                        Пересекается с карточкой «{covered[entry.id]}», которая идёт через VPN.
                                     </p>
                                 )}
                             </div>

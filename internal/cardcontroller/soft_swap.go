@@ -2,13 +2,10 @@ package cardcontroller
 
 import (
 	"context"
-	"crypto/sha256"
 	"slices"
 	"sort"
 	"strings"
 	"time"
-
-	"xkeen-panel/internal/xkeen"
 )
 
 // A subscription refresh can replace the keys of a server, or of the members
@@ -25,32 +22,12 @@ import (
 const (
 	retireFor  = 30 * time.Minute
 	retireStep = time.Minute
-	maxRetired = 4
 )
 
 type retiredWorker struct {
 	endpoints map[string]bool   // a shared worker can serve both ISP and ordinary VPN cards
 	wrappers  map[string]string // old fallback -> its verified VPN or ISP primary
-	deps      []string          // provider profiles reached through this pool
 	until     time.Time
-}
-
-type deferredSwap struct {
-	proposed map[string]retiredWorker
-	profile  [32]byte
-}
-
-func (*deferredSwap) Error() string {
-	return "обновление пула отложено до завершения открытых соединений"
-}
-
-func (p profile) hasPoolEndpoint(key string) bool {
-	for _, raw := range list(p.doc["proxies"]) {
-		if id, ok := strings.CutPrefix(str(object(raw)["name"]), nodePrefix+key+"-"); ok && validHash(id) {
-			return true
-		}
-	}
-	return false
 }
 
 // replacedWorker names the worker behind a route whose endpoint changed only
@@ -66,12 +43,9 @@ func replacedWorker(before, after, previous, want string, pool bool) string {
 		return ""
 	}
 	if pool {
-		prefix := nodePrefix + after + "-"
-		worker, found := strings.CutPrefix(previous, prefix)
-		if before != after || !found || !validHash(worker) || !strings.HasPrefix(want, prefix) || !validHash(strings.TrimPrefix(want, prefix)) {
-			return ""
-		}
-		return worker
+		// A pool keeps its group name whatever its members are: a refresh of
+		// the members never changes the card's route, so it is never a reissue.
+		return ""
 	}
 	if before == after || !validHash(before) || !validHash(after) ||
 		previous != nodePrefix+before || want != nodePrefix+after {
@@ -144,90 +118,8 @@ func (c *Controller) retainRoute(p, prior profile, chosen map[string]string, ser
 		}
 		item.wrappers[previous] = primary
 	}
-	if key := p.assigned[service]; p.pool(key) != nil || key == "" && p.pool(p.assigned[defaultID]) != nil {
-		item.until = time.Time{}
-		item.deps = c.poolDeps[id]
-	}
 	c.retired[id] = item
 	return true
-}
-
-// Under memory pressure defer the next automatic reload instead of evicting
-// a worker carrying a call. Shared routes count once, idle workers don't count.
-func (c *Controller) blockedSwap(ctx context.Context, p, prior profile, chosen, expected map[string]string, live map[string]selector) *deferredSwap {
-	proposed := map[string]retiredWorker{}
-	for name, want := range expected {
-		service, ok := strings.CutPrefix(name, cardPrefix)
-		if !ok || live[name].Now == "" || live[name].Now == want {
-			continue
-		}
-		id, primary := p.swap(prior, chosen, strings.TrimSuffix(service, "-inherited"), live[name].Now, want)
-		if id != "" {
-			addEndpoint(proposed, id, primary)
-		}
-	}
-	if len(proposed) == 0 || len(proposed)+len(c.retired) <= maxRetired {
-		return nil
-	}
-	chains, known := c.openChains(ctx, p.api)
-	keep := map[string]bool{}
-	for _, id := range c.stillUsed(chains, known, time.Now()) {
-		keep[id] = true
-	}
-	wait := &deferredSwap{proposed: proposed, profile: sha256.Sum256(p.raw)}
-	if wait.fits(c.retired, chains, known, time.Now()) {
-		return nil
-	}
-	if len(c.pending) == 0 && known && c.liveWorkers == nil {
-		// A full drain list can prevent the first commit after a restart.
-		// Keep every worker referenced by disk, the live core or a flow.
-		// Never infer that other kinds of worker are idle before a commit.
-		protect := func(name string) {
-			parts := strings.Split(strings.TrimPrefix(name, nodePrefix), "-")
-			if strings.HasPrefix(name, nodePrefix) && len(parts) == 2 && validHash(parts[0]) && validHash(parts[1]) {
-				keep[parts[1]] = true
-			}
-		}
-		for _, node := range list(prior.doc["proxies"]) {
-			protect(str(object(node)["name"]))
-		}
-		for name := range live {
-			protect(name)
-		}
-		for _, chain := range chains {
-			for _, hop := range chain {
-				protect(hop)
-			}
-		}
-		if err := xkeen.PruneIdleCardPools(c.rt, keep); err != nil {
-			c.panelLog("Не удалось освободить ресурсы неиспользуемых пулов. Причина — %s", poolUpdateReason(err))
-		}
-	} else if c.liveWorkers != nil && len(c.pending) == 0 && known {
-		for id := range c.liveWorkers {
-			keep[id] = true
-		}
-		_ = xkeen.PruneCardProxies(c.rt, keep)
-	}
-	return wait
-}
-
-// Check both existing and proposed workers. The currently selected pool can
-// also become idle, making a swap possible with all four old slots occupied.
-func (w *deferredSwap) fits(retired map[string]retiredWorker, chains [][]string, known bool, now time.Time) bool {
-	busy := 0
-	for id, item := range retired {
-		if (item.until.IsZero() || now.Before(item.until)) && (!known || item.used(chains)) {
-			busy++
-		} else if next, ok := w.proposed[id]; ok && (!known || next.used(chains)) {
-			busy++
-		}
-	}
-	for id, item := range w.proposed {
-		if _, exists := retired[id]; !exists && (!known || item.used(chains)) {
-			busy++
-		}
-	}
-	return busy <= maxRetired
 }
 
 func addEndpoint(workers map[string]retiredWorker, worker, endpoint string) {
@@ -283,7 +175,6 @@ func (c *Controller) stillUsed(chains [][]string, known bool, now time.Time) []s
 			continue
 		}
 		kept = append(kept, id)
-		kept = append(kept, item.deps...)
 	}
 	sort.Strings(kept)
 	return kept
@@ -311,22 +202,9 @@ func (c *Controller) sweepRetired() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	before := len(c.retired)
 	if p, err := c.read(); err == nil {
 		chains, known := c.openChains(ctx, p.api)
-		kept := c.stillUsed(chains, known, time.Now())
-		// The live set is known only after a completed reload; until then
-		// nothing is stopped.
-		if len(c.retired) != before && c.liveWorkers != nil && len(c.pending) == 0 {
-			keep := map[string]bool{}
-			for id := range c.liveWorkers {
-				keep[id] = true
-			}
-			for _, id := range kept {
-				keep[id] = true
-			}
-			_ = xkeen.PruneCardProxies(c.rt, keep)
-		}
+		c.stillUsed(chains, known, time.Now())
 	}
 	if len(c.retired) > 0 {
 		c.retireSweep = true

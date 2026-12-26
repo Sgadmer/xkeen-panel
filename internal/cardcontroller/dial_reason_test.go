@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-
-	"xkeen-panel/internal/xkeen"
 )
 
 func TestFailedMatchDialIsNotAKillSwitch(t *testing.T) {
@@ -63,27 +61,34 @@ func TestFailedMatchDialIsNotAKillSwitch(t *testing.T) {
 func TestJournalProxyUsesActualAdapter(t *testing.T) {
 	p := guardFixture()
 	p.isp = ISPSettings{Host: "198.51.100.10", Port: 1080, Protocol: "socks5", AllTraffic: true, Generation: strings.Repeat("a", 32)}
-	worker := nodePrefix + allPoolID + "-" + strings.Repeat("b", 64)
-	proxy := p.ispAdapter(worker)
+	group := nodePrefix + allPoolID
+	member := nodePrefix + strings.Repeat("b", 64)
+	proxy := p.ispAdapter(group)
 	p.doc["proxies"] = append(list(p.doc["proxies"]), proxy, map[string]interface{}{
-		"name": worker, "server": "127.0.0.1", "type": "vless", "port": 51001,
+		"name": member, "server": "192.0.2.50", "type": "vless", "port": 443,
 	})
+	// The default card leads to the pool group of one server.
+	p.doc["proxy-groups"] = append(list(p.doc["proxy-groups"]),
+		map[string]interface{}{"name": cardPrefix + defaultID, "type": "select", "proxies": []string{group}},
+		map[string]interface{}{"name": group, "type": "select", "proxies": []string{member}})
 	c := &Controller{}
 	r := &trafficRecorder{}
 	r.project(c, p)
 	for _, test := range []struct {
 		tag         string
+		chain       []string
 		proxy, pool bool
 	}{
-		{str(proxy["name"]), true, false}, {worker, false, true}, {"DIRECT", false, false}, {"REJECT", false, false},
+		{str(proxy["name"]), nil, true, false}, {member, []string{group}, false, true}, {"DIRECT", nil, false, false}, {"REJECT", nil, false, false},
 	} {
-		flow := connectionTracker{Chains: []string{test.tag, cardPrefix + defaultID}}
-		live := c.connectionRows(context.Background(), p, []connectionTracker{flow}, func(context.Context, xkeen.Runtime, string, int) string { return "" })
+		flow := connectionTracker{Chains: append(append([]string{test.tag}, test.chain...), cardPrefix+defaultID)}
+		live := c.connectionRows(context.Background(), p, []connectionTracker{flow})
 		payload := "[TCP] 192.0.2.10:50000 --> example.com:443 match Match using XKP-card-default[" + test.tag + "]"
 		stored, ok := r.parse("info", payload, nil)
 		if !ok || stored.Exit == nil || stored.Exit.ViaProxy != test.proxy || stored.Exit.ViaPool != test.pool ||
-			live[0].Exit.ViaProxy != test.proxy || live[0].Exit.ViaPool != test.pool {
-			t.Fatal("live and stored exits should follow the observed adapter")
+			live[0].Exit.ViaProxy != test.proxy || live[0].Exit.ViaPool != test.pool ||
+			strings.HasPrefix(stored.Exit.Name, "XKP-") || strings.HasPrefix(live[0].Exit.Name, "XKP-") {
+			t.Fatalf("live and stored exits should follow the observed adapter: %s ok=%v stored=%+v live=%+v", test.tag, ok, stored.Exit, live[0].Exit)
 		}
 	}
 }

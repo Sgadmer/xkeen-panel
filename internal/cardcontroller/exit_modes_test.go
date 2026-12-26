@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -174,53 +175,55 @@ func TestExitModesUnifiedGuard(t *testing.T) {
 	if err != nil || !policy.Enabled {
 		t.Fatal("upgrade weakened existing exit protection", err)
 	}
-	on := false
-	if _, err = c.SetKillSwitch(t.Context(), &on, "", ""); err != nil {
-		t.Fatal(err)
+	// Strict routing: protection can not be switched off, globally or per card.
+	off := false
+	if _, err = c.SetKillSwitch(t.Context(), &off, "", ""); !errors.Is(err, errProtectionAlwaysOn) {
+		t.Fatal("global protection was switched off", err)
+	}
+	if _, err = c.SetKillSwitch(t.Context(), nil, "youtube", "off"); !errors.Is(err, errProtectionAlwaysOn) {
+		t.Fatal("card protection was switched off", err)
 	}
 	reopened, err := c.read()
 	if err != nil {
 		t.Fatal(err)
 	}
 	policy, err = readKillSwitch(reopened.doc)
-	if err != nil || policy.Enabled || reopened.isp.KillSwitch || reopened.strictExit(defaultID, policy) {
-		t.Fatal("global setting did not control both legs", err)
+	if err != nil || !policy.Enabled || !reopened.isp.KillSwitch {
+		t.Fatal("stored legacy setting weakened protection", err)
 	}
-	if !reopened.strictExit("youtube", policy) {
-		t.Fatal("always-on card lost its guard")
-	}
-	policy.Services["youtube"] = "inherit"
-	if reopened.strictExit("youtube", policy) {
-		t.Fatal("card did not inherit global switch")
-	}
-	on = true
-	if _, err = c.SetKillSwitch(t.Context(), &on, "", ""); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{defaultID, "youtube", "openai"} {
+		if !reopened.strictExit(id, policy) || !policy.Protects(id) {
+			t.Fatalf("%s lost its guard", id)
+		}
 	}
 	v, err := c.ExitProxy()
 	if err != nil || !v.KillSwitch {
-		t.Fatal("global switch did not restore protection", err)
+		t.Fatal("exit proxy reports weakened protection", err)
 	}
+	on := true
 	if _, err = c.SetExitProxy(t.Context(), ExitProxyPatch{KillSwitch: &on}); err == nil {
 		t.Fatal("legacy patch can split unified guard")
 	}
 }
 
 func TestExitRemovalExplicitPauseSurvivesGlobalToggle(t *testing.T) {
-	c, p, _ := exitRemovalFixture(t, false)
+	c, p, _ := exitRemovalFixture(t, true)
 	mockRemovalCore(t, c)
-	cards, err := c.DeleteExitProxyCardWithAction(t.Context(), p.isp.Generation, "active", false, false, "wait", "")
+	cards, err := c.DeleteExitProxyCardWithAction(t.Context(), p.isp.Generation, "active", true, false, "wait", "")
 	if err != nil || !cards.WaitingForProxy {
 		t.Fatal("explicit pause ignored", err)
 	}
-	for _, enabled := range []bool{true, false} {
-		if _, err = c.SetKillSwitch(t.Context(), &enabled, "", ""); err != nil {
-			t.Fatal(err)
-		}
-		v, err := c.ExitProxy()
-		if err != nil || !v.WaitingForProxy || v.KillSwitch != enabled {
-			t.Fatal("pause follows unrelated setting", err)
-		}
+	enabled := true
+	if _, err = c.SetKillSwitch(t.Context(), &enabled, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	enabled = false
+	if _, err = c.SetKillSwitch(t.Context(), &enabled, "", ""); !errors.Is(err, errProtectionAlwaysOn) {
+		t.Fatal("protection was switched off", err)
+	}
+	v, err := c.ExitProxy()
+	if err != nil || !v.WaitingForProxy || !v.KillSwitch {
+		t.Fatal("pause follows unrelated setting", err)
 	}
 }
 
@@ -268,5 +271,65 @@ func TestExitRemovalSwapRollsBackAfterProbe(t *testing.T) {
 	view, err := c.ExitProxyCards()
 	if err != nil || len(view.Cards) != 2 || view.ActiveID != before.isp.Generation {
 		t.Fatal("library lost a card on rollback", err)
+	}
+}
+
+func TestWaitingCardMayMoveToVPNOnly(t *testing.T) {
+	s := ISPSettings{Vacant: true, Paused: true, KillSwitch: true, IndividualModes: true, AllTraffic: true, Services: map[string]bool{"claude": true, "github": true}}
+	next, err := s.patched(ExitProxyPatch{ServiceModes: map[string]string{"github": exitVPN}, LeavePause: true})
+	if err != nil || next.usesProxy("github") || !next.usesProxy("claude") || !next.usesProxy("youtube") || !next.waiting() {
+		t.Fatalf("only the chosen card may leave the pause: %+v %v", next, err)
+	}
+	for _, modes := range []map[string]string{{"github": exitAuto}, {"github": exitProxy}, {"github": exitVPN, "claude": exitAuto}, {}} {
+		if _, err := s.patched(ExitProxyPatch{ServiceModes: modes, LeavePause: true}); err == nil {
+			t.Fatalf("accepted %v while waiting for a proxy", modes)
+		}
+	}
+	working := ISPSettings{Host: "192.0.2.15", IndividualModes: true, Services: map[string]bool{"github": true}}
+	if _, err := working.patched(ExitProxyPatch{ServiceModes: map[string]string{"github": exitVPN}, LeavePause: true}); err == nil {
+		t.Fatal("there is no pause to leave")
+	}
+}
+
+// On a running core: the chosen card leaves the pause through the VPN, the
+// others stay blocked and nothing goes direct.
+func TestLeavingPauseReleasesOneCardOnly(t *testing.T) {
+	f := newDeviceFixture(t, func(key string) string { return key }, map[string]any{
+		"vacant": true, "paused": true, "protocol": "socks5", "host": "", "port": 10000, "all_traffic": true, "kill_switch": true,
+		"default_services": true, "individual_modes": true, "services": map[string]any{},
+	})
+	if _, err := f.c.apply(f.ctx, "", "", func(p *profile) error {
+		// Cards of a current profile: Gemini's rule precedes google.com only here.
+		p.doc[serviceAutoKey] = true
+		p.assigned["google"], p.assigned["ai"] = p.assigned[defaultID], p.assigned[defaultID]
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const pc = "127.0.0.2"
+	for _, host := range []string{"www.google.com", "gemini.google.com", "other.test"} {
+		if got := f.open(pc, host, 443); len(got) != 0 {
+			t.Fatalf("%s left during the pause at %q", host, got)
+		}
+	}
+	view, err := f.c.View(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range view.Services {
+		if s.ID == "google" && s.BlockReason != blockChoose {
+			t.Fatalf("the paused card explains itself as %q", s.BlockReason)
+		}
+	}
+	if _, err := f.c.SetExitProxy(f.ctx, ExitProxyPatch{ServiceModes: map[string]string{"google": exitVPN}, LeavePause: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.open(pc, "www.google.com", 443); !slices.Equal(got, []string{"VPN www.google.com"}) {
+		t.Fatalf("the released card came out at %q", got)
+	}
+	for _, host := range []string{"gemini.google.com", "accounts.google.com", "other.test"} {
+		if got := f.open(pc, host, 443); len(got) != 0 {
+			t.Fatalf("%s was released too: %q", host, got)
+		}
 	}
 }

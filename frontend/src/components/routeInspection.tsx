@@ -40,7 +40,7 @@ export function RouteInspection() {
                 <dl className='grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm'>
                     {Object.entries({
                         'Сервис': data.service, 'Правило': data.rule, 'Маршрут': data.route,
-                        DNS: data.dns, 'Kill switch': data.protection, 'UDP 443 и 8443': data.udp,
+                        DNS: data.dns, 'Защита при сбое': data.protection, 'UDP 443 и 8443': data.udp,
                     }).map(([label, value]) => <div key={label} className='contents'>
                         <dt className='text-muted-foreground'>{label}</dt><dd className='text-right [overflow-wrap:anywhere]'>{value}</dd>
                     </div>)}

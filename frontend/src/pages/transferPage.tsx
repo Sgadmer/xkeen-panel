@@ -82,7 +82,7 @@ export function TransferPage() {
     return <>
         <PageTitle title='Перенос настроек' subtitle='Сохранить настройки в файл или загрузить их из файла' back={{ to: '/settings', label: 'Настройки' }} />
         <div className='grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start'>
-            <Group title='Сохранить' footer='В файле — маршруты карточек, kill switch, исключения, свои сервисы, DNS, автоматика и шаблоны журнала. Пароля, ссылок подписок, ключей и адресов серверов в нём нет: серверы названы только именами.'>
+            <Group title='Сохранить' footer='В файле — маршруты карточек, исключения, свои сервисы, DNS, автоматика и шаблоны журнала. Пароля, ссылок подписок, ключей и адресов серверов в нём нет: серверы названы только именами.'>
                 <Row label={download.isPending ? 'Готовим файл…' : 'Скачать файл настроек'} tone='tint' disabled={download.isPending} onClick={() => download.mutate()} />
                 {download.error && <p role='alert' className='py-3 text-sm text-destructive'>{download.error.message}</p>}
             </Group>

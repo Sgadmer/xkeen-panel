@@ -225,7 +225,7 @@ func keepHold() {
 		holdOps.Unlock()
 		if tick%20 == 0 && !IsRestarting() && HoldReleasable != nil && HoldReleasable() {
 			if Log != nil {
-				Log("Kill switch выключен: приостановка интернета снята")
+				Log("Маршрутов через VPN больше нет: приостановка интернета снята")
 			}
 			lowerHold()
 		}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 	"sync"
 
 	"xkeen-panel/internal/keenetic"
@@ -32,39 +33,75 @@ func (h *DevicesHandler) client() *keenetic.Client {
 	return keenetic.NewClient(h.rciAddr, token)
 }
 
-// HandleList — GET /api/devices
-func (h *DevicesHandler) HandleList(w http.ResponseWriter, r *http.Request) {
-	c := h.client()
+type deviceListing struct {
+	policy   keenetic.Policy
+	vpnNames []string
+	found    bool
+	cfg      keenetic.HotspotConfig
+	devices  []keenetic.Device
+}
 
+func (h *DevicesHandler) list() (deviceListing, error) {
+	c := h.client()
 	policies, err := c.Policies()
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
+		return deviceListing{}, err
 	}
 	hosts, err := c.Hosts()
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
+		return deviceListing{}, err
 	}
 	cfg, err := c.HotspotConfig()
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
+		return deviceListing{}, err
 	}
-
-	policy, found := keenetic.XKeenPolicy(policies)
-	devices := keenetic.Devices(hosts, cfg, policy.Name)
-
+	policy, vpnNames, found := keenetic.VPNPolicy(policies)
+	devices := keenetic.Devices(hosts, cfg, vpnNames...)
 	// Without its policy XKeen proxies every client of the router
 	if !found {
 		for i := range devices {
 			devices[i].VPN = true
 		}
 	}
+	return deviceListing{policy, vpnNames, found, cfg, devices}, nil
+}
+
+// OutsideVPN names those of the devices whose traffic the router does not
+// hand to XKeen.
+func (h *DevicesHandler) OutsideVPN(macs []string) ([]string, error) {
+	list, err := h.list()
+	if err != nil {
+		return nil, err
+	}
+	known := map[string]keenetic.Device{}
+	for _, d := range list.devices {
+		known[strings.ToLower(d.MAC)] = d
+	}
+	var outside []string
+	for _, mac := range macs {
+		d, ok := known[strings.ToLower(mac)]
+		if !ok {
+			return nil, errors.New("роутер не знает устройство " + mac)
+		}
+		if !d.VPN {
+			outside = append(outside, d.Name)
+		}
+	}
+	return outside, nil
+}
+
+// HandleList — GET /api/devices
+func (h *DevicesHandler) HandleList(w http.ResponseWriter, r *http.Request) {
+	list, err := h.list()
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	policy, vpnNames, found, cfg, devices := list.policy, list.vpnNames, list.found, list.cfg, list.devices
 
 	resp := map[string]interface{}{
 		"policy_found":    found,
-		"new_devices_vpn": !found || cfg.NewDevicesVPN(policy.Name),
+		"new_devices_vpn": !found || cfg.NewDevicesVPN(vpnNames...),
 		"devices":         devices,
 	}
 	if found {
@@ -95,7 +132,7 @@ func (h *DevicesHandler) HandleSetVPN(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	policy, found := keenetic.XKeenPolicy(policies)
+	policy, _, found := keenetic.VPNPolicy(policies)
 	if !found {
 		writeJSON(w, http.StatusConflict, map[string]string{
 			"error": "на роутере нет политики с описанием xkeen — без неё XKeen проксирует все устройства",
@@ -129,7 +166,7 @@ func (h *DevicesHandler) HandleNewDevicesVPN(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	policy, found := keenetic.XKeenPolicy(policies)
+	policy, vpnNames, found := keenetic.VPNPolicy(policies)
 	if !found {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "на роутере нет политики с описанием xkeen"})
 		return
@@ -140,7 +177,7 @@ func (h *DevicesHandler) HandleNewDevicesVPN(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if err := c.SetNewDevicesVPN(cfg, req.VPN, policy.Name); err != nil {
+	if err := c.SetNewDevicesVPN(cfg, req.VPN, policy.Name, vpnNames...); err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}

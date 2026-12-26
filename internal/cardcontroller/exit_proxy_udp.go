@@ -10,12 +10,12 @@ import (
 )
 
 // SOCKS5 UDP ASSOCIATE needs two independent flows to the ISP. Both go
-// through the same VPN worker, including the packet to a separate relay IP.
-func testISPDatagram(parent context.Context, s ISPSettings, w map[string]interface{}) string {
+// through the same card route, including the packet to a separate relay IP.
+func testISPDatagram(parent context.Context, s ISPSettings, route routeListener) string {
 	ctx, cancel := context.WithTimeout(parent, 4*time.Second)
 	defer cancel()
 	exit := netip.MustParseAddr(s.Host)
-	control, err := dialWorkerTCP(ctx, w, exit, s.Port)
+	control, err := dialRouteTCP(ctx, route, exit, s.Port)
 	if err != nil {
 		return "unavailable"
 	}
@@ -78,32 +78,25 @@ func testISPDatagram(parent context.Context, s ISPSettings, w map[string]interfa
 	if !relay.IsGlobalUnicast() || relay.Unmap().IsPrivate() {
 		return "unavailable"
 	}
-	udp, err := dialWorker(ctx, w, relay, port, 2)
+	udp, err := dialRouteUDP(ctx, route, relay, port)
 	if err != nil {
 		return "unavailable"
 	}
 	defer udp.Close()
 
 	// The SOCKS server resolves the target. Do not perform a local DNS
-	// lookup or open a UDP socket outside the selected VPN worker.
+	// lookup or send a datagram outside the selected card route.
 	const target = "stun.cloudflare.com"
 	query := xkeen.STUNRequest()
 	packet := append([]byte{0, 0, 0, 3, byte(len(target))}, target...)
 	packet = binary.BigEndian.AppendUint16(packet, 3478)
 	packet = append(packet, query...)
-	frame := binary.BigEndian.AppendUint16(nil, uint16(len(packet)))
-	if _, err = udp.Write(append(frame, packet...)); err != nil {
+	if _, err = udp.Write(packet); err != nil {
 		return "unavailable"
 	}
-	if _, err = io.ReadFull(udp, reply[:]); err != nil {
-		return "no_reply"
-	}
-	n := int(binary.BigEndian.Uint16(reply[:]))
-	if n < 10 || n > 4096 {
-		return "unavailable"
-	}
-	response := make([]byte, n)
-	if _, err = io.ReadFull(udp, response); err != nil || !relayAnswer(query, response) {
+	response := make([]byte, 4096)
+	n, err := udp.Read(response)
+	if err != nil || !relayAnswer(query, response[:n]) {
 		return "no_reply"
 	}
 	return "verified"

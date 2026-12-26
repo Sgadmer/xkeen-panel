@@ -1,7 +1,6 @@
 package cardcontroller
 
 import (
-	"context"
 	"strings"
 
 	"xkeen-panel/internal/models"
@@ -15,71 +14,46 @@ type workerSelection struct {
 	exit        ConnectionExit
 }
 
-// Each call samples each distinct Xray worker at most once, even when many
-// service rules share the default outbound. Generation and port identify the
-// running worker's private observatory socket.
-type workerSocket struct {
-	generation string
-	port       int
-}
-
+// workerSnapshot names the panel's endpoints for one view: a server node
+// is that server, a pool group is that pool. The core reports which member a
+// pool uses, so nothing outside the core is asked.
 type workerSnapshot struct {
-	ctx     context.Context
-	rt      xkeen.Runtime
 	profile profile
 	proxies map[string]map[string]interface{}
 	servers func() []models.Server
 	catalog map[string]ConnectionExit
-	members map[workerSocket]string
-	read    func(context.Context, xkeen.Runtime, string, int) string
 }
 
-func newWorkerSnapshot(ctx context.Context, rt xkeen.Runtime, p profile, servers func() []models.Server, read func(context.Context, xkeen.Runtime, string, int) string) *workerSnapshot {
+func newWorkerSnapshot(p profile, servers func() []models.Server) *workerSnapshot {
 	proxies := map[string]map[string]interface{}{}
 	for _, raw := range list(p.doc["proxies"]) {
 		proxy := object(raw)
 		proxies[str(proxy["name"])] = proxy
 	}
-	return &workerSnapshot{ctx: ctx, rt: rt, profile: p, proxies: proxies, servers: servers, read: read, members: map[workerSocket]string{}}
+	return &workerSnapshot{profile: p, proxies: proxies, servers: servers}
 }
 
 func (w *workerSnapshot) lookup(id string) ConnectionExit {
 	if w.catalog == nil {
-		w.catalog = diagnosticCatalog(w.servers())
+		var servers []models.Server
+		if w.servers != nil {
+			servers = w.servers()
+		}
+		w.catalog = diagnosticCatalog(servers)
 	}
 	return w.catalog[id]
 }
 
 func (w *workerSnapshot) resolve(tag string) workerSelection {
-	rest, managed := strings.CutPrefix(tag, nodePrefix)
-	id, generation, grouped := strings.Cut(rest, "-")
+	id, managed := strings.CutPrefix(tag, nodePrefix)
 	if !managed || !validHash(id) {
 		return workerSelection{}
 	}
-	if !grouped {
-		exit := w.lookup(id)
-		return workerSelection{label: exit.Name, exit: exit}
+	if pool := w.profile.pool(id); pool != nil {
+		return workerSelection{label: publicRouteName(pool.Name, nil), pool: true, poolCountry: countryPoolCodes[id]}
 	}
-	pool := w.profile.pool(id)
-	if pool == nil || !validHash(generation) {
-		return workerSelection{}
-	}
-	selection := workerSelection{label: publicRouteName(pool.Name, nil), pool: true, poolCountry: countryPoolCodes[id]}
-	proxy := w.proxies[tag]
-	port, _ := proxy["port"].(int)
-	if str(proxy["server"]) != "127.0.0.1" || port <= 0 || port > 65535 {
-		return selection
-	}
-	key := workerSocket{generation, port}
-	member, cached := w.members[key]
-	if !cached && w.ctx.Err() == nil {
-		member = w.read(w.ctx, w.rt, generation, port)
-		w.members[key] = member
-	}
-	if member != "" {
-		selection.exit = w.lookup(member)
-	}
-	return selection
+	exit := w.lookup(id)
+	return workerSelection{label: exit.Name, exit: exit}
 }
 
 // Follow the reported active path. A load balancer chooses per connection;
@@ -105,6 +79,9 @@ func (w *workerSnapshot) current(group string, live map[string]selector, provide
 				route.Pool = label
 			}
 		case "selector", "select":
+			if pool := w.resolve(tag); pool.pool {
+				route.Pool, route.PoolCountry = pool.label, pool.poolCountry
+			}
 		default:
 			if node.Now != "" || len(node.All) != 0 {
 				return route

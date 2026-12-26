@@ -42,6 +42,8 @@ func TestBypassListCanNotCarryAProtectedCardPastTheCore(t *testing.T) {
 	}
 }
 
+// Strict routing: a stored "every kill switch off" no longer frees the
+// bypass lists — a card's addresses and common ports can not leave the VPN.
 func TestBypassListIsFreeWhenNoCardIsProtected(t *testing.T) {
 	dir := t.TempDir()
 	c := New(filepath.Join(dir, "config.yaml"), dir, xkeen.Runtime{}, func() []models.Server { return nil })
@@ -53,8 +55,8 @@ func TestBypassListIsFreeWhenNoCardIsProtected(t *testing.T) {
 		killSwitchKey: map[string]interface{}{"enabled": false, "services": services},
 	}})
 	for name, list := range map[string]string{"port_exclude": "443\n80\n", "ip_exclude": "160.79.104.0/23\n"} {
-		if err := guard.bypassConflict(name, list); err != nil {
-			t.Errorf("%s refused with every kill switch off: %v", name, err)
+		if err := guard.bypassConflict(name, list); err == nil {
+			t.Errorf("%s accepted a protected card's traffic with legacy kill switch off", name)
 		}
 	}
 }

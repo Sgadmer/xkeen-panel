@@ -48,6 +48,7 @@ type Watchdog struct {
 	startTime     time.Time
 	logs          []string
 	logFile       *os.File
+	early         []string // reported before the log was opened
 	eventBus      *sse.EventBus
 	blacklist     map[string]time.Time // keyed by RawURI, which survives reindexing
 
@@ -215,20 +216,28 @@ func (w *Watchdog) SetPathHealth(next []models.PathHealth) {
 	w.publishStatus()
 }
 
+// openLog opens the panel's log and writes what was reported before.
+func (w *Watchdog) openLog() {
+	if w.config.LogFile == "" {
+		return
+	}
+	rotateLog(w.config.LogFile, 1<<20, 256<<10)
+	f, err := os.OpenFile(w.config.LogFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		log.Printf("Не удалось открыть лог-файл: %v", err)
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, msg := range w.early {
+		f.WriteString(msg + "\n")
+	}
+	w.logFile, w.early = f, nil
+}
+
 // Start runs the watchdog loop until ctx is cancelled.
 func (w *Watchdog) Start(ctx context.Context) {
-	// Open the log file
-	if w.config.LogFile != "" {
-		rotateLog(w.config.LogFile, 1<<20, 256<<10)
-		f, err := os.OpenFile(w.config.LogFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
-		if err != nil {
-			log.Printf("Не удалось открыть лог-файл: %v", err)
-		} else {
-			w.mu.Lock()
-			w.logFile = f
-			w.mu.Unlock()
-		}
-	}
+	w.openLog()
 
 	interval := time.Duration(w.config.CheckInterval) * time.Second
 	if w.mihomoProbe != nil && w.detector.Runtime().Core == xkeen.CoreMihomo {
@@ -319,13 +328,13 @@ func (w *Watchdog) check(restoreSelection bool) {
 		w.mu.Unlock()
 		switch {
 		case err == nil:
-			w.logHealthy("[OK] VPN работает · Остальные сайты%s", routeSummary(result.Name, result.Latency))
+			w.logHealthy("[OK] VPN работает · Неопознанный трафик%s", routeSummary(result.Name, result.Latency))
 		case !confirmed:
 			// API errors are not transport failures.
 		case !internet:
 			w.logUnhealthy("[FAIL] Нет связи с двумя внешними контрольными адресами")
 		default:
-			w.logUnhealthy("[MIHOMO] VPN не отвечает · Остальные сайты%s: %v", routeSummary(result.Name, 0), err)
+			w.logUnhealthy("[MIHOMO] VPN не отвечает · Неопознанный трафик%s: %v", routeSummary(result.Name, 0), err)
 		}
 		logRouteChanges(w, previous, down)
 		w.publishStatus()
@@ -963,6 +972,15 @@ func rotateLog(path string, maxBytes, keepBytes int64) {
 	os.WriteFile(path, data, 0644)
 }
 
+// TrimServiceLog keeps the process's own output, which the start script appends
+// to a file, from growing without end. The file is cut in place: the process
+// and the script go on appending to the same one.
+func TrimServiceLog(path string) {
+	if st, err := os.Lstat(path); err == nil && st.Mode().IsRegular() {
+		rotateLog(path, 4<<20, 1<<20)
+	}
+}
+
 func (w *Watchdog) writeLog(format string, args ...interface{}) {
 	timestamp := time.Now().Format("2006-01-02 15:04:05")
 	msg := fmt.Sprintf("%s %s", timestamp, fmt.Sprintf(format, args...))
@@ -976,6 +994,9 @@ func (w *Watchdog) writeLog(format string, args ...interface{}) {
 		w.logs = w.logs[len(w.logs)-500:]
 	}
 	file := w.logFile
+	if file == nil && len(w.early) < 100 {
+		w.early = append(w.early, msg)
+	}
 	w.mu.Unlock()
 
 	if file != nil {

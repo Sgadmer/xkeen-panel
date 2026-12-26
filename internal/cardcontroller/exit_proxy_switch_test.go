@@ -143,8 +143,9 @@ func TestExitSwitchRunningCore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reserve := live[live[cardPrefix+"claude"].Now]
-	if p.switching != nil || len(reserve.All) != 2 || reserve.All[1] != nodePrefix+key || reserve.All[0] != ispTag(ispNodePrefix, old.Generation, nodePrefix+key) {
-		t.Fatal("expected new proxy and its VPN-only reserve")
+	// Strict routing: even a legacy "kill switch off" exit gets no VPN-only
+	// reserve; the card uses the new proxy chain alone.
+	if now := live[cardPrefix+"claude"].Now; p.switching != nil || now != ispTag(ispNodePrefix, old.Generation, nodePrefix+key) || len(live[now].All) != 0 {
+		t.Fatalf("expected the proxy chain alone, got %q %+v", now, live[now])
 	}
 }

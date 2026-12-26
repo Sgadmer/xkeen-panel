@@ -52,7 +52,11 @@ func TestConnectionUsesObservedChainAndOnlyPublicFields(t *testing.T) {
 	}
 }
 
-func TestConnectionRowsKeepWorkerObservationSeparateFromRecordedExit(t *testing.T) {
+// Every connection shows the server it actually runs through: the core
+// records it as the first hop of the flow's chain, also inside a pool. A
+// pool switch never rewrites what an open connection reports, and nothing is
+// invented for an endpoint the panel cannot name.
+func TestConnectionRowsShowEachFlowsOwnServer(t *testing.T) {
 	de := poolServer("provider-1", "DE", "10001")
 	de.Name, de.SourceName = "🇩🇪 Berlin", "⭐ Provider"
 	nl := poolServer("provider-2", "NL", "10002")
@@ -60,52 +64,45 @@ func TestConnectionRowsKeepWorkerObservationSeparateFromRecordedExit(t *testing.
 	composite := models.Server{Name: "Auto provider", RawProfile: json.RawMessage(`{"outbounds":[{"protocol":"freedom","tag":"direct"}]}`)}
 	servers := []models.Server{de, nl, composite}
 	c := &Controller{catalog: func() []models.Server { return servers }}
-	member := xkeen.ServiceTargetID(de)
-	generation := strings.Repeat("a", 64)
-	workerTag := nodePrefix + allPoolID + "-" + generation
-	oldTag := nodePrefix + allPoolID + "-" + strings.Repeat("b", 64)
-	p := profile{doc: map[string]interface{}{"proxies": []interface{}{
-		map[string]interface{}{"name": workerTag, "server": "127.0.0.1", "port": 1234, "type": "vless"},
-		map[string]interface{}{"name": "🇳🇱 native", "type": "vless"},
-	}}}
+	group := nodePrefix + allPoolID
+	a, b := nodePrefix+xkeen.ServiceTargetID(de), nodePrefix+xkeen.ServiceTargetID(nl)
+	p := profile{doc: map[string]interface{}{
+		"proxies": []interface{}{
+			map[string]interface{}{"name": a, "type": "vless"}, map[string]interface{}{"name": b, "type": "vless"},
+			map[string]interface{}{"name": "🇳🇱 native", "type": "vless"},
+		},
+		"proxy-groups": []interface{}{map[string]interface{}{"name": group, "type": "select", "proxies": []string{a, b}}},
+	}}
 	flows := []connectionTracker{
-		{ID: "a", Chains: []string{workerTag, cardPrefix + defaultID}},
-		{ID: "b", Chains: []string{workerTag, cardPrefix + "youtube"}},
-		{ID: "c", Chains: []string{oldTag, cardPrefix + defaultID}},
-		{ID: "d", Chains: []string{nodePrefix + member}},
+		{ID: "a", Chains: []string{a, group, cardPrefix + defaultID}},
+		{ID: "b", Chains: []string{b, group, cardPrefix + "youtube"}},
+		{ID: "d", Chains: []string{a, cardPrefix + "github"}},
 		{ID: "e", Chains: []string{"DIRECT", cardPrefix + defaultID}},
 		{ID: "f", Chains: []string{"REJECT-DROP"}},
 		{ID: "g", Chains: []string{nodePrefix + xkeen.ServiceTargetID(composite)}},
 		{ID: "h", Chains: []string{"🇳🇱 native", "auto"}},
+		{ID: "i", Chains: []string{nodePrefix + strings.Repeat("f", 64), group}},
 	}
-	samples := 0
-	read := func(ctx context.Context, _ xkeen.Runtime, id string, port int) string {
-		samples++
-		if id != generation || port != 1234 {
-			t.Fatalf("unexpected worker %s, %d", id, port)
-		}
-		return member
+	rows := c.connectionRows(context.Background(), p, flows)
+	byID := map[string]Connection{}
+	for _, r := range rows {
+		byID[r.ID] = r
 	}
-	rows := c.connectionRows(context.Background(), p, flows, read)
-	want := ConnectionExit{Kind: "server", Name: de.Name, Source: de.SourceName, Country: "DE"}
-	if samples != 1 || rows[0].Exit.Kind != "unresolved" || rows[1].Exit.Kind != "unresolved" ||
-		rows[0].PoolCurrent == nil || *rows[0].PoolCurrent != want || rows[1].PoolCurrent != rows[0].PoolCurrent {
-		t.Fatalf("expected one separate sample for the live worker, got %d across %+v", samples, rows[:2])
+	berlin := ConnectionExit{Kind: "server", Name: de.Name, Source: de.SourceName, Country: "DE"}
+	pooled := berlin
+	pooled.ViaPool = true
+	if byID["a"].Exit != pooled || byID["a"].PoolCurrent != nil {
+		t.Fatalf("a pool flow must show its own server: %+v", byID["a"])
 	}
-	if rows[2].Exit.Kind != "unresolved" || rows[2].PoolCurrent != nil || rows[3].Exit != want || rows[3].PoolCurrent != nil ||
-		rows[4].Exit.Kind != "direct" || rows[5].Exit.Kind != "reject" || rows[6].Exit.Kind != "unresolved" ||
-		rows[7].Exit.Name != "🇳🇱 native" || rows[7].Exit.Kind != "server" {
-		t.Fatalf("unexpected projected exits: %+v", rows[2:])
+	if got := byID["b"].Exit; got.Kind != "server" || got.Country != "BE" || !got.ViaPool {
+		t.Fatalf("two flows of one pool on different servers: %+v", got)
 	}
-	member = xkeen.ServiceTargetID(nl)
-	changed := c.connectionRows(context.Background(), p, flows[:1], read)[0]
-	if changed.Exit.Kind != "unresolved" || changed.PoolCurrent == nil || changed.PoolCurrent.Country != "BE" {
-		t.Fatalf("pool changes must never become a per-flow exit: %+v", changed)
+	if byID["d"].Exit != berlin {
+		t.Fatalf("a server chosen alone is not a pool: %+v", byID["d"].Exit)
 	}
-	member = ""
-	missing := c.connectionRows(context.Background(), p, flows[:1], read)[0]
-	if missing.Exit.Kind != "unresolved" || missing.PoolCurrent != nil {
-		t.Fatalf("a worker without observations must not fabricate an exit: %+v", missing)
+	if byID["e"].Exit.Kind != "direct" || byID["f"].Exit.Kind != "reject" || byID["g"].Exit.Kind != "unresolved" ||
+		byID["h"].Exit.Name != "🇳🇱 native" || byID["h"].Exit.Kind != "server" || byID["i"].Exit.Kind != "unresolved" {
+		t.Fatalf("unexpected projected exits: %+v", rows)
 	}
 }
 

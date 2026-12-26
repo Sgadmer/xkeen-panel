@@ -27,8 +27,11 @@ case "${1:-}" in
         p=$!
         printf '%s\n' "$p" > "$pidfile"
         for i in 1 2 3 4 5 6 7 8 9 10; do
-            owned || exit 1
-            if curl --noproxy '*' -fsS --max-time 2 "http://$listen/api/auth/status" 2>/dev/null | grep -q '"setup_required"'; then exit 0; fi
+            # Right after the fork the child may still be nohup, not the
+            # panel: only a dead child is a failure here, ownership is
+            # required once the panel answers.
+            kill -0 "$p" 2>/dev/null || exit 1
+            if curl --noproxy '*' -fsS --max-time 2 "http://$listen/api/auth/status" 2>/dev/null | grep -q '"setup_required"'; then owned && exit 0; exit 1; fi
             sleep 1
         done
         exit 1 ;;

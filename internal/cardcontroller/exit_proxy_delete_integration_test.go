@@ -14,7 +14,9 @@ func TestDeletingSelectedExitRealConnections(t *testing.T) {
 	}{
 		{"strict", true, false},
 		{"strict_pending", true, true},
-		{"vpn_reserve", false, false},
+		// Plan 1.1/1.2: the kill switch is always on and the "VPN reserve"
+		// mode is gone. A request still made under it is refused unchanged.
+		{"vpn_reserve_refused", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newExitFlowFixture(t, tc.strict)
@@ -38,6 +40,15 @@ func TestDeletingSelectedExitRealConnections(t *testing.T) {
 				wantAfterRecovery = oldIP
 			}
 			cards, err := c.DeleteExitProxyCard(f.ctx, id, state, tc.strict, f.old.AllTraffic)
+			if !tc.strict {
+				if err == nil {
+					t.Fatal("deletion under the removed VPN reserve was accepted")
+				}
+				if p := f.read(c); !p.isp.Configured() || p.isp.Generation != id || !p.isp.KillSwitch {
+					t.Fatal("a refused deletion changed the exit proxy")
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

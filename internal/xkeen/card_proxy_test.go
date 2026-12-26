@@ -97,8 +97,9 @@ func TestServiceProfileMihomoUDP(t *testing.T) {
 	// This synthetic provider alone can redirect the documentation IP to the
 	// echo service. A direct path to 192.0.2.8 cannot return its response.
 	start(xray, "provider.json", map[string]interface{}{
-		"inbounds":  []interface{}{map[string]interface{}{"listen": "127.0.0.1", "port": key.Port, "protocol": "vless", "settings": map[string]interface{}{"clients": []interface{}{map[string]interface{}{"id": key.User}}, "decryption": "none"}}},
-		"outbounds": []interface{}{map[string]interface{}{"protocol": "freedom", "settings": map[string]interface{}{"redirect": echo.LocalAddr().String()}}},
+		"inbounds": []interface{}{map[string]interface{}{"listen": "127.0.0.1", "port": key.Port, "protocol": "vless", "settings": map[string]interface{}{"clients": []interface{}{map[string]interface{}{"id": key.User}}, "decryption": "none"}}},
+		// Xray 26.x refuses loopback destinations unless allowed explicitly.
+		"outbounds": []interface{}{map[string]interface{}{"protocol": "freedom", "settings": map[string]interface{}{"redirect": echo.LocalAddr().String(), "finalRules": loopbackAllowed}}},
 	}, "run", "-config")
 	if err = waitListening(key.Port, 5*time.Second); err != nil {
 		t.Fatal(err)

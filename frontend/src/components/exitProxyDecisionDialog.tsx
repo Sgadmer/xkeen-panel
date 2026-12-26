@@ -1,8 +1,11 @@
 import { useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
+import { useQuery } from '@tanstack/react-query'
 import { IconServer, IconTrash, IconX } from '@tabler/icons-react'
 import { proxyAddress, proxyProtocol } from '@/components/savedExitProxyCard'
-import type { ExitProxyCard } from '@/hooks/useExitProxy'
+import { exitCardsPath, type ExitProxyCard } from '@/hooks/useExitProxy'
+import { api } from '@/lib/api'
+import { plural } from '@/lib/format'
 
 export type ProxyDecision = { action: 'vpn' | 'wait' } | { action: 'swap'; replacement: ExitProxyCard }
 
@@ -14,8 +17,10 @@ const options = [
 
 // The same picker is used when replacing a proxy and when ending a pause.
 // A single alternative is still shown in the select so the choice is explicit.
-export function ExitProxyDecisionDialog({ removal, alternatives, busy, error, onConfirm, onChange, onCancel }: {
+export function ExitProxyDecisionDialog({ removal, affected = [], alternatives, busy, error, onConfirm, onChange, onCancel }: {
     removal?: { card: ExitProxyCard; state: 'active' | 'pending' }
+    // Names of the cards whose traffic uses the proxy now.
+    affected?: string[]
     alternatives: ExitProxyCard[]
     busy: boolean
     error?: string
@@ -27,7 +32,15 @@ export function ExitProxyDecisionDialog({ removal, alternatives, busy, error, on
     const [picked, setPicked] = useState('')
     const replacement = alternatives.length === 1 ? alternatives[0] : alternatives.find(card => card.id === picked)
     const swapping = action === 'swap'
-    const ready = !swapping || !!replacement
+    // A proxy can be replaced only by one that some VPN server reaches.
+    const search = useQuery({
+        queryKey: ['exit-proxy-servers', replacement?.id],
+        queryFn: () => api.post<{ found: number; checked: number; total: number }>(exitCardsPath + '/' + encodeURIComponent(replacement!.id) + '/servers', {}),
+        enabled: !!removal && swapping && !!replacement && !busy,
+        retry: false, staleTime: 60000, refetchOnWindowFocus: false,
+    })
+    const found = search.data?.found ?? 0
+    const ready = !swapping || !!replacement && (!removal || found > 0 && !search.isFetching)
     const cancelButton = useRef<HTMLButtonElement>(null)
     const cancel = () => { if (!busy) onCancel() }
     const confirm = () => {
@@ -40,9 +53,9 @@ export function ExitProxyDecisionDialog({ removal, alternatives, busy, error, on
     const confirmLabel = !removal ? 'Проверить и подключить' : swapping ? 'Проверить и заменить'
         : action === 'wait' ? 'Удалить и приостановить' : 'Удалить и перейти на VPN'
     const effect = !removal ? 'Панель проверит соединение перед подключением. Настройки сервисов сохранятся.'
-        : swapping ? 'Панель удалит прежний прокси только после проверки и успешного переключения на новый.'
-        : action === 'wait' ? 'Приостановятся только подключения, для которых выбран прокси. Прямые подключения не изменятся.'
-        : 'Настройки прокси для сервисов можно будет вернуть. Защита VPN и прямые подключения не изменятся.'
+        : swapping ? 'Пул «Совместимые с прокси» соберётся заново под новый прокси. Прежний удалится только после успешного переключения.'
+        : action === 'wait' ? 'Эти карточки не будут открываться, пока вы не выберете прокси. Пул «Совместимые с прокси» исчезнет до выбора нового. Прямые подключения не изменятся.'
+        : 'Карточки перейдут из пула «Совместимые с прокси» в свои обычные пулы. Настройки прокси для сервисов можно будет вернуть. Напрямую ничего не пойдёт.'
     return <Dialog.Root open onOpenChange={open => { if (!open) cancel() }}>
         <Dialog.Portal>
             <Dialog.Backdrop className='fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]' />
@@ -64,6 +77,10 @@ export function ExitProxyDecisionDialog({ removal, alternatives, busy, error, on
                             {' '}{removal.state === 'pending' ? 'Панель прекратит попытки подключения.' : 'При удалении открытые соединения через него закроются.'}
                         </> : 'Какой сохранённый прокси использовать для приостановленных подключений?'}
                     </Dialog.Description>
+                    {removal && affected.length > 0 && <div>
+                        <p className='font-medium'>Затронет {affected.length} {plural(affected.length, 'карточку', 'карточки', 'карточек')}</p>
+                        <p className='mt-1 max-h-24 overflow-y-auto text-[13px] leading-snug text-muted-foreground'>{affected.join(', ')}</p>
+                    </div>}
                     {removal && <fieldset disabled={busy} className='grid min-w-0 gap-2'>
                         <legend className='sr-only'>Как подключаться после удаления</legend>
                         {options.map(option => option.value === 'swap' && !alternatives.length ? null :
@@ -85,6 +102,15 @@ export function ExitProxyDecisionDialog({ removal, alternatives, busy, error, on
                             {alternatives.map(card => <option key={card.id} value={card.id}>{proxyAddress(card)} · {proxyProtocol(card)}</option>)}
                         </select>
                     </label>}
+                    {removal && swapping && replacement && <div aria-live='polite' className='rounded-xl bg-fill px-3 py-2 text-[13px] leading-snug'>
+                        {search.isFetching ? 'Подбираем совместимые серверы…'
+                            : search.error ? <span className='text-destructive'>{search.error.message}</span>
+                            : search.data && <span className={found ? undefined : 'text-warning'}>
+                                Подбираем совместимые серверы: найдено {found} · проверено {search.data.checked} из {search.data.total}
+                                {!found && '. С этим прокси не работает ни один VPN-сервер, заменить на него нельзя.'}
+                            </span>}
+                        {!search.isFetching && !found && <button type='button' disabled={busy} onClick={() => void search.refetch()} className='block min-h-9 text-tint'>Проверить ещё раз</button>}
+                    </div>}
                     <p aria-live='polite' className='text-[13px] leading-snug'>{busy && swapping ? 'Проверяем подключение…' : effect}</p>
                     {error && <p role='alert' className='text-destructive'>{error}</p>}
                 </div>

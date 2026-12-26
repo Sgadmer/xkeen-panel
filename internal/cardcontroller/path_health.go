@@ -41,7 +41,7 @@ func (p profile) pathTargets(live map[string]selector) probePair {
 		required := p.ispCovers(id)
 		pair.enabled = pair.enabled || required
 		hop, proxy := p.dnsHop(tag)
-		if hop == "" || hop == dnsLocal || !isLeaf(live[hop]) || proxy != required {
+		if hop == "" || hop == dnsLocal || !p.routeEndpoint(hop, live) || proxy != required {
 			continue
 		}
 		primary := p.routePrimary(id, live[tag].Now)
@@ -122,13 +122,6 @@ func (c *Controller) measurePaths(parent context.Context, checkURL string) map[s
 					rules.state = "ok"
 					rules.reason = "Правила маршрутов найдены"
 				}
-				if policy, e := readKillSwitch(p.doc); e == nil {
-					if policy.Enabled {
-						rules.reason += " · Kill switch включён"
-					} else {
-						rules.reason += " · общий Kill switch выключен"
-					}
-				}
 				rules.at = time.Now()
 			})
 		}
@@ -143,7 +136,12 @@ func (c *Controller) measurePaths(parent context.Context, checkURL string) map[s
 			wg.Go(func() {
 				start := time.Now()
 				dns = sample{state: "unknown", reason: "Служба DNS недоступна"}
-				if srv := c.lanDNS.server.Load(); srv != nil {
+				srv := c.lanDNS.server.Load()
+				if real := c.lanDNS.real.Load(); srv != nil && real != nil {
+					// A service address says nothing about the encrypted DNS.
+					srv = real
+				}
+				if srv != nil {
 					for _, name := range []string{c.dnsProbeName(), secondDNSName(c.dnsProbeName())} {
 						checked, ok, busy := srv.CheckProbe(parent, name)
 						if busy {
@@ -253,6 +251,7 @@ func (c *Controller) RunPathHealth(ctx context.Context, checkURL string, publish
 			return
 		}
 		publish(c.pathChanges(states, results, time.Now()))
+		c.investigatePath(ctx, results)
 	}
 }
 

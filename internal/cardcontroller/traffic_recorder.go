@@ -17,6 +17,9 @@ type trafficRecorder struct {
 	raw    []byte
 	names  map[string]string
 	exits  map[string]ConnectionExit
+	// pooled: card group -> the server nodes of the pool it leads to. The
+	// core's log names the card and the server only.
+	pooled map[string]map[string]bool
 	// Site names of recent connections, by device, address and port.
 	sites   map[string]siteName
 	sitesAt time.Time
@@ -110,7 +113,7 @@ func (c *Controller) recordTraffic(level, payload string, p profile, guard *Guar
 
 func (r *trafficRecorder) project(c *Controller, p profile) {
 	r.raw = p.raw
-	r.names = map[string]string{exclusionVPNGroup: "Исключение · Только VPN", "DIRECT": "Напрямую", "REJECT": "Блокировка", "REJECT-DROP": "Блокировка", cardPrefix + defaultID: "Остальные сайты", serviceGuardName("quic"): "Блокировка QUIC"}
+	r.names = map[string]string{exclusionVPNGroup: "Исключение · Только VPN", "DIRECT": "Напрямую", "REJECT": "Блокировка", "REJECT-DROP": "Блокировка", cardPrefix + defaultID: "Неопознанный трафик", serviceGuardName("quic"): "Блокировка QUIC"}
 	r.exits = map[string]ConnectionExit{"DIRECT": {Kind: "direct"}, "REJECT": {Kind: "reject"}, "REJECT-DROP": {Kind: "reject"}}
 	for id, name := range groupNames {
 		r.names[cardPrefix+id], r.names[cardPrefix+id+"-inherited"], r.names[dedicatedGroup(id)] = name, name, name
@@ -121,10 +124,15 @@ func (r *trafficRecorder) project(c *Controller, p profile) {
 		r.names[serviceGuardName(custom.ID)] = "Kill switch"
 	}
 	r.names[serviceGuardName(defaultID)] = "Kill switch"
+	r.pooled = poolMembersByCard(p)
 	catalog := map[string]ConnectionExit{}
 	if c.catalog != nil {
 		catalog = diagnosticCatalog(c.catalog())
 	}
+	for _, card := range p.devices.cards() {
+		r.names[deviceGroup+card] = "Свой прокси устройства"
+	}
+	r.names[deviceBlock] = "Kill switch"
 	for _, raw := range list(p.doc["proxies"]) {
 		proxy := object(raw)
 		tag := str(proxy["name"])
@@ -132,6 +140,8 @@ func (r *trafficRecorder) project(c *Controller, p profile) {
 		if strings.HasPrefix(tag, ispNodePrefix) {
 			exit = ConnectionExit{Kind: "server", Name: "Выходной прокси", ViaProxy: true}
 		} else if strings.HasPrefix(tag, nodePrefix) {
+			// A panel node is named by the catalog only, never by its tag.
+			exit = ConnectionExit{Kind: "unresolved"}
 			key := strings.TrimPrefix(tag, nodePrefix)
 			if len(key) >= 64 {
 				key = key[:64]
@@ -231,7 +241,8 @@ func (r *trafficRecorder) parse(level, payload string, guard *GuardEvent) (traff
 	// A failed dial has an attempted route but no observed exit.
 	if entry.Exit == nil && entry.Kind == "connection" {
 		if exit, ok := r.exits[leaf]; ok {
-			entry.Exit = &trafficlog.Exit{Kind: exit.Kind, Name: exit.Name, Country: exit.Country, Source: exit.Source, ViaProxy: exit.ViaProxy, ViaPool: exit.ViaPool}
+			viaPool := exit.ViaPool || r.pooled[group][leaf]
+			entry.Exit = &trafficlog.Exit{Kind: exit.Kind, Name: exit.Name, Country: exit.Country, Source: exit.Source, ViaProxy: exit.ViaProxy, ViaPool: viaPool}
 		} else {
 			entry.Exit = &trafficlog.Exit{Kind: "unresolved"}
 		}
@@ -254,4 +265,37 @@ func (c *Controller) EnsureTrafficLogging(ctx context.Context) error {
 	}
 	_, err = c.apply(ctx, "", "", func(p *profile) error { p.doc["log-level"] = "info"; return nil })
 	return err
+}
+
+// poolMembersByCard follows every card group of the profile through its
+// one-member selectors to a pool group of the panel and lists its servers.
+func poolMembersByCard(p profile) map[string]map[string]bool {
+	groups := map[string][]string{}
+	for _, raw := range list(p.doc["proxy-groups"]) {
+		g := object(raw)
+		groups[str(g["name"])] = namesOf(g["proxies"])
+	}
+	out := map[string]map[string]bool{}
+	for name := range groups {
+		if !strings.HasPrefix(name, cardPrefix) {
+			continue
+		}
+		tag := name
+		for range 6 {
+			next := groups[tag]
+			if id, ok := strings.CutPrefix(tag, nodePrefix); ok && p.pool(id) != nil {
+				members := map[string]bool{}
+				for _, m := range next {
+					members[m] = true
+				}
+				out[name] = members
+				break
+			}
+			if len(next) != 1 {
+				break
+			}
+			tag = next[0]
+		}
+	}
+	return out
 }

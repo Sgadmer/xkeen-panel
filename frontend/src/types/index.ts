@@ -65,10 +65,19 @@ export type Status = {
     generation: number
 }
 
-export type PoolExitCheck = { ok: boolean; checked_at: string }
+// The pool's twin «Совместимые с прокси»: the servers the cards with the
+// exit proxy may use, as the panel checked them through the proxy.
 export type PoolExitStatus = {
     label?: import('@/hooks/useExitProxy').ExitProxyLabel
-    checks: Record<string, PoolExitCheck>
+    pool: string
+    // The ordinary pool the twin was made from.
+    for?: string
+    total: number
+    compatible: number
+    checked: number
+    current?: string
+    blocked: boolean
+    reserves: string[]
 }
 
 export type PoolStatus = {

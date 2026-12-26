@@ -191,7 +191,7 @@ func RestartHeld(dispatcher, core string) (string, error) {
 	if err := raiseHold(); err != nil {
 		return "", fmt.Errorf("XKeen не перезапущен: не удалось приостановить интернет на время перезапуска (%v)", err)
 	}
-	Log("[RESTART] Kill switch включён: интернет приостановлен на время перезапуска")
+	Log("[RESTART] Интернет приостановлен на время перезапуска, чтобы ничего не ушло мимо VPN")
 	output, err := dispatch(dispatcher, restartTimeout, "-restart")
 	if err == nil {
 		if running, known := coreStatus(core); known && !running {
@@ -232,11 +232,6 @@ func SetAutostart(dispatcher string, on bool) (string, error) {
 		state = "on"
 	}
 	return runXkeen(dispatcher, quickTimeout, "-auto", state)
-}
-
-// Stop stops the proxy core.
-func Stop(dispatcher string) (string, error) {
-	return runXkeen(dispatcher, quickTimeout, "-stop")
 }
 
 // Status returns the human-readable output of `xkeen -status`.
@@ -343,12 +338,11 @@ func corePID(proc, pid, core string) (bool, error) {
 	if filepath.Base(string(exe)) != core {
 		return false, nil
 	}
-	if core == CoreXray {
-		// Xray also runs isolated workers and temporary tests for Mihomo.
-		for _, helper := range []string{"/xkeen-panel-cards/", "/xkeen-panel-service-workers/", "/.node-probes-", "/xkeen-panel-sitecheck-"} {
-			if bytes.Contains(args, []byte(helper)) {
-				return false, nil
-			}
+	// The panel's own isolated workers and temporary checks run the same
+	// binaries; none of them is the router's core.
+	for _, helper := range []string{"/xkeen-panel-cards/", "/xkeen-panel-service-workers/", "/.node-probes-", "/xkeen-panel-sitecheck-"} {
+		if bytes.Contains(args, []byte(helper)) {
+			return false, nil
 		}
 	}
 	return true, nil

@@ -17,12 +17,11 @@ type Measurement struct {
 }
 
 type ProbeProgress struct {
-	Run               uint64        `json:"run"`
-	Running           bool          `json:"running"`
-	IDs               []int         `json:"ids"`
-	Results           []Measurement `json:"results"`
-	Error             string        `json:"error,omitempty"`
-	PoolUpdatePending bool          `json:"pool_update_pending,omitempty"`
+	Run     uint64        `json:"run"`
+	Running bool          `json:"running"`
+	IDs     []int         `json:"ids"`
+	Results []Measurement `json:"results"`
+	Error   string        `json:"error,omitempty"`
 	// Stopped marks a run the owner stopped; its finished measurements are kept.
 	Stopped bool `json:"stopped,omitempty"`
 	// Background marks a run the panel started itself.

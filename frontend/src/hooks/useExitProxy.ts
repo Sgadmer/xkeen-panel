@@ -28,6 +28,7 @@ export type ExitProxyChange = {
     all_traffic?: boolean
     service_modes?: Record<string, ExitProxyMode>
     resume_without_proxy?: boolean
+    leave_pause?: boolean
 }
 
 export const exitProxyKey = ['exit-proxy']
@@ -58,9 +59,14 @@ export type ExitProxyCard = {
     has_password: boolean
     active: boolean
     last_check?: ExitProxyCheck
+    trouble?: { reason: string; text: string; checked_at: string }
 }
 
 export type ExitProxyLibrary = { cards: ExitProxyCard[]; active_id: string; pending_id?: string; vacant?: boolean; waiting_for_proxy?: boolean }
+export type DeviceExit = { mac: string; proxy_id: string; address?: string; blocked: boolean }
+export const deviceExitsKey = ['device-exits']
+export const deviceExitsPath = exitProxyPath + '/devices'
+
 export type ExitProxyScope = 'services' | 'all' | 'keep' | 'restore' | 'fresh'
 
 export function useExitProxy(enabled: boolean) {

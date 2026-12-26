@@ -3,6 +3,7 @@ package cardcontroller
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -117,14 +118,17 @@ func (c *Controller) Connections(ctx context.Context) ([]Connection, error) {
 	if err := p.api.request(ctx, "GET", "/connections", nil, &snapshot); err != nil {
 		return nil, err
 	}
-	return c.connectionRows(ctx, p, snapshot.Connections, xkeen.CardPoolMember), nil
+	return c.connectionRows(ctx, p, snapshot.Connections), nil
 }
 
-// Mihomo records the terminal adapter for this flow. A panel-generated Xray
-// pool is itself one adapter: its current observatory result is a separate
-// sample and may have changed since this connection started.
-func (c *Controller) connectionRows(ctx context.Context, p profile, flows []connectionTracker, readMember func(context.Context, xkeen.Runtime, string, int) string) []Connection {
-	names := map[string]string{"DIRECT": "Напрямую", "REJECT": "Блокировка", "REJECT-DROP": "Блокировка", cardPrefix + defaultID: "Остальные сайты"}
+// Mihomo records the whole chain of every flow: its first hop is the server
+// that carries it, also inside a pool (the pool group follows in the chain).
+func (c *Controller) connectionRows(ctx context.Context, p profile, flows []connectionTracker) []Connection {
+	names := map[string]string{"DIRECT": "Напрямую", "REJECT": "Блокировка", "REJECT-DROP": "Блокировка", cardPrefix + defaultID: "Неопознанный трафик"}
+	for _, card := range p.devices.cards() {
+		names[deviceGroup+card] = "Свой прокси устройства"
+	}
+	names[deviceBlock] = "Kill switch"
 	names[exclusionVPNGroup] = "Исключение · Только VPN"
 	names[cardPrefix+"guard-"+defaultID], names[cardPrefix+"guard-quic"] = "Kill switch", "Блокировка QUIC"
 	for id, display := range groupNames {
@@ -137,10 +141,7 @@ func (c *Controller) connectionRows(ctx context.Context, p profile, flows []conn
 		names[cardPrefix+custom.ID] = custom.Name
 		names[cardPrefix+"guard-"+custom.ID] = "Kill switch"
 	}
-	// A busy router answers over the pool sockets in well under a second.
-	metricsCtx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	workers := newWorkerSnapshot(metricsCtx, c.rt, p, c.catalog, readMember)
+	workers := newWorkerSnapshot(p, c.catalog)
 	leaves := map[string]bool{}
 	for _, f := range flows {
 		if len(f.Chains) > 0 {
@@ -150,7 +151,6 @@ func (c *Controller) connectionRows(ctx context.Context, p profile, flows []conn
 
 	unresolved := ConnectionExit{Kind: "unresolved"}
 	exits := map[string]ConnectionExit{}
-	poolNow := map[string]*ConnectionExit{}
 	var providers map[string]selector
 	for tag := range leaves {
 		if strings.HasPrefix(tag, ispNodePrefix) {
@@ -177,19 +177,16 @@ func (c *Controller) connectionRows(ctx context.Context, p profile, flows []conn
 			continue
 		}
 
-		worker := workers.resolve(tag)
-		if worker.pool {
-			names[tag] = worker.label
-			// The VPN pool is known, even when the actual member for this
-			// connection isn't. PoolCurrent remains a separate observation.
-			exits[tag] = ConnectionExit{Kind: "unresolved", ViaPool: true}
-			if worker.exit.Kind == "server" {
-				poolNow[tag] = &worker.exit
-			}
-		} else if worker.exit.Kind == "server" {
+		if worker := workers.resolve(tag); worker.exit.Kind == "server" {
 			names[tag], exits[tag] = worker.exit.Name, worker.exit
-		} else if worker.label != "" {
-			names[tag] = worker.label + " (профиль Xray)"
+		}
+	}
+	// Pool groups appear further down a chain: name them for the row.
+	for _, f := range flows {
+		for _, tag := range f.Chains {
+			if worker := workers.resolve(tag); worker.pool {
+				names[tag] = worker.label
+			}
 		}
 	}
 	rows := make([]Connection, 0, len(flows))
@@ -197,11 +194,11 @@ func (c *Controller) connectionRows(ctx context.Context, p profile, flows []conn
 		row := f.project(names)
 		row.Exit = unresolved
 		if len(f.Chains) > 0 {
-			tag := f.Chains[0]
-			if exit, ok := exits[tag]; ok {
+			if exit, ok := exits[f.Chains[0]]; ok {
 				row.Exit = exit
 			}
-			row.PoolCurrent = poolNow[tag]
+			// Through a pool even when its server is not named.
+			row.Exit.ViaPool = slices.ContainsFunc(f.Chains[1:], func(hop string) bool { return workers.resolve(hop).pool })
 		}
 		rows = append(rows, row)
 	}

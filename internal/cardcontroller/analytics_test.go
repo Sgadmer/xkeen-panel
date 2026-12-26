@@ -282,6 +282,18 @@ func TestAnalyticsRealMihomoCollectorPriorityExceptionsAndNoDirectFallback(t *te
 			response.Body.Close()
 		}
 	}
+	// The core opens its port a moment before it starts routing. Wait on an
+	// ordinary site only, so a wrong route of a collector still fails below.
+	for until := time.Now().Add(5 * time.Second); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+		response, err := client.Get("http://ordinary.fixture:" + portOf(destination.Listener.Addr()) + "/")
+		if err == nil {
+			response.Body.Close()
+			if response.StatusCode == 204 {
+				break
+			}
+		}
+	}
+	directHits.Store(0)
 	for _, host := range append(xkeen.AnalyticsHosts(), "collector.anthropic.fixture") {
 		check(host, true)
 	}

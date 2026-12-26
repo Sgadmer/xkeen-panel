@@ -102,7 +102,7 @@ func (c *Controller) recordPoolChoices(workers []poolWorker, observed, selected 
 		if c.silent.has(prev.member) && w.pool == allPoolID {
 			reason = "unavailable"
 		}
-		if c.poolExit.switched[w.key()] {
+		if c.exitState(w).switched[w.key()] {
 			reason = "proxy_unavailable"
 		}
 		r.record(trafficlog.Entry{

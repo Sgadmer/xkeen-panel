@@ -40,7 +40,7 @@ func (c *Controller) ProbeServiceRoutes(ctx context.Context, checkURL string) []
 	routes := map[string]*ServiceRouteHealth{}
 	order := []string{}
 	add := func(endpoint, label string, pool bool) {
-		if !strings.HasPrefix(endpoint, nodePrefix) || endpoint == skip || !isLeaf(live[endpoint]) {
+		if !strings.HasPrefix(endpoint, nodePrefix) || endpoint == skip || !p.routeEndpoint(endpoint, live) {
 			return
 		}
 		route := routes[endpoint]
@@ -56,11 +56,6 @@ func (c *Controller) ProbeServiceRoutes(ctx context.Context, checkURL string) []
 			continue
 		}
 		endpoint := live[cardPrefix+service].Now
-		if strings.HasPrefix(endpoint, ispFallbackPrefix) && len(live[endpoint].All) == 2 {
-			// Always test the ISP leg so that a healthy reserve cannot mask
-			// a broken relay. The ordinary pool checks cover the first hop.
-			endpoint = live[endpoint].All[0]
-		}
 		label := serviceTitle(service)
 		if strings.HasPrefix(endpoint, ispNodePrefix) {
 			// Only the independent first-hop check is allowed to schedule

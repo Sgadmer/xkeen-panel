@@ -26,6 +26,14 @@ const (
 	defaultProbeEvery = "5m"
 )
 
+// PoolProbeURL and PoolProbeIntervalSeconds are what a pool group in the
+// core checks its members with: the same file and interval as before, so the
+// numbers mean what they meant.
+const (
+	PoolProbeURL             = defaultProbeURL
+	PoolProbeIntervalSeconds = 300
+)
+
 // BuildPoolOutbounds renders one outbound per server, tagged <selector><N>.
 //
 // The template is the outbound being replaced: its streamSettings.sockopt is

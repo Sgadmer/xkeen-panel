@@ -2,7 +2,7 @@ import { IconBrain, IconChartDots, IconWorld } from '@tabler/icons-react'
 import { cn } from '@/lib/utils'
 
 const brands = new Set([
-    'amazon', 'claude', 'discord', 'disney', 'facebook', 'github', 'google', 'hbo',
+    'amazon', 'claude', 'discord', 'disney', 'facebook', 'github', 'google', 'googleai', 'hbo',
     'hulu', 'instagram', 'line', 'netflix', 'openai', 'playstation', 'primevideo',
     'spotify', 'steam', 'telegram', 'twitch', 'twitter', 'whatsapp', 'xbox', 'youtube',
 ])
@@ -16,7 +16,7 @@ export function ServiceLogo({ id, className }: { id: string; className?: string 
     }
 
     const classes = cn('block shrink-0 object-contain', className, id === 'line' && 'max-sm:size-10')
-    const path = '/service-logos/' + id
+    const path = '/service-logos/' + (id === 'googleai' ? 'google' : id)
     if (lightArtwork.has(id)) {
         return <>
             <img alt='' className={cn(classes, 'dark:hidden')} src={path + '.svg'} />

@@ -186,11 +186,11 @@ var importSections = []struct {
 }{
 	{"custom_services", "Свои сервисы", false},
 	{"exclusions", "Исключения", false},
-	{"routing_mode", "Защищённый режим", false},
-	{"kill_switch", "Kill switch", false},
+	{"routing_mode", "Неопознанный трафик", false},
+	{"kill_switch", "Защита при сбое", false},
 	{"dns", "DNS ядра", false},
 	{"routes", "Маршруты карточек", false},
-	{"weak_kill_switch", "Выключение kill switch", true},
+	{"weak_kill_switch", "Выключение защиты при сбое", true},
 	{"weak_routing_mode", "Режим «только по списку блокировок»", true},
 	{"weak_routes", "Маршрут «Напрямую»", true},
 }
@@ -266,10 +266,6 @@ func (c *Controller) planImport(p profile, dataDir string, file Portable) ([]imp
 	var steps []importStep
 	skipped := map[string][]string{}
 	skip := func(section, text string) { skipped[section] = append(skipped[section], text) }
-	policy, err := readKillSwitch(p.doc)
-	if err != nil {
-		return nil, nil, err
-	}
 
 	// The owner's cards come first: the settings below may refer to them.
 	existing := map[string]xkeen.CustomService{}
@@ -390,7 +386,7 @@ func (c *Controller) planImport(p profile, dataDir string, file Portable) ([]imp
 	switch file.RoutingMode {
 	case "protected":
 		if mode != "protected" {
-			steps = append(steps, importStep{"routing_mode", "Включить защищённый режим: неопознанный трафик пойдёт через VPN", func(ctx context.Context) error {
+			steps = append(steps, importStep{"routing_mode", "Неопознанный трафик: всё через VPN", func(ctx context.Context) error {
 				_, err := c.SetProtectedRouting(ctx)
 				return err
 			}})
@@ -405,63 +401,15 @@ func (c *Controller) planImport(p profile, dataDir string, file Portable) ([]imp
 		}
 	}
 
+	// Strict routing: protection is always on, so an imported file can not
+	// switch it off. Older files that did are reported, never applied.
 	if file.KillSwitch != nil {
-		wanted := KillSwitch{Enabled: file.KillSwitch.Enabled, Services: map[string]string{}}
-		if wanted.Enabled != policy.Enabled {
-			enabled := wanted.Enabled
-			if enabled {
-				steps = append(steps, importStep{"kill_switch", "Включить общий kill switch", func(ctx context.Context) error {
-					_, err := c.SetKillSwitch(ctx, &enabled, "", "")
-					return err
-				}})
-			} else {
-				steps = append(steps, importStep{"weak_kill_switch", "Выключить общий kill switch", func(ctx context.Context) error {
-					_, err := c.SetKillSwitch(ctx, &enabled, "", "")
-					return err
-				}})
-			}
+		weakened := !file.KillSwitch.Enabled
+		for _, mode := range file.KillSwitch.Cards {
+			weakened = weakened || mode == "off"
 		}
-		keys := make([]string, 0, len(file.KillSwitch.Cards))
-		for key := range file.KillSwitch.Cards {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
-			mode := file.KillSwitch.Cards[key]
-			if mode != "on" && mode != "off" && mode != "inherit" {
-				skip("kill_switch", fmt.Sprintf("%s: неизвестный режим", shortText(key)))
-				continue
-			}
-			id, name, found := cardOfKey(key)
-			created := strings.HasPrefix(key, customKeyPrefix) && planned[strings.ToLower(strings.TrimPrefix(key, customKeyPrefix))]
-			if !found && !created {
-				skip("kill_switch", fmt.Sprintf("карточки «%s» здесь нет", shortText(name)))
-				continue
-			}
-			currentMode := "on"
-			if found && policy.Services[id] != "" {
-				currentMode = policy.Services[id]
-			}
-			if found && currentMode == mode {
-				continue
-			}
-			// Whether the card is still protected is judged with the general
-			// switch as this very file leaves it.
-			protected := mode == "on" || mode == "inherit" && wanted.Enabled
-			section := "kill_switch"
-			if !protected {
-				section = "weak_kill_switch"
-			}
-			label := map[string]string{"on": "всегда включён", "off": "всегда выключен", "inherit": "как в настройках"}[mode]
-			key, mode := key, mode
-			steps = append(steps, importStep{section, fmt.Sprintf("Kill switch · %s: %s", name, label), func(ctx context.Context) error {
-				id, _, found := cardOfKey(key)
-				if !found {
-					return errors.New("карточка не найдена")
-				}
-				_, err := c.SetKillSwitch(ctx, nil, id, mode)
-				return err
-			}})
+		if weakened {
+			skip("kill_switch", "в файле выключена защита при сбое VPN: здесь она работает всегда, эта настройка не переносится")
 		}
 	}
 

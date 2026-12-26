@@ -176,7 +176,7 @@ function MultiPoolList({ initialId, probes }: { initialId: string | null; probes
                 const countryText = item.countries?.length ? item.countries.map(countryLabel).join(', ') : 'Все разрешённые страны'
                 return <CatalogProbeRow key={item.id} name={item.name} probes={probes}
                     group={poolGroup(pools.data?.scopes?.find(scope => scope.id === item.id))}
-                    hint={[active === item.id && 'Для остальных сайтов', item.include_filtered !== false && (selected?.length ? selected.join(', ') : 'Все источники'), item.include_filtered !== false && countryText,
+                    hint={[active === item.id && 'Для неопознанного трафика', item.include_filtered !== false && (selected?.length ? selected.join(', ') : 'Все источники'), item.include_filtered !== false && countryText,
                         !!item.members?.length && `Конфигов вручную: ${item.members.length}`,
                         memberSummary(item)].filter(Boolean).join(' · ')}
                     onEdit={() => { setNotice(''); setEdit(item.id) }} />
@@ -259,7 +259,7 @@ function MultiPoolEditor({ pool, sources, active, onBack, onDone, probes }: {
         },
         onSuccess: async (_, kind) => {
             await invalidateServerData(qc)
-            onDone({ save: 'Мультипул сохранён.', delete: 'Мультипул удалён.', pin: 'Остальные сайты идут через этот мультипул.', auto: 'Включён общий автовыбор.' }[kind])
+            onDone({ save: 'Мультипул сохранён.', delete: 'Мультипул удалён.', pin: 'Неопознанный трафик идут через этот мультипул.', auto: 'Включён общий автовыбор.' }[kind])
         },
     })
     return <>
@@ -342,9 +342,9 @@ function MultiPoolEditor({ pool, sources, active, onBack, onDone, probes }: {
             <Row label={action.isPending && action.variables === 'save' ? 'Сохраняем…' : 'Сохранить мультипул'} tone='tint'
                 disabled={!valid || !dirty || action.isPending || !servers.data || !settings.data} onClick={() => action.mutate('save')} />
         </Group>
-        {pool && <Group title='Остальные сайты'>
-            <Row label={active ? 'Вернуть общий автовыбор' : 'Пустить остальные сайты через этот пул'}
-                hint={pool.member_count ? (active ? 'Остальные сайты уже идут через этот пул.' : 'Для сервисов со своим маршрутом сохраняется их выбор.')
+        {pool && <Group title='Неопознанный трафик'>
+            <Row label={active ? 'Вернуть общий автовыбор' : 'Пустить неопознанный трафик через этот пул'}
+                hint={pool.member_count ? (active ? 'Неопознанный трафик уже идёт через этот пул.' : 'Для сервисов со своим маршрутом сохраняется их выбор.')
                     : 'Подходящих VPN-серверов нет. Трафик, назначенный этому пулу, блокируется.'}
                 tone='tint' disabled={dirty || action.isPending || (!active && !pool.member_count)} onClick={() => action.mutate(active ? 'auto' : 'pin')} />
         </Group>}

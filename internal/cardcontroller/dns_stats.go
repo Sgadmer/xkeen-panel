@@ -8,7 +8,8 @@ import (
 	"xkeen-panel/internal/landns"
 )
 
-// Bounded counters, never a list of client names or visited domains.
+// Bounded counters. Recent names live only in the in-memory journal
+// (dns_journal.go), which never holds client addresses.
 type dnsCounts struct {
 	Cached    uint64 `json:"cached"`
 	Busy      uint64 `json:"busy"`

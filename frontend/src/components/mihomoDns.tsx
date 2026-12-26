@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Group, Row } from '@/components/ios'
+import { DnsJournal } from '@/components/dnsJournal'
 import { ProtectionWarning } from '@/components/protectionWarning'
 import { ApiError, api } from '@/lib/api'
 
@@ -10,6 +11,7 @@ type Dns = {
         load?: { active: number; peak: number; idle_tcp: number; waiting: number; vpn: number; proxy: number; local: number }
         counts?: { cached: number; busy: number; tcp_full: number; timeout: number; invalid: number; servfail: number; other_code: number; slow: number; no_route: number; upstream: number }
     }
+    fake?: { available: boolean; enabled: boolean; active: boolean }
     mode: 'router' | 'secure'
     preset?: string
     servers?: string[]
@@ -53,6 +55,10 @@ export function MihomoDns() {
             if (error instanceof ApiError) void client.invalidateQueries({ queryKey: key })
         },
     })
+    const addresses = useMutation({
+        mutationFn: (enabled: boolean) => api.put<Dns>(`${path}/service-addresses`, { enabled }),
+        onSuccess: next => client.setQueryData(key, next),
+    })
     if (!data) return <Group title='DNS ядра Mihomo'><Row label={query.isPending ? 'Читаем настройки…' : 'Не удалось прочитать настройки DNS'} hint={query.error?.message} /></Group>
     const lan = data.lan && <Group title='DNS домашней сети'
         footer='Показаны запросы, полученные службой с запуска панели. Приложения со своим зашифрованным DNS могут обращаться к другим серверам.'>
@@ -78,8 +84,16 @@ export function MihomoDns() {
         <Row label='Всего ошибок' detail={String(data.lan.failed)} hint='Если защищённый маршрут недоступен, запрос не повторяется напрямую.' />
         <Row label='Обновить счётчики' disabled={query.isFetching} onClick={() => void query.refetch()} tone='tint' />
     </Group>
+    const fast = data.fake && <Group title='Быстрое открытие сайтов'
+        footer='Устройство сразу получает служебный адрес 198.18.x.x, а настоящий ищет другой конец VPN или прокси. Без этого перед открытием сайта вопрос DNS сначала идёт через весь маршрут. Если служебный адрес недоступен, используется настоящий по тому же маршруту.'>
+        <Row label={addresses.isPending ? 'Применяем…' : data.fake.enabled ? 'Выключить' : 'Включить'} disabled={addresses.isPending} tone='tint'
+            detail={!data.fake.enabled ? 'Выключено' : data.fake.active ? 'Работает' : 'Ждёт ядро'}
+            onClick={() => addresses.mutate(!data.fake?.enabled)} />
+        {addresses.error && <p role='alert' className='py-3 text-sm text-destructive'>{addresses.error.message}</p>}
+    </Group>
+    const journal = data.lan && <DnsJournal />
     if (data.foreign) {
-        return <>{lan}<Group title='DNS ядра Mihomo' footer='Эти настройки пришли вместе с профилем Mihomo. Панель их показывает, но не меняет.'>
+        return <>{lan}{fast}{journal}<Group title='DNS ядра Mihomo' footer='Эти настройки пришли вместе с профилем Mihomo. Панель их показывает, но не меняет.'>
             <Row label='Свои настройки профиля' hint={(data.foreign_servers ?? []).join(', ') || 'Серверы DNS заданы в профиле.'} />
         </Group></>
     }
@@ -97,7 +111,7 @@ export function MihomoDns() {
         else save.mutate(wanted)
     }
 
-    return <>{lan}<Group title='DNS ядра Mihomo' footer='Эта настройка определяет, как само ядро находит серверы профиля и сайты. DNS устройств домашней сети настраивается отдельно.'>
+    return <>{lan}{fast}{journal}<Group title='DNS ядра Mihomo' footer='Эта настройка определяет, как само ядро находит серверы профиля и сайты. DNS устройств домашней сети настраивается отдельно.'>
         <fieldset disabled={save.isPending} className='divide-y divide-white/10' aria-label='DNS ядра'>
             <label className='flex min-h-16 cursor-pointer items-center gap-3 py-3'>
                 <input type='radio' name='core-dns' checked={!secure} onChange={() => setSecure(false)} className='size-5 shrink-0 accent-indigo-500' />

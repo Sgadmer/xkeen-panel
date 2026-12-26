@@ -110,13 +110,27 @@ func TestMihomoSelectionFollowsReissuedServer(t *testing.T) {
 	if card := claude(); card.Target != from || card.Blocked {
 		t.Fatalf("card lost its restored server: %+v", card)
 	}
-	// The replaced worker had no open connection, so nothing waits for it; the
-	// worker of the current choice is the one that stays.
+	// A single server is the core's own proxy: no helper process is kept
+	// for either issue, and nothing waits to be retired.
 	c.mu.Lock()
-	waiting, current, pending := len(c.retired), c.liveWorkers[from], len(c.pending)
+	waiting, pending := len(c.retired), len(c.pending)
 	c.mu.Unlock()
-	if waiting != 0 || !current || pending != 0 {
-		t.Fatalf("after a reissue: %d retired workers, current kept=%v, %d pending", waiting, current, pending)
+	if waiting != 0 || pending != 0 {
+		t.Fatalf("after a reissue: %d retired workers, %d pending", waiting, pending)
+	}
+	saved, err := c.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct := false
+	for _, raw := range list(saved.doc["proxies"]) {
+		node := object(raw)
+		if str(node["name"]) == nodePrefix+from {
+			direct = node["type"] == "vless" && node["server"] == "127.0.0.1" && node["port"] == 9989 && node["uuid"] == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+		}
+	}
+	if !direct {
+		t.Fatal("the card does not reach the restored server directly")
 	}
 }
 

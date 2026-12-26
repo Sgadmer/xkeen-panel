@@ -191,7 +191,7 @@ func (api coreAPI) checkExitSocketsClosed(ctx context.Context) error {
 		return err
 	}
 	for _, flow := range active.Connections {
-		if slices.ContainsFunc(flow.Chains, func(s string) bool {
+		if !deviceFlow(flow.Chains) && slices.ContainsFunc(flow.Chains, func(s string) bool {
 			return strings.HasPrefix(s, ispNodePrefix) || strings.HasPrefix(s, ispFallbackPrefix)
 		}) {
 			return errors.New("ядро ещё завершает соединения с прежним прокси")

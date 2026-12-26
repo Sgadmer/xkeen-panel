@@ -85,13 +85,16 @@ func (s ISPSettings) public() ExitProxyView {
 }
 
 type ExitProxyPatch struct {
-	Protocol           *string           `json:"protocol"`
-	Host               *string           `json:"host"`
-	Port               *int              `json:"port"`
-	Username           *string           `json:"username"`
-	Password           *string           `json:"password"`
-	AllTraffic         *bool             `json:"all_traffic"`
-	KillSwitch         *bool             `json:"kill_switch"`
+	Protocol   *string `json:"protocol"`
+	Host       *string `json:"host"`
+	Port       *int    `json:"port"`
+	Username   *string `json:"username"`
+	Password   *string `json:"password"`
+	AllTraffic *bool   `json:"all_traffic"`
+	KillSwitch *bool   `json:"kill_switch"`
+	// LeavePause: the owner asked to move these cards to the VPN alone while
+	// the others wait for a proxy.
+	LeavePause         bool              `json:"leave_pause"`
 	ServiceScope       string            `json:"service_scope"`
 	Services           map[string]bool   `json:"services"`
 	ServiceModes       map[string]string `json:"service_modes"`
@@ -123,13 +126,8 @@ func readISPSettings(doc map[string]interface{}) (ISPSettings, error) {
 	s := ISPSettings{Protocol: "socks5", Port: 10000, DefaultServices: true, KillSwitch: true, Services: map[string]bool{}}
 	raw, exists := doc[ispKey]
 	if !exists {
-		policy, err := readKillSwitch(doc)
-		if err != nil {
-			return s, err
-		}
-		s.KillSwitch = policy.Enabled
 		for _, item := range list(doc["proxies"]) {
-			if strings.HasPrefix(str(object(item)["name"]), ispNodePrefix) {
+			if name := str(object(item)["name"]); strings.HasPrefix(name, ispNodePrefix) && !strings.HasPrefix(name, deviceNode) {
 				return s, errors.New("отсутствуют настройки действующего выходного прокси")
 			}
 		}
@@ -177,13 +175,9 @@ func readISPSettings(doc map[string]interface{}) (ISPSettings, error) {
 	if err := s.readModeFields(m); err != nil {
 		return s, err
 	}
-	if _, hasGlobal := doc[killSwitchKey]; hasGlobal && s.Configured() {
-		policy, err := readKillSwitch(doc)
-		if err != nil {
-			return s, err
-		}
-		s.KillSwitch = policy.Enabled
-	}
+	// Strict routing: a VPN + proxy card never falls back to VPN only, and a
+	// proxy that disappeared without the owner's choice holds its cards.
+	s.KillSwitch = true
 	return s, nil
 }
 
@@ -193,6 +187,12 @@ func (s ISPSettings) patched(u ExitProxyPatch) (ISPSettings, error) {
 			return s, errors.New("нет приостановленных подключений или одновременно изменены другие настройки")
 		}
 		return s.withoutProxy(), nil
+	}
+	if u.LeavePause {
+		if !reflect.DeepEqual(u, ExitProxyPatch{ServiceModes: u.ServiceModes, LeavePause: true}) {
+			return s, errors.New("выберите только карточки, которые перейдут на VPN")
+		}
+		return s.leavePause(u.ServiceModes)
 	}
 	if u.ServiceModes != nil {
 		if len(u.ServiceModes) == 0 || !reflect.DeepEqual(u, ExitProxyPatch{ServiceModes: u.ServiceModes}) {

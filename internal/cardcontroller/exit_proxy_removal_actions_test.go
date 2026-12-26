@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 	"xkeen-panel/internal/models"
@@ -115,7 +116,8 @@ func TestExitRemovalRejectsInvalidConfirmation(t *testing.T) {
 }
 
 func TestExitRemovalFailedSwapRetainsSelection(t *testing.T) {
-	for _, strict := range []bool{true, false} {
+	// Strict routing: a "VPN reserve" profile can no longer exist.
+	for _, strict := range []bool{true} {
 		t.Run(map[bool]string{true: "strict", false: "vpn_reserve"}[strict], func(t *testing.T) {
 			c, before, next := exitRemovalFixture(t, strict)
 			library := removalLibraryBytes(t, c)
@@ -239,5 +241,23 @@ func TestExitRemovalSwapPreservesRoutes(t *testing.T) {
 	again, err := reopened.ExitProxyCards()
 	if err != nil || !reflect.DeepEqual(again, view) {
 		t.Fatal("selection did not survive reopening", err)
+	}
+}
+
+// The probe goes through the server in use now. If that one does not suit the
+// new proxy but another was found for it, the replacement goes on.
+func TestExitRemovalSwapUsesServerFoundForNewProxy(t *testing.T) {
+	c, before, next := exitRemovalFixture(t, true)
+	mockRemovalCore(t, c)
+	c.probeSwitch = func(context.Context, profile, ISPSettings) (ExitProxyObservation, error) {
+		return ExitProxyObservation{}, errExitProxyUnreachable
+	}
+	c.exitCandidate = poolExitSnapshot{
+		endpoint: xkeen.PoolExit{Protocol: "http", Host: "198.51.100.22", Port: 8080, Username: "fixture-next", Password: "fixture-next-password"},
+		cache:    map[string]exitVerdict{strings.Repeat("a", 64): {at: time.Now(), ok: true}},
+	}
+	view, err := c.DeleteExitProxyCardWithAction(t.Context(), before.isp.Generation, "active", true, false, "swap", next.ID)
+	if err != nil || view.ActiveID != next.ID || len(view.Cards) != 1 || view.Cards[0].LastCheck != nil {
+		t.Fatalf("replacement with a found server: %+v %v", view, err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -20,6 +21,7 @@ var groupNames = map[string]string{
 	"facebook": "Facebook", "netflix": "Netflix", "twitch": "Twitch", "disney": "Disney+",
 	"primevideo": "Prime Video", "amazon": "Amazon", "twitter": "X (Twitter)", "hulu": "Hulu",
 	"hbo": "HBO", "line": "LINE", "google": "Google", "ai": "AI",
+	googleAICard: "Google для AI",
 }
 
 func targetPart(rule string) ([]string, int) {
@@ -80,6 +82,49 @@ func ruleCondition(fields []string, target int) string {
 type cardEndpoint struct {
 	xkeen.CardProxy
 	name string
+	// node is set for a single server: the core's own proxy to it.
+	node map[string]interface{}
+	// members is set for a pool: the endpoint is then a select group of
+	// these server nodes, steered by the panel through the core's API.
+	members []poolMember
+	// listener is the panel's private entrance to this endpoint.
+	listener routeListener
+	// compat marks a pool's proxy twin: its group also holds REJECT, which
+	// the panel selects when no member works with the exit proxy.
+	compat bool
+}
+
+// poolMember is one server node of a pool group. Its name is the same as the
+// node of that server chosen alone, so a server used both ways is one node.
+type poolMember struct {
+	key      string
+	name     string
+	node     map[string]interface{}
+	listener routeListener
+}
+
+// poolGroup is the core group of a pool. It holds only server nodes: no
+// DIRECT, no other group, and no REJECT except at the end of a proxy twin. The core checks every member itself
+// (url/interval, never lazily) and the panel reads those results.
+func poolGroup(name string, members []poolMember) map[string]interface{} {
+	return poolGroupOf(cardEndpoint{name: name, members: members})
+}
+
+// poolGroupOf is the core group of a pool endpoint. A proxy twin also holds
+// REJECT: the panel selects it while no member is proven with the proxy.
+func poolGroupOf(peer cardEndpoint) map[string]interface{} {
+	name, members := peer.name, peer.members
+	names := make([]string, 0, len(members)+1)
+	for _, m := range members {
+		names = append(names, m.name)
+	}
+	if peer.compat {
+		names = append(names, "REJECT")
+	}
+	return map[string]interface{}{
+		"name": name, "type": "select", "proxies": names,
+		"url": poolProbeURL, "interval": poolGroupInterval, "lazy": false,
+	}
 }
 
 func failoverName(scope, route string) string {
@@ -151,7 +196,7 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 	if len(original) == 0 {
 		return nil, errors.New("исходные правила Mihomo отсутствуют")
 	}
-	clean := func(field, prefix string) ([]interface{}, error) {
+	clean := func(field string, prefixes ...string) ([]interface{}, error) {
 		out := []interface{}{}
 		for _, item := range list(p.doc[field]) {
 			name := str(object(item)["name"])
@@ -159,7 +204,7 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 				return nil, errors.New("неподдерживаемая группа или узел Mihomo")
 			}
 			if strings.HasPrefix(name, cardPrefix) || strings.HasPrefix(name, nodePrefix) {
-				if !owned || !strings.HasPrefix(name, prefix) {
+				if !owned || !slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(name, prefix) }) {
 					return nil, errors.New("конфликт имён карточек")
 				}
 				continue
@@ -168,7 +213,8 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		}
 		return out, nil
 	}
-	groups, err := clean("proxy-groups", cardPrefix)
+	// A pool is a group named like an endpoint; a server is a node.
+	groups, err := clean("proxy-groups", cardPrefix, nodePrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +225,7 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 	if err := protectNativeGroups(groups, nodes, policy.hasProtectedRoute(*p)); err != nil {
 		return nil, err
 	}
-	if err := filterISPAdapters(groups, p.isp.Configured()); err != nil {
+	if err := filterISPAdapters(groups, p.isp.Configured() || len(p.devices.Devices) > 0); err != nil {
 		return nil, err
 	}
 	native := map[string]bool{}
@@ -223,6 +269,16 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		}
 	}
 	used := map[string]bool{}
+	emitted := map[string]bool{} // server nodes already written
+	emit := func(name string, node map[string]interface{}) {
+		if emitted[name] {
+			return
+		}
+		emitted[name] = true
+		node = maps.Clone(node)
+		node["name"] = name
+		nodes = append(nodes, node)
+	}
 	adapter := func(key string) string {
 		if key == directTarget {
 			return "DIRECT"
@@ -233,7 +289,16 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		}
 		name := peer.name
 		if !used[key] {
-			nodes = append(nodes, map[string]interface{}{"name": name, "type": "vless", "server": "127.0.0.1", "port": peer.Port, "uuid": peer.UUID, "network": "tcp", "tls": true, "servername": peer.ServerName, "fingerprint": peer.Fingerprint, "udp": true})
+			if len(peer.members) > 0 {
+				for _, m := range peer.members {
+					emit(m.name, m.node)
+				}
+				groups = append(groups, poolGroupOf(peer))
+			} else if peer.node != nil {
+				emit(name, peer.node)
+			} else {
+				nodes = append(nodes, map[string]interface{}{"name": name, "type": "vless", "server": "127.0.0.1", "port": peer.Port, "uuid": peer.UUID, "network": "tcp", "tls": true, "servername": peer.ServerName, "fingerprint": peer.Fingerprint, "udp": true})
+			}
 			used[key] = true
 		}
 		return name
@@ -265,10 +330,6 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		}
 		return name
 	}
-	probeURL := p.probeURL
-	if probeURL == "" {
-		probeURL = "https://www.gstatic.com/generate_204"
-	}
 	var ispErr error
 	routeFor := func(scope, route string, protected bool) string {
 		if p.ispCovers(scope) {
@@ -292,37 +353,30 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 				// already been verified and the matching terminal still rejects.
 				return route
 			}
+			// A pool reaches the proxy through its twin, which picks only
+			// servers proven to work with the proxy (see compatPoolID).
+			if base, pool := strings.CutPrefix(route, nodePrefix); pool && validHash(base) && p.ownPool(base) != nil {
+				if _, twin := peers[compatPoolID(base)]; twin {
+					route = adapter(compatPoolID(base))
+					if !verifiedISPDialer(route, groups, nodes, map[string]bool{}) {
+						ispErr = errors.New("пул «Совместимые с прокси» не гарантирует первый переход через VPN")
+						return "REJECT"
+					}
+				}
+			}
 			node := p.ispAdapter(route)
 			name := str(node["name"])
 			if !used[name] {
 				nodes = append(nodes, node)
 				used[name] = true
 			}
-			if p.strictExit(scope, policy) {
-				return name
-			}
-			reserve := ispTag(ispFallbackPrefix, name, route)
-			if _, exists := expected[reserve]; !exists {
-				groups = append(groups, map[string]interface{}{"name": reserve, "type": "fallback", "proxies": []string{name, route}, "url": probeURL, "interval": 30, "timeout": 5000, "lazy": false})
-				expected[reserve] = name
-			}
-			return reserve
+			// Strict routing: VPN + proxy has no "VPN only" reserve group.
+			// If the proxy or the VPN fails, the card's requests are rejected.
+			return name
 		}
-		if protected || route == "DIRECT" {
-			return route
-		}
-		if route == "REJECT" {
-			return "DIRECT"
-		}
-		if manualBlocks[route] {
-			return route
-		}
-		name := failoverName(scope, route)
-		if _, exists := expected[name]; !exists {
-			groups = append(groups, map[string]interface{}{"name": name, "type": "fallback", "proxies": []string{route, "DIRECT"}, "url": probeURL, "interval": 60, "timeout": 5000, "lazy": false})
-			expected[name] = route
-		}
-		return name
+		// Strict routing: the chosen route is used as is. There is no health
+		// fallback to DIRECT and a REJECT is never turned into DIRECT.
+		return route
 	}
 	defaultTarget, _ := nativeDefault(*p, nil)
 	if key := p.assigned[defaultID]; key != "" {
@@ -343,6 +397,12 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		kept := []interface{}{}
 		for _, item := range items {
 			in := object(item)
+			if strings.HasPrefix(str(in["name"]), serviceListenerPrefix) {
+				if !owned {
+					return nil, errors.New("конфликт имён служебных входов")
+				}
+				continue // rebuilt below for the endpoints in use
+			}
 			ownedID := ""
 			for id := range groupNames {
 				if str(in["name"]) == serviceInbound(id) {
@@ -626,6 +686,20 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 	}
 	groups = append(groups, map[string]any{"name": quicGuardGroup, "type": "select", "proxies": []string{"REJECT"}})
 	expected[quicGuardGroup] = "REJECT"
+	// The owner's IPv6 setting comes before everything: no card, exception or
+	// direct choice can carry internet IPv6 once it is refused.
+	if ipv6 := ipv6BlockRules(p.doc); len(ipv6) > 0 {
+		groups = append(groups, map[string]any{"name": ipv6GuardGroup, "type": "select", "proxies": []string{"REJECT"}})
+		expected[ipv6GuardGroup] = "REJECT"
+		rules = append(rules, ipv6...)
+	}
+	// An address of the service range that the core has no name for is stale.
+	if stale := fakeRules(p.doc); len(stale) > 0 {
+		groups = append(groups, map[string]any{"name": fakeGuardGroup, "type": "select", "proxies": []string{"REJECT"}})
+		expected[fakeGuardGroup] = "REJECT"
+		rules = append(rules, stale...)
+	}
+	applyFakeDNS(p.doc)
 	rules = append(rules, localDatagramRules(p.doc, terminal(false))...)
 	rules = append(rules, datagramGuards()...)
 	// An application explicitly using its own authenticated proxy retains the
@@ -698,7 +772,11 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		if err != nil {
 			return nil, err
 		}
+		if compiled, err = p.addDeviceRules(compiled, &groups, &nodes, expected, adapter); err != nil {
+			return nil, err
+		}
 		p.doc["proxies"], p.doc["proxy-groups"], p.doc["rules"] = nodes, groups, compiled
+		p.addRouteListeners(peers, used)
 		return expected, ispErr
 	}
 	if registry.Enabled {
@@ -797,11 +875,6 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 			rules = append(rules, strings.Join(parts, ","))
 			parts[end] = serviceTerminal(defaultID, true)
 			rules = append(rules, strings.Join(parts, ","))
-		} else if native[dst] && !policy.Enabled && !registry.Enabled {
-			parts[end] = routeFor("native", dst, false)
-			rules = append(rules, strings.Join(parts, ","))
-			parts[end] = terminal(false)
-			rules = append(rules, strings.Join(parts, ","))
 		}
 		rules = append(rules, r)
 		if native[dst] && policy.Enabled {
@@ -812,15 +885,54 @@ func render(p *profile, services []xkeen.ServiceRouteView, peers map[string]card
 		}
 	}
 	if defaultKey != "" && !found {
-		return nil, errors.New("в профиле нет правила MATCH для остальных сайтов")
+		return nil, errors.New("в профиле нет правила MATCH для неопознанного трафика")
 	}
 	p.doc[stateKey] = p.assigned
 	compiled, err := connectionRules(rules)
 	if err != nil {
 		return nil, err
 	}
+	if compiled, err = p.addDeviceRules(compiled, &groups, &nodes, expected, adapter); err != nil {
+		return nil, err
+	}
 	p.doc["proxies"], p.doc["proxy-groups"], p.doc["rules"] = nodes, groups, compiled
+	p.addRouteListeners(peers, used)
 	return expected, ispErr
+}
+
+// addRouteListeners gives every endpoint node in use its private entrance.
+func (p *profile) addRouteListeners(peers map[string]cardEndpoint, used map[string]bool) {
+	keys := make([]string, 0, len(peers))
+	for key := range peers {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	listeners := list(p.doc["listeners"])
+	added := false
+	written := map[string]bool{}
+	add := func(l routeListener, node string) {
+		if l.Port == 0 || l.Node != node || written[l.Name] {
+			return
+		}
+		written[l.Name] = true
+		listeners = append(listeners, l.entry())
+		added = true
+	}
+	for _, key := range keys {
+		peer := peers[key]
+		if !used[key] {
+			continue
+		}
+		add(peer.listener, peer.name)
+		// Every member of a pool gets its own entrance too: the panel
+		// checks the members one by one, each through its own server.
+		for _, m := range peer.members {
+			add(m.listener, m.name)
+		}
+	}
+	if added || p.doc["listeners"] != nil {
+		p.doc["listeners"] = listeners
+	}
 }
 
 // drainChanged samples established connections once for the whole transaction.
@@ -907,6 +1019,9 @@ func (c *Controller) drainChanged(ctx context.Context, p profile, changes map[st
 		}
 	}
 	for _, flow := range snapshot.Connections {
+		if deviceFlow(flow.Chains) {
+			continue // follows the device's own proxy, not the cards
+		}
 		id := inbounds[flow.Metadata.InboundName]
 		if id == "" {
 			for _, name := range []string{flow.Metadata.SniffHost, flow.Metadata.Host} {
@@ -959,12 +1074,6 @@ func (c *Controller) drainChanged(ctx context.Context, p profile, changes map[st
 		hadISP := slices.ContainsFunc(flow.Chains, func(tag string) bool { return strings.HasPrefix(tag, ispNodePrefix) })
 		wantsISP := strings.HasPrefix(want, ispNodePrefix) || strings.HasPrefix(want, ispFallbackPrefix)
 		if !changed || slices.Contains(flow.Chains, want) && (!hadISP || wantsISP) {
-			continue
-		}
-		// On the first reconciliation the policy classifier is checked again.
-		// Spare only flows that still belong to this exact card and crossed
-		// its verified old VPN endpoint. Never exempt DIRECT or a pending close.
-		if p.resumeFlows && !c.pending[id] && c.resumedPoolFlow(p, id, want, flow.Chains) {
 			continue
 		}
 		if previous := p.carried[id]; previous != "" && !slices.Contains(flow.Chains, "DIRECT") &&
@@ -1053,6 +1162,9 @@ func (c *Controller) drainObsoleteFallback(ctx context.Context, api coreAPI, exp
 		}
 	}
 	for _, flow := range snapshot.Connections {
+		if deviceFlow(flow.Chains) {
+			continue
+		}
 		stale, fromAuto, wentDirect := false, false, false
 		// A general fallback remains available for other destinations after
 		// a card becomes strict. Drain established direct fallback sockets for

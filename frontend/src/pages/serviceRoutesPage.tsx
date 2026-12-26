@@ -11,7 +11,7 @@ import { aiServiceIds, isAiService } from '@/lib/aiServiceGroup'
 import { ServiceLogo } from '@/components/serviceLogo'
 import { ServiceOrderControl, useServiceOrder } from '@/components/serviceOrder'
 import { PageTitle } from '@/components/ios'
-import { ServiceKillSwitch, serviceKillSwitch, useKillSwitch } from '@/components/killSwitch'
+import { CardStatus, cardStatus, type BlockReason } from '@/components/cardStatus'
 import { ServiceRoutePicker } from '@/components/serviceRoutePicker'
 import { ProbeStatus } from '@/components/serverProbe'
 import { useStreamLatency } from '@/hooks/useStreamLatency'
@@ -39,6 +39,8 @@ interface Service {
     target: string
     blocked: boolean
     exit_proxy_mode?: 'proxy' | 'vpn_fallback' | 'blocked'
+    block_reason?: BlockReason
+    block_detail?: string
     inherited_route?: InheritedRoute
     current_route?: {
         pool?: string
@@ -102,7 +104,7 @@ function InheritedRouteInfo({route, fresh}: {route: InheritedRoute; fresh: boole
     if (route.kind === 'conditional') {
         return <div>
             <h3 className='font-medium'>Когда используется VPN</h3>
-            <p className='mt-1 text-muted-foreground'>Роутер сверяет адрес со списком блокировок Re:filter. Если адрес есть в списке, запрос идёт через VPN остальных сайтов. Остальные адреса открываются напрямую. Ваши исключения тоже действуют.</p>
+            <p className='mt-1 text-muted-foreground'>Роутер сверяет адрес со списком блокировок Re:filter. Если адрес есть в списке, запрос идёт через VPN для неопознанного трафика. Остальные адреса открываются напрямую. Ваши исключения тоже действуют.</p>
         </div>
     }
     const groupPath = [route.group, ...route.via].filter(Boolean).join(' → ')
@@ -150,8 +152,8 @@ function useClaudeApiFirewall(enabled: boolean) {
     return { state, install }
 }
 
-function ServiceDetails({ service, selected, fresh, mihomo, firewall, protectionEnabled, onEdit, onDelete }: {
-    service: Service; selected?: ServiceTarget; fresh: boolean; mihomo: boolean; firewall: ReturnType<typeof useClaudeApiFirewall>; protectionEnabled?: boolean
+function ServiceDetails({ service, selected, fresh, mihomo, firewall, onEdit, onDelete }: {
+    service: Service; selected?: ServiceTarget; fresh: boolean; mihomo: boolean; firewall: ReturnType<typeof useClaudeApiFirewall>
     onEdit?: () => void; onDelete?: () => void
 }) {
     const claude = service.id === 'claude'
@@ -164,12 +166,12 @@ function ServiceDetails({ service, selected, fresh, mihomo, firewall, protection
     const providers = selected?.sources?.join(', ')
     const live = fresh && service.target !== 'direct' ? service.current_route : undefined
     const domains = [...(service.domains ?? []), ...(service.networks ?? [])]
-    if (!claude && !analytics && !proxy && !inherited && !domains.length) return null
-    const needsAttention = claude && (!!error || (!!state.data && !state.data.ready && protectionEnabled !== false))
+    if (!claude && !analytics && service.id !== 'googleai' && !proxy && !inherited && !domains.length) return null
+    const needsAttention = claude && (!!error || (!!state.data && !state.data.ready))
     return <>
         {needsAttention && <div className='mt-2 text-sm' role='status'>
             <p className='text-warning'>Фильтр API на роутере · {error ? 'ошибка проверки' : state.data?.available ? 'не активен' : 'недоступен'}</p>
-            {state.data?.available && !state.data.ready && protectionEnabled !== false && <button type='button' disabled={install.isPending}
+            {state.data?.available && !state.data.ready && <button type='button' disabled={install.isPending}
                 className='mt-2 min-h-11 rounded-xl px-3 font-semibold text-tint disabled:opacity-60'
                 onClick={() => install.mutate()}>{install.isPending ? 'Проверяем правила…' : (state.data.installed ? 'Восстановить фильтр API' : 'Включить фильтр API')}</button>}
             {state.data && !state.data.available && <p className='mt-1 text-muted-foreground'>Для включения фильтра нужна панель на роутере.</p>}
@@ -181,6 +183,11 @@ function ServiceDetails({ service, selected, fresh, mihomo, firewall, protection
                 <IconChevronDown aria-hidden className='size-4 shrink-0 transition-transform group-open/details:rotate-180' />
             </summary>
             <div className='space-y-4 pb-2'>
+                {service.id === 'googleai' && <div>
+                    <h3 className='font-medium'>Зачем отдельная карточка</h3>
+                    <p className='mt-1 text-muted-foreground'>Вход через Google, проверка «я не робот» и Firebase нужны многим AI-сервисам. Здесь они идут тем же путём, что и AI, поэтому сервис видит один адрес. Остальной Google живёт в своей карточке.</p>
+                    <p className='mt-1 text-muted-foreground'>Часть проверок «я не робот» загружается с www.google.com и www.gstatic.com. Это общие адреса Google, они идут по карточке Google.</p>
+                </div>}
                 {analytics && <div>
                     <h3 className='font-medium'>Общие служебные запросы</h3>
                     <p className='mt-1 text-muted-foreground'>Приложения отправляют сюда отчёты об ошибках, данные о работе и сигналы для проверки безопасности аккаунта. Эти адреса общие для разных приложений: выбранный маршрут действует для всех их запросов к адресам из этой карточки.</p>
@@ -292,11 +299,9 @@ export function ServiceRoutesPage() {
     const unassigned = needsMigration ? view.services.filter(service => !service.target) : []
     const autoCount = unassigned.filter(service => service.id !== 'steam').length
     const pendingService = change.isPending && change.variables !== 'auto-default' ? change.variables : undefined
-    const killSwitch = useKillSwitch(view?.scope === 'mihomo')
     const routesDown = useStatus().data?.routes_down ?? []
-    const claudeProtection = killSwitch.data && serviceKillSwitch(killSwitch.data, 'claude').enabled
     const firewall = useClaudeApiFirewall(!!view?.services.some(service => service.id === 'claude'))
-    const error = change.error ?? query.error ?? killSwitch.error ?? (mihomo ? exitProxy.query.error ?? exitProxy.change.error : null)
+    const error = change.error ?? query.error ?? (mihomo ? exitProxy.query.error ?? exitProxy.change.error : null)
     const scopes = useMultiPools(view?.scope === 'mihomo').data?.scopes
     const targets = view?.targets
     const defaultServiceTarget = mihomo ? view.default_service_target : undefined
@@ -317,6 +322,10 @@ export function ServiceRoutesPage() {
             && service.current_route?.kind !== 'reject' && service.current_route?.kind !== 'direct'
             ? view.active_exit : undefined
         const label = 'service-' + service.id
+        const direct = isDirectRoute(service)
+        const down = routesDown.includes(service.name)
+        // The status line below names a block or a direct route; here is only the server.
+        const located = query.isError || lost || !direct && !service.block_reason && !service.blocked && !down && service.current_route?.kind === 'server'
         return (
             <section key={service.id} className='min-w-0 rounded-card bg-card p-4' aria-labelledby={label}>
                 <div className='mb-3 flex items-center gap-3'>
@@ -348,21 +357,17 @@ export function ServiceRoutesPage() {
                         } else change.mutate({ service_id: service.id, target_id: targetId })
                     }}
                 />
-                <p className='mt-1 flex min-h-5 flex-wrap items-baseline gap-x-1 text-sm leading-5 text-muted-foreground'>
+                {(busy || located) && <p className='mt-1 flex min-h-5 flex-wrap items-baseline gap-x-1 text-sm leading-5 text-muted-foreground'>
                     {busy ? 'Меняем маршрут…' : <>
                         <span className='min-w-0 max-w-full text-pretty [overflow-wrap:anywhere]'>{summary}</span>
                         {proxy && <ProxyLabel label={proxy} inRoute />}
                     </>}
-                </p>
-                {!busy && notice.text && notice.service === service.id && <p role='status' className='mt-1 text-sm text-success'>{notice.text}</p>}
-                {!busy && routesDown.includes(service.name) && <p role='status' className='mt-1 text-sm text-destructive'>
-                    VPN этой карточки не отвечает{usesExit(service.id) ? ' · соединение через выходной прокси недоступно' : killSwitch.data ? serviceKillSwitch(killSwitch.data, service.id).enabled ? ' · kill switch не выпускает сервис напрямую' : ' · сервис идёт напрямую' : ''}
                 </p>}
-                {mihomo && <CardExitProxy controls={exitProxy} service={service} group={aiVpnIds}
-                    disabled={change.isPending} fresh={!query.isError && !!view.controller_ready} />}
-                {view.scope === 'mihomo' && <ServiceKillSwitch policy={killSwitch} id={service.id} name={service.name} direct={isDirectRoute(service)} />}
+                {!busy && notice.text && notice.service === service.id && <p role='status' className='mt-1 text-sm text-success'>{notice.text}</p>}
+                {mihomo && exitProxy.query.data ? <CardExitProxy controls={exitProxy} service={service} group={aiVpnIds} down={down}
+                    disabled={change.isPending} fresh={!query.isError && !!view.controller_ready} />
+                    : <CardStatus busy={busy} status={cardStatus(service, { direct, fresh: !query.isError && (!mihomo || !!view.controller_ready), down })} />}
                 <ServiceDetails service={service} selected={selected} fresh={!query.isError} mihomo={view.scope === 'mihomo'} firewall={firewall}
-                    protectionEnabled={claudeProtection}
                     onEdit={() => { setNotice(noNotice); setCustom(customDraft(service)) }} onDelete={() => { setNotice(noNotice); setRemoving({ id: service.id, name: service.name }) }} />
             </section>
         )
@@ -389,8 +394,8 @@ export function ServiceRoutesPage() {
             {view && (
                 <>
                     {mihomo ? <p className='px-1 text-sm text-muted-foreground'>
-                        Режим «Только VPN» отключает прокси для сервиса. Прямые исключения для сайтов, IP-адресов и портов действуют в обход VPN и прокси.{' '}
-                        <Link to='/settings/protection' className='text-tint'>Общая защита</Link>{' · '}
+                        Если VPN или прокси не отвечает, сервис не открывается, пока связь не вернётся: напрямую он не уходит. Адреса из ваших прямых исключений идут мимо VPN и прокси.{' '}
+                        <Link to='/settings/protection' className='text-tint'>Защита</Link>{' · '}
                         <Link to='/settings/exit-proxy' className='text-tint'>Выходной прокси</Link>{' · '}
                         <Link to='/settings/components#service-lists' className='text-tint'>Списки адресов сервисов</Link>
                     </p> : <div className='flex items-start gap-3 rounded-card bg-card p-4'>
@@ -421,7 +426,7 @@ export function ServiceRoutesPage() {
                         <header className='mb-4 px-1'>
                             <h2 id='ai-group-title' className='flex items-center gap-2 text-lg font-semibold'><IconShield aria-hidden className='size-5 text-tint' /> AI и аналитика</h2>
                             <p className='mt-2 max-w-5xl text-sm leading-relaxed text-foreground/90'>{aiExitCount === aiServiceIds.length
-                                ? 'Во всех четырёх карточках выбран выход через прокси. Текущий маршрут указан в каждой карточке.'
+                                ? 'Во всех карточках группы выбран выход через прокси. Текущий маршрут указан в каждой карточке.'
                                 : aiExitCount > 0 ? 'Выходной прокси включён у части карточек. Приложение и его аналитика могут выходить с разных IP.'
                                 : 'У приложения и его служебных запросов могут быть разные маршруты. Проверяйте выбор в каждой карточке.'}</p>
                             <details className='group/ai mt-1 max-w-5xl text-sm'>
@@ -437,7 +442,7 @@ export function ServiceRoutesPage() {
                             </details>
                             {notice.text && notice.service === 'ai-group' && <p role='status' className='mt-1 text-sm text-success'>{notice.text}</p>}
                         </header>
-                        <div className='grid gap-3 sm:grid-cols-2 2xl:grid-cols-4'>
+                        <div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5'>
                             {aiServiceIds.flatMap(id => { const service = view.services.find(item => item.id === id); return service ? [renderService(service)] : [] })}
                         </div>
                     </section>

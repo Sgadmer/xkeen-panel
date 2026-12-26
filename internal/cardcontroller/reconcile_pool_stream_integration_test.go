@@ -91,10 +91,10 @@ func checkPoolStream(t *testing.T, viaProxy bool) {
 			incoming = name + "-proxy"
 			local := freePort()
 			inbounds = append(inbounds, obj{"tag": incoming, "protocol": "http", "listen": "127.0.0.1", "port": local, "settings": obj{}})
-			outbounds = append(outbounds, obj{"tag": name + "-bridge", "protocol": "freedom", "settings": obj{"redirect": "127.0.0.1:" + strconv.Itoa(local)}})
+			outbounds = append(outbounds, obj{"tag": name + "-bridge", "protocol": "freedom", "settings": obj{"redirect": "127.0.0.1:" + strconv.Itoa(local), "finalRules": xrayLoopbackAllowed}})
 			rules = append(rules, obj{"type": "field", "network": "tcp", "inboundTag": []string{name}, "ip": []string{proxyHost + "/32"}, "port": proxyPort, "outboundTag": name + "-bridge"})
 		}
-		outbounds = append(outbounds, obj{"tag": name + "-local", "protocol": "freedom", "settings": obj{"redirect": origin.Listener.Addr().String()}})
+		outbounds = append(outbounds, obj{"tag": name + "-local", "protocol": "freedom", "settings": obj{"redirect": origin.Listener.Addr().String(), "finalRules": xrayLoopbackAllowed}})
 		rules = append(rules, obj{"type": "field", "network": "tcp", "inboundTag": []string{incoming}, "ip": []string{"127.0.0.1/32"}, "port": destPort, "outboundTag": name + "-local"})
 	}
 	start(xray, "local.json", obj{"inbounds": inbounds, "outbounds": outbounds, "routing": obj{"domainStrategy": "AsIs", "rules": rules}}, "run", "-config")
@@ -115,7 +115,6 @@ func checkPoolStream(t *testing.T, viaProxy bool) {
 	rt := xkeen.Runtime{Core: xkeen.CoreXray, CoreBin: xray, XrayConfDir: filepath.Join(dir, "configs")}
 	controller := func() *Controller {
 		c := New(path, dir, rt, func() []models.Server { return servers })
-		c.retireSweep = true // no timer may touch the fixture after cleanup
 		c.probeURL = "http://" + dest
 		c.validate = func(ctx context.Context, path string) error {
 			return exec.CommandContext(ctx, mihomo, "-t", "-d", dir, "-f", path).Run()
@@ -155,9 +154,19 @@ func checkPoolStream(t *testing.T, viaProxy bool) {
 		if strings.HasPrefix(endpoint, ispNodePrefix) != viaProxy {
 			t.Fatalf("wrong proxy mode on default route %q", endpoint)
 		}
-		id, ok := strings.CutPrefix(after.firstHop(endpoint), nodePrefix+allPoolID+"-")
+		// Behaviour change of 3.1: with the exit proxy the first hop is the
+		// pool's twin «Совместимые с прокси», not the pool itself.
+		want := nodePrefix + allPoolID
+		if viaProxy {
+			want = nodePrefix + compatPoolID(allPoolID)
+		}
+		group := after.firstHop(endpoint)
+		if group != want || !strings.EqualFold(live[group].Type, "selector") {
+			t.Fatalf("default route is not the pool group: %q", group)
+		}
+		id, ok := strings.CutPrefix(live[group].Now, nodePrefix)
 		if !ok || !validHash(id) {
-			t.Fatal("default route is not a pool worker")
+			t.Fatal("the pool group has no server selected")
 		}
 		return id, endpoint
 	}
@@ -193,7 +202,7 @@ func checkPoolStream(t *testing.T, viaProxy bool) {
 			return string(raw)
 		}
 	}
-	first, original := reconcile()
+	first, _ := reconcile()
 	stream := connect()
 	peer := stream()
 	if !strings.HasPrefix(peer, "first ") {
@@ -207,47 +216,39 @@ func checkPoolStream(t *testing.T, viaProxy bool) {
 		// automatic service defaults sharing the same worker as MATCH.
 		c = controller()
 	}
-	// Simulate four old workers still carrying open connections. Use the
-	// live stream as a witness for each slot. A retry must not need another
-	// manual probe, or carry a snapshot of a previous user selection.
-	for i := range maxRetired {
-		c.retire(fmt.Sprintf("%064x", i+1), original)
-	}
-	if got, _ := reconcile(); got != first || !c.PoolUpdatePending() || stream() != peer {
-		t.Fatal("busy pool did not preserve its active stream and mark a pending update")
-	}
-	prepare := c.prepare
-	c.prepare = func(xkeen.Runtime, string, models.Server) (xkeen.CardProxy, error) {
-		t.Fatal("prepared an extra worker while waiting for capacity")
-		return xkeen.CardProxy{}, nil
-	}
-	if err := c.RetryPoolUpdate(ctx); err != nil || !c.PoolUpdatePending() || stream() != peer {
-		t.Fatal("retried before a slot was free", err)
-	}
-	if err := c.Reconcile(ctx); err != nil || !c.PoolUpdatePending() {
-		t.Fatal("periodic refresh bypassed the capacity check", err)
-	}
-	c.prepare = prepare
-	delete(c.retired, fmt.Sprintf("%064x", 1))
-	if err := c.RetryPoolUpdate(ctx); err != nil || c.PoolUpdatePending() {
-		t.Fatal("release did not complete deferred update", err)
-	}
+	// The membership changes (limit one): the first server leaves the pool
+	// and the profile no longer contains it at all. The open stream keeps
+	// running through it to its end; nothing waits for it.
 	second, _ := reconcile()
-	if first == second {
-		t.Fatal("pool worker did not change")
+	after, err := c.read()
+	if err != nil {
+		t.Fatal(err)
 	}
-	fresh := connect()
-	if got := fresh(); !strings.HasPrefix(got, "second ") {
-		t.Fatal("new flow did not use replacement", got)
+	present := false
+	for _, raw := range list(after.doc["proxies"]) {
+		present = present || str(object(raw)["name"]) == nodePrefix+first
+	}
+	newFlow := "second "
+	if viaProxy {
+		// The twin searches wider than the pool's limit and changes its
+		// server only on the panel's chain check, never on a VPN ranking.
+		if second != first || !present {
+			t.Fatal("the twin followed the VPN ranking without a proxy check", second, present)
+		}
+		newFlow = "first "
+	} else if first == second || second != xkeen.ServiceTargetID(servers[1]) || present {
+		t.Fatal("the pool did not move to the new server", present)
 	}
 	if got := stream(); got != peer {
 		t.Fatalf("existing flow moved from %q to %q", peer, got)
 	}
-	if !c.retired[first].endpoints[original] || !c.liveWorkers[second] {
-		t.Fatal("old and new worker lifetimes not tracked")
+	fresh := connect()
+	if got := fresh(); !strings.HasPrefix(got, newFlow) {
+		t.Fatal("new flow did not use the expected server", got)
 	}
+	// A panel restart reconciles again and still leaves the stream alone.
 	c = controller()
-	if got, _ := reconcile(); got != second || !c.retired[first].endpoints[original] || stream() != peer {
+	if got, _ := reconcile(); got != second || stream() != peer {
 		t.Fatal("panel restart lost the old pool stream")
 	}
 }

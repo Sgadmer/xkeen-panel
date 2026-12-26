@@ -69,6 +69,9 @@ func CheckPoolExitPaths(ctx context.Context, rt Runtime, id string, port int, me
 	return measureExitBatch(ctx, bin, workerEnv(worker), out, exit, nil)
 }
 
+// Valid reports a public, literal proxy address with a supported protocol.
+func (e PoolExit) Valid() bool { return e.valid() }
+
 func (e PoolExit) valid() bool {
 	ip, err := netip.ParseAddr(e.Host)
 	return err == nil && ip.Zone() == "" && ip.IsGlobalUnicast() &&

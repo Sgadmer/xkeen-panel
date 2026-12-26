@@ -59,7 +59,7 @@ func (c *Controller) InspectRoute(ctx context.Context, host string) (RouteInspec
 	defer plan.close()
 	r := plan.first(h)
 	id := strings.TrimSuffix(strings.TrimPrefix(r.group, cardPrefix), "-inherited")
-	data := RouteInspection{Domain: h, Rule: r.description, Service: "Остальные сайты", Route: "Нет подтверждённого маршрута", DNS: "Нет защищённого обработчика", UDP: "Ограничение не подтверждено", Protection: "Не применяется"}
+	data := RouteInspection{Domain: h, Rule: r.description, Service: "Неопознанный трафик", Route: "Нет подтверждённого маршрута", DNS: "Нет защищённого обработчика", UDP: "Ограничение не подтверждено", Protection: "Не применяется"}
 	if knownCard(id) {
 		data.Service = serviceTitle(id)
 	}

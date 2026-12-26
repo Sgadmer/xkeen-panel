@@ -3,6 +3,7 @@ package landns
 import (
 	"context"
 	"crypto/rand"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,11 +40,17 @@ type Route struct {
 	Cache   *Cache
 	Kind    Kind
 	Key     string
+	Label   string // the card whose path the question takes, for the journal
 	Resolve func(context.Context, string, []byte) ([]byte, error)
 }
 type Policy struct {
-	Plan    func(string) Route
+	Plan func(string) Route
+	// PlanFor, when set, is used instead of Plan and also learns who asks.
+	PlanFor func(name string, client netip.Addr) Route
 	Observe func(Kind, Issue, time.Duration)
+	// Journal sees every answered question: its name, type and path.
+	// It never receives the client's address.
+	Journal func(name string, qtype uint16, route Route, issue Issue, elapsed time.Duration)
 }
 type capacity struct {
 	mu       sync.Mutex
@@ -73,12 +80,19 @@ func (s *Server) Load() Load {
 }
 func (s *Server) Done() <-chan struct{} { return s.ctx.Done() }
 
+func (s *Server) finish(q question, route Route, issue Issue, elapsed time.Duration) {
+	s.record(route.Kind, issue, elapsed)
+	if journal := s.policy.Journal; journal != nil {
+		journal(q.name, q.typ, Route{Kind: route.Kind, Key: route.Key, Label: route.Label}, issue, elapsed)
+	}
+}
+
 func (s *Server) record(k Kind, issue Issue, elapsed time.Duration) {
 	if observe := s.policy.Observe; observe != nil {
 		observe(k, issue, elapsed)
 	}
 }
-func (s *Server) reserve(name string) (route Route, admitted bool) {
+func (s *Server) reserve(name string, client ...netip.Addr) (route Route, admitted bool) {
 	// A failed profile compilation must not crash the management process.
 	defer func() {
 		if recover() != nil {
@@ -87,10 +101,18 @@ func (s *Server) reserve(name string) (route Route, admitted bool) {
 		}
 	}()
 	route.Resolve = s.resolve
-	if plan := s.policy.Plan; plan != nil {
+	plan := s.policy.Plan
+	if byClient := s.policy.PlanFor; byClient != nil {
+		var from netip.Addr
+		if len(client) > 0 {
+			from = client[0]
+		}
+		plan = func(name string) Route { return byClient(name, from) }
+	}
+	if plan != nil {
 		route = plan(name)
 		if route.Kind < Local || route.Kind > Proxy || route.Resolve == nil || route.Key == "" {
-			return Route{}, false
+			return Route{Label: route.Label}, false // the label only names the card for the journal
 		}
 	}
 	c := &s.limits
@@ -137,7 +159,7 @@ func (s *Server) release(route Route) {
 
 // Each class can queue one short burst without holding any shared seats.
 // Re-plan after waking. Never use a saved transport across a profile change.
-func (s *Server) wait(name string, route Route) (Route, bool) {
+func (s *Server) wait(name string, route Route, client ...netip.Addr) (Route, bool) {
 	k := route.Kind
 	c := &s.limits
 	c.mu.Lock()
@@ -157,7 +179,7 @@ func (s *Server) wait(name string, route Route) (Route, bool) {
 		}
 		changed := c.changed
 		c.mu.Unlock()
-		fresh, ok := s.reserve(name)
+		fresh, ok := s.reserve(name, client...)
 		if ok || fresh.Kind != k {
 			return fresh, ok
 		}

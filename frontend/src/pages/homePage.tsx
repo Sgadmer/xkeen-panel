@@ -7,6 +7,7 @@ import {
     IconWorld,
 } from '@tabler/icons-react'
 import { Group, IconTile, Row, Switch } from '@/components/ios'
+import { ConnectionRows, useOverview } from '@/components/connectionRows'
 import { useKillSwitch } from '@/components/killSwitch'
 import { useSetupState } from '@/pages/welcomePage'
 import { Logo } from '@/components/logo'
@@ -22,11 +23,11 @@ import {
     useSubscription,
     useUpdate,
 } from '@/hooks/usePanelData'
+import { useExitProxy } from '@/hooks/useExitProxy'
 import { useServerActions } from '@/hooks/useServerActions'
 import { ProbeStatus, ServerPing } from '@/components/serverProbe'
 import { useStreamLatency } from '@/hooks/useStreamLatency'
 import {
-    countryName,
     countryFlag,
     panelEvents,
     routesDownText,
@@ -54,6 +55,9 @@ export function HomePage() {
     const setup = useSetupState().data
     const killSwitch = useKillSwitch(status?.core === 'mihomo').data?.enabled
 
+    const overview = useOverview(status?.core === 'mihomo').data
+    const proxied = useExitProxy(status?.core === 'mihomo').query.data?.all_traffic
+
     const info = statusInfo(status, killSwitch)
     const routesDown = routesDownText(status)
     const usage = usageWarnings(sources)
@@ -72,19 +76,16 @@ export function HomePage() {
     const code = direct || blocked ? '' : node?.country || serverCountry(current)
     const source = pool?.source_name || ((!pool?.selection_kind || !['native', 'auto'].includes(pool.selection_kind)) ? current?.source_name : undefined)
     const awaitingMember = pool?.selection_kind === 'auto' && !pool.current_tag
-    const endpoint = direct ? 'Прямое подключение' : blocked ? 'Маршрут заблокирован' : awaitingMember ? 'Пул проверяет доступные узлы' : current?.name || node?.name || actualName
+    const endpoint = direct ? 'сейчас напрямую, без VPN' : blocked ? 'сейчас заблокировано' : awaitingMember ? 'ищем рабочий сервер' : current?.name || node?.name || actualName
     const mode = pool?.selection_kind ?? (isAuto ? 'auto' : 'manual')
     const route = mode === 'auto'
-        ? 'Автовыбор · ' + (scope ? scopeLabel(scope) : pool?.selection_name || 'Общий пул')
+        ? 'Автовыбор · пул «' + (scope ? scopeLabel(scope) : pool?.selection_name || 'Общий пул') + '»'
         : mode === 'replacement' ? 'Автоматическая замена · сервер той же страны'
         : mode === 'native' ? 'Группа провайдера · ' + (pool?.selection_name || 'По правилам подписки')
         : mode === 'profile' || !pool?.selection_kind && current?.protocol === 'xray-profile' ? 'Режим провайдера · ' +(pool?.selection_name || current?.name || '')
         : 'Сервер выбран вручную'
     const events = panelEvents(logs, 5)
-    // A server named after its country would otherwise be printed twice.
-    const place = countryName(code)
-    // Without a country the title is the server's name already.
-    const sameName = !place || !!endpoint && endpoint.replace(/[^\p{L}\p{N} ]/gu, '').trim().toLowerCase() === place.toLowerCase()
+    const server = direct || blocked || awaitingMember ? '' : current?.name || node?.name || actualName
     const probes = useStreamLatency(servers)
     const probeServer = !direct && !blocked && !awaitingMember ? current : undefined
 
@@ -131,33 +132,29 @@ export function HomePage() {
             <div className='grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start'>
                 <div className='flex flex-col gap-4'>
                     <section className='flex flex-col gap-3.5 rounded-card bg-card p-[18px]'>
-                        <div className='flex flex-wrap items-center gap-x-3.5 gap-y-1'>
-                            <div className='flex size-14 shrink-0 items-center justify-center rounded-2xl bg-white/8 text-[22px] font-bold tracking-[-0.5px]'>
-                                {countryFlag(code) || code || '—'}
+                        {overview?.main ? <ConnectionRows overview={overview} route={route} /> : <div className='flex items-start gap-x-3.5'>
+                            <div aria-hidden className='flex size-12 shrink-0 items-center justify-center rounded-2xl bg-white/8 text-[20px] font-bold'>
+                                {countryFlag(code) || code || <IconWorld className='size-6 text-muted-foreground' />}
                             </div>
-                            <div className='min-w-0 flex-[1_0_8rem]'>
-                                <div className='truncate text-[22px] font-bold tracking-[-0.26px]'>
-                                    {countryName(code) ||
-                                        endpoint ||
-                                        'Сервер не выбран'}
-                                </div>
-                                {!sameName && endpoint && <div className='truncate text-[15px] tracking-[-0.24px] text-muted-foreground'>{endpoint}</div>}
-                                {current?.description && <div className='truncate text-[13px] text-muted-foreground'>{current.description}</div>}
+                            <div className='min-w-0 flex-1'>
+                                <h2 className='text-[20px] font-bold tracking-[-0.26px]'>{selective ? 'Заблокированные сайты' : 'Неопознанный трафик'}</h2>
+                                <p className='mt-1 text-[15px] leading-snug [overflow-wrap:anywhere]'>{pool ? route + ' · ' : ''}{server
+                                    ? <>сейчас сервер <strong className='font-semibold'>«{server}»</strong></> : endpoint || 'сервер не выбран'}</p>
+                                {(source || probeServer) && <div className='mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1'>
+                                    <span className='min-w-0 text-[13px] text-muted-foreground [overflow-wrap:anywhere]'>{source && 'Подписка · ' + source}</span>
+                                    {probeServer && <ServerPing server={probeServer} probes={probes} disabled={pin.isPending || auto.isPending} />}
+                                </div>}
                             </div>
-                            {probeServer && <div className='ms-auto'>
-                                <ServerPing server={probeServer} probes={probes} disabled={pin.isPending || auto.isPending} />
-                            </div>}
-                        </div>
-                        <ProbeStatus probes={probes} showError={!!probeServer} />
+                        </div>}
+                        {!overview?.main && <ProbeStatus probes={probes} showError={!!probeServer} />}
                         {(info.detail || routesDown) && <div className='grid gap-1 border-t border-white/10 pt-2.5 text-[14px]'>
                             {info.detail && <p className={toneText[info.tone]}>{info.label}. {info.detail}</p>}
                             {routesDown && <p className='text-destructive'>{routesDown}</p>}
                         </div>}
-                        {!!pool && <div className='grid gap-1 border-t border-white/10 pt-2.5 text-[14px]'>
-                            <p className='break-words'><span className='text-muted-foreground'>{selective ? 'Адреса из Re:filter' : 'Остальные сайты'} · </span>{route}</p>
-                            {selective && <p className='text-muted-foreground'>После правил сервисов и исключений адреса из списка идут по выбранному маршруту. Остальные адреса открываются напрямую.</p>}
-                            {source && <p className='break-words'><span className='text-muted-foreground'>Подписка · </span>{source}</p>}
-                        </div>}
+                        <p className='border-t border-white/10 pt-2.5 text-[13px] text-muted-foreground'>{selective
+                            ? 'Через VPN идут адреса, заблокированные в России. Остальное, чего нет в карточках сервисов, открывается напрямую.'
+                            : overview?.main ? <>Неопознанный трафик идёт через {proxied ? 'сервер для прокси и прокси' : 'основной сервер'}. Маршруты сервисов выбираются в <Link to='/services' className='text-tint'>карточках</Link>.</>
+                            : 'Всё, чего нет в карточках сервисов и в исключениях.'}</p>
                         {isPool && (
                             <div className='flex min-h-11 items-center gap-3 border-t border-white/10 pt-2.5'>
                                 <div className='min-w-0 flex-1'>
@@ -220,7 +217,7 @@ export function HomePage() {
                             }
                             caption={
                                 devices
-                                    ? `через VPN · ${online} в сети`
+                                    ? `по правилам · ${online} в сети`
                                     : 'устройств'
                             }
                         />

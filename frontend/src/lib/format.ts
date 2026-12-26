@@ -121,8 +121,8 @@ export function statusInfo(s?: Status, killSwitch?: boolean): StatusInfo {
     if (s.core === 'mihomo' && !s.proxy_checked) {
         if (s.current_server === 'DIRECT') return s.selective
             ? { label: 'Re:filter напрямую', tone: 'warn', detail: 'Для адресов из Re:filter выбран прямой выход.' }
-            : { label: 'Напрямую', tone: 'idle', detail: 'Остальные сайты открываются без VPN.' }
-        if (s.current_server === 'REJECT') return { label: 'Заблокировано', tone: 'warn', detail: s.selective ? 'Адреса из Re:filter заблокированы.' : 'Остальные сайты заблокированы.' }
+            : { label: 'Напрямую', tone: 'idle', detail: 'Неопознанный трафик идёт без VPN.' }
+        if (s.current_server === 'REJECT') return { label: 'Заблокировано', tone: 'warn', detail: s.selective ? 'Адреса из Re:filter заблокированы.' : 'Неопознанный трафик заблокирован.' }
         return { label: 'Нет данных', tone: 'idle', detail: 'Ядро не подтвердило результат проверки VPN.' }
     }
     if (s.core === 'mihomo') {
@@ -147,8 +147,8 @@ export function statusInfo(s?: Status, killSwitch?: boolean): StatusInfo {
     if (s.searching) return { label: vpn + ' ищет сервер', tone: 'warn', detail: 'Сервер автовыбора не ответил — панель проверяет остальные серверы пула.' }
     const paused = s.held || killSwitch === true
     const detail = s.selective
-        ? paused ? 'Адреса из Re:filter не открываются: kill switch не выпускает их напрямую.' : undefined
-        : paused ? 'Интернет приостановлен: kill switch не выпускает трафик напрямую.'
+        ? paused ? 'Адреса из Re:filter не открываются: защита не выпускает их напрямую.' : undefined
+        : paused ? 'Интернет приостановлен: защита не выпускает трафик напрямую.'
             : killSwitch === false ? 'Трафик идёт напрямую, с домашнего адреса.' : undefined
     return { label: vpn + ' не работает', tone: 'bad', detail }
 }

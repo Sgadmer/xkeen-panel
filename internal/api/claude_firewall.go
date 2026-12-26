@@ -15,7 +15,7 @@ func (h *Handlers) HandleInstallClaudeFirewall(w http.ResponseWriter, r *http.Re
 	if h.Cards != nil {
 		required, err := h.Cards.ClaudeFirewallRequired()
 		if err != nil || !required {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "Для установки фильтра включите Kill switch для Claude."})
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "Фильтр не нужен: у карточки Claude ещё не выбран VPN."})
 			return
 		}
 	}
