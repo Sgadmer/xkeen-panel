@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/logo'
-import { PageBackdrop } from '@/components/pageBackdrop'
+import { QuietWorld } from '@/components/pageBackdrop'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { IconFingerprint } from '@tabler/icons-react'
@@ -76,7 +76,7 @@ export function LoginPage() {
 
     return (
         <div className='min-h-screen flex items-center justify-center p-4'>
-            <PageBackdrop className='-z-10' />
+            <QuietWorld />
             <div className='w-full max-w-md'>
                 <div className='mb-5 flex justify-center'>
                     <Logo size={56} />

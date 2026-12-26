@@ -48,10 +48,8 @@
     --sidebar-ring: oklch(0.705 0.015 286.067);
 }
 
-/* The panel's own look. Themes in src/themes override these names; a preview of
-   this one inside another theme needs its own copy, hence the second selector. */
-.dark,
-[data-theme='classic'] {
+/* The panel's own look. Themes in src/themes set these names anew. */
+.dark {
     /* Scroll bars and other parts the browser draws itself follow the theme. */
     color-scheme: dark;
     --background: #07061a;

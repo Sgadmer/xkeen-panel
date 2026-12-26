@@ -10,10 +10,9 @@ Copyright 2023 The Tektur Project Authors (https://www.github.com/hyvyys/Tektur)
 
 Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name "Playfair Display".
 
-## Forum
+## Fira Sans Extra Condensed
 
-Copyright (c) 2011, Denis Masharov <denis.masharov@gmail.com>,
-with Reserved Font Name "Forum".
+Copyright (c) 2012-2015, The Mozilla Foundation and Telefonica S.A.
 
 ## Comfortaa
 

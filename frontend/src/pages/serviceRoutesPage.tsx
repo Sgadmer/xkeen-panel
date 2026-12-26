@@ -375,7 +375,7 @@ export function ServiceRoutesPage() {
 
     return (
         <>
-            <div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-1'>
+            <div className='page-head flex flex-wrap items-center justify-between gap-x-4 gap-y-1'>
                 <PageTitle title='Сервисы' subtitle='Выберите в карточке, как сервис выходит в интернет.' />
                 {order.services.length > 1 && <ServiceOrderControl services={order.services.filter(service => !isAiService(service.id))} save={order.save} />}
             </div>

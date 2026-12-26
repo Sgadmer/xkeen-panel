@@ -11,6 +11,7 @@ import { ConnectionRows, useOverview } from '@/components/connectionRows'
 import { useKillSwitch } from '@/components/killSwitch'
 import { useSetupState } from '@/pages/welcomePage'
 import { Logo } from '@/components/logo'
+import { SceneVoice } from '@/components/themeScene'
 import { ProtectionSummary } from '@/components/protectionSummary'
 import {
     useDevices,
@@ -99,6 +100,8 @@ export function HomePage() {
 
     return (
         <>
+            {/* No box of its own in the usual theme; the others put their scene under it. */}
+            <div className='page-head contents'>
             <header className='flex items-center justify-between gap-3 px-1 lg:hidden'>
                 <div className='flex items-center gap-2.5'>
                     <Logo size={32} />
@@ -111,6 +114,8 @@ export function HomePage() {
             <h1 className='hidden px-1 text-[34px] font-bold tracking-[0.37px] lg:block'>
                 Главная
             </h1>
+            <SceneVoice />
+            </div>
 
             {setup && !setup.complete && (
                 <Group>

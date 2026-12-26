@@ -1,6 +1,7 @@
 import { type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
+import { SceneVoice } from '@/components/themeScene'
 import { cn } from '@/lib/utils'
 
 export function PageTitle({
@@ -15,7 +16,7 @@ export function PageTitle({
     back?: { to: string; label: string }
 }) {
     return (
-        <header className='flex flex-col gap-2 px-1'>
+        <header className='page-head flex flex-col gap-2 px-1'>
             {back && (
                 <Link
                     to={back.to}
@@ -35,6 +36,7 @@ export function PageTitle({
                             {subtitle}
                         </p>
                     )}
+                    {!back && <SceneVoice />}
                 </div>
                 {action}
             </div>

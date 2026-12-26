@@ -1,3 +1,5 @@
+/* A kingdom in the clouds (scenes/princess.ts): the way out is a rainbow, the
+   postman a unicorn. The blocks are iced sweets. */
 [data-theme='princess'] {
     color-scheme: light;
     --font-text: 'XKP Comfortaa', system-ui;
@@ -23,10 +25,14 @@
 }
 
 html[data-theme='princess'] {
+    --stage: 158px;
+    .page-head p { text-shadow: 0 0 6px #fff, 0 0 12px #fff; }
+    .page-head [data-slot='voice'] { width: fit-content; max-width: 100%; margin-top: 8px; padding: 7px 15px; border: 2px solid #ffc4e2; border-radius: 18px 18px 18px 5px; background: #fff; color: #8b2a78; font-weight: 700; text-shadow: none; box-shadow: 0 5px 14px rgb(224 80 160 / 0.2); }
     h1 { font-weight: 400; line-height: 1.35; letter-spacing: 0; padding: 0.1em 0.12em 0.32em 0; margin-bottom: -0.3em;
         background: linear-gradient(90deg, #e0318c, #a63fe0 45%, #3f7fe0); background-clip: text; -webkit-background-clip: text; color: transparent; }
     header > .rounded-full.text-success { background: #fff; box-shadow: inset 0 0 0 2px #ffc4e2; }
     h2.uppercase { text-transform: none; font-weight: 700; font-size: 14px; color: var(--tint); }
+    main h2.uppercase { width: fit-content; padding: 4px 16px; border-radius: 99px; background: linear-gradient(90deg, #ffd0e6, #ecd6ff); box-shadow: inset 0 0 0 2px #fff, 0 2px 6px rgb(224 80 160 / 0.18); }
     .text-ink\/85 { color: var(--foreground); }
     .text-amber-200, .text-amber-300 { color: #8a4300; }
 
@@ -55,26 +61,23 @@ html[data-theme='princess'] {
     [data-slot='nav-pill'] { background: linear-gradient(100deg, #ffd0e8, #e8d4ff); }
     select { font-size: 15px; }
     [data-slot='segmented'], [data-slot='segmented'] > button { border-radius: 999px; }
-    .bg-page { background: linear-gradient(180deg, #ffd9ef, #f3e0ff 38%, #dff0ff 70%, #fff3d9); }
-    .scene > b { display: block; }
-    .scene > b:nth-of-type(1) { width: min(900px, 150vw); aspect-ratio: 2; right: -12vw; bottom: 60px; background-image: url('./art/princess-rainbow.svg'); opacity: 0.55; }
-    .scene > b:nth-of-type(2) { left: 0; width: 200%; bottom: 0; height: 180px; background: url('./art/princess-clouds.svg') bottom / 900px 180px repeat-x; opacity: 0.95; }
-    .scene > b:nth-of-type(3) { width: 210px; height: 190px; right: 10px; bottom: 30px; background-image: url('./art/unicorn.svg'); }
-    .scene > b:nth-of-type(4) { display: none; }
-    .scene > i { display: block; left: var(--x); top: var(--y); width: calc(12px + var(--r) * 18px); aspect-ratio: 1; background-image: url('./art/princess-star.svg'); opacity: 0.75; }
-    .scene > i:nth-of-type(4n) { background-image: url('./art/princess-heart.svg'); }
+    .bg-page { background: linear-gradient(180deg, #ffe6f5, #f8e8ff 45%, #e6f3ff 100%); }
 }
 
-@media (max-width: 1023px) {
-    html[data-theme='princess'] .scene > b:nth-of-type(3) { width: 130px; height: 118px; bottom: 90px; right: -6px; opacity: 0.85; }
+@media (width < 64rem) {
+    html[data-theme='princess'] { --stage: 146px; }
+}
+
+html[data-theme='princess'] {
+    [data-slot='instrument'] dt { color: #7a3963; }
+    [data-slot='instrument'] dd { font-weight: 700; }
+    [data-slot='instrument'] i { height: 9px; border-radius: 99px; background: var(--rainbow) 0 / calc(var(--v) * 100%) 100% no-repeat, #ffe0ef; box-shadow: inset 0 0 0 1px #ffc4e2; }
 }
 
 html[data-theme='princess'][data-effects='on'] {
+    .page-head [data-slot='voice'] { animation: princess-pop 500ms cubic-bezier(0.3, 1.8, 0.6, 1) 300ms backwards; }
+    :is(.rounded-card, .wide-card, [data-slot='card']) { animation: princess-pop 420ms cubic-bezier(0.3, 1.4, 0.6, 1) backwards; }
     h1 { background-image: linear-gradient(90deg, #e0318c, #a63fe0, #3f7fe0, #a63fe0, #e0318c); background-size: 200% 100%; animation: princess-flow 9s linear infinite; }
-    .scene > b:nth-of-type(2) { animation: princess-drift 90s linear infinite; }
-    .scene > b:nth-of-type(3) { animation: princess-bob 5s ease-in-out infinite; }
-    .scene > i { animation: princess-twinkle calc(2.5s + var(--r) * 3s) ease-in-out calc(var(--r) * -5s) infinite; }
-    .scene > i:nth-of-type(4n) { animation: princess-float calc(14s + var(--r) * 10s) linear calc(var(--r) * -20s) infinite; }
     :is(button, a):not(:disabled):active { transform: scale(0.96); }
     @media (hover: hover) {
         :is(button, a).bg-primary:not([role='switch'], :disabled):hover { transform: scale(1.03) rotate(-0.6deg); filter: saturate(1.2) brightness(1.06); }
@@ -83,8 +86,5 @@ html[data-theme='princess'][data-effects='on'] {
 }
 
 @keyframes princess-flow { to { background-position: -200% 0; } }
-@keyframes princess-drift { to { transform: translateX(-900px); } }
-@keyframes princess-bob { 50% { transform: translateY(-9px) rotate(-2deg); } }
-@keyframes princess-twinkle { 0%, 100% { transform: scale(0.35) rotate(0); opacity: 0.25; } 50% { transform: scale(1) rotate(45deg); opacity: 1; } }
-@keyframes princess-float { from { transform: translateY(60vh); opacity: 0; } 15%, 80% { opacity: 0.8; } to { transform: translate(40px, -90vh); opacity: 0; } }
 @keyframes princess-wiggle { 25% { transform: rotate(-14deg) scale(1.12); } 75% { transform: rotate(14deg) scale(1.12); } }
+@keyframes princess-pop { from { opacity: 0; transform: scale(0.9) translateY(12px); } }

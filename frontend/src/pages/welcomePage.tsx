@@ -13,7 +13,7 @@ import {
 import { DeviceGroups, NewDevicesGroup } from '@/components/deviceList'
 import { Group, Row, Switch } from '@/components/ios'
 import { Logo } from '@/components/logo'
-import { PageBackdrop } from '@/components/pageBackdrop'
+import { QuietWorld } from '@/components/pageBackdrop'
 import { ServerSourceForm } from '@/components/serverSourceForm'
 import { RoutingModeForm } from '@/pages/routingModePage'
 import { useDevices, useStatus } from '@/hooks/usePanelData'
@@ -87,8 +87,9 @@ export function WelcomePage() {
 
     return (
         <div className='flex min-h-dvh flex-col'>
-            <PageBackdrop className='-z-10' />
-
+            <QuietWorld />
+            {/* No box in the usual theme; the others lay the steps on a plate over their scene. */}
+            <div data-slot='card' className='wizard contents'>
             <header className='mx-auto flex w-full max-w-lg items-center justify-between px-5 pt-[max(16px,env(safe-area-inset-top))]'>
                 <div className='flex items-center gap-2'>
                     <Logo size={26} />
@@ -162,6 +163,7 @@ export function WelcomePage() {
                     <StartStep state={s} onBack={() => setStep('devices')} />
                 )}
             </main>
+            </div>
         </div>
     )
 }

@@ -1,30 +1,15 @@
-import type { CSSProperties } from 'react'
-import { useLook } from '@/lib/theme'
+import { SceneBackdrop, StageProvider } from '@/components/themeScene'
 import { cn } from '@/lib/utils'
 
-// Spread evenly but not in rows; the same on every render.
-const spread = (index: number, step: number) => ((index + 1) * step) % 1
-
-function piece(index: number) {
-    return {
-        '--x': `${(spread(index, 0.618) * 100).toFixed(1)}%`,
-        '--y': `${(spread(index, 0.414) * 100).toFixed(1)}%`,
-        '--r': spread(index, 0.732).toFixed(2),
-    } as CSSProperties
+// The page background. The refracting menu glass paints the same class again.
+export function PageBackdrop({ className }: { className?: string }) {
+    return <div aria-hidden className={cn('bg-page pointer-events-none fixed inset-0', className)} />
 }
 
-// The page background with the scene of the chosen theme. Everything moving is
-// drawn by the theme's stylesheet; the elements here only give it something to draw on.
-export function PageBackdrop({ className }: { className?: string }) {
-    const { theme } = useLook()
-    return (
-        <div aria-hidden className={cn('bg-page pointer-events-none fixed inset-0', className)}>
-            {!!theme.pieces && (
-                <div className='scene'>
-                    <b /><b /><b /><b />
-                    {Array.from({ length: theme.pieces }, (_, i) => <i key={i} style={piece(i)} />)}
-                </div>
-            )}
-        </div>
-    )
+// For pages outside the panel (sign-in, setup): the theme's world, asking the router for nothing.
+export function QuietWorld() {
+    return <>
+        <PageBackdrop className='-z-20' />
+        <StageProvider section={0} pathname='' tone='good' quiet><SceneBackdrop /></StageProvider>
+    </>
 }

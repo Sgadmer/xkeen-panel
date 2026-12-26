@@ -1,0 +1,333 @@
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { createPortal } from 'react-dom'
+import type { Overview } from '@/components/connectionRows'
+import type { RouterSample } from '@/components/routerMetrics'
+import { api } from '@/lib/api'
+import { countryFlag, type Tone } from '@/lib/format'
+import { useLook } from '@/lib/theme'
+import { cn } from '@/lib/utils'
+import { FLAG_FONT, type Info, type Layer, type Scene } from '@/themes/scenes/kit'
+import type { DevicesResponse, Status } from '@/types'
+
+type Stage = { scene?: Scene; info?: Omit<Info, 'w' | 'h'>; place: string }
+
+const StageContext = createContext<Stage>({ place: '' })
+
+const WIDE = '(min-width: 64rem)'
+
+function useWide() {
+    const [wide, setWide] = useState(() => matchMedia(WIDE).matches)
+    useEffect(() => {
+        const query = matchMedia(WIDE)
+        const update = () => setWide(query.matches)
+        query.addEventListener('change', update)
+        return () => query.removeEventListener('change', update)
+    }, [])
+    return wide
+}
+
+// The scene of a theme is a separate file, fetched only by those who chose it.
+// Without it (an old page after an update, no network) the theme stays plain.
+function useScene() {
+    const { theme } = useLook()
+    const [loaded, setLoaded] = useState<{ id: string; scene: Scene }>()
+    useEffect(() => {
+        if (!theme.scene) return
+        let current = true
+        theme.scene().then(module => current && setLoaded({ id: theme.id, scene: module.default() }), () => {})
+        return () => { current = false }
+    }, [theme])
+    return loaded?.id === theme.id ? loaded.scene : undefined
+}
+
+function useHour() {
+    const read = () => { const now = new Date(); return now.getHours() + now.getMinutes() / 60 }
+    const [hour, setHour] = useState(read)
+    useEffect(() => {
+        const timer = setInterval(() => setHour(read()), 5 * 60_000)
+        return () => clearInterval(timer)
+    }, [])
+    return hour
+}
+
+// Where the title ends and the column of blocks stands, in page coordinates.
+function useGround(key: string, active: boolean) {
+    const [ground, setGround] = useState(() => { const half = Math.min(innerWidth - 32, 960) / 2; return { left: innerWidth / 2 - half, right: innerWidth / 2 + half, base: Math.min(300, innerHeight * 0.36) } })
+    useLayoutEffect(() => {
+        if (!active) return
+        const main = document.querySelector('main')
+        if (!main) return
+        const measure = () => {
+            if (!main.isConnected) return
+            const box = main.getBoundingClientRect()
+            const style = getComputedStyle(main)
+            const head = [...main.querySelectorAll<HTMLElement>('.page-head')].find(element => element.offsetHeight > 0)
+            const base = head ? head.getBoundingClientRect().bottom + parseFloat(getComputedStyle(head).marginBottom) : box.top + 160
+            const next = { left: Math.round(box.left + parseFloat(style.paddingLeft)), right: Math.round(box.right - parseFloat(style.paddingRight)), base: Math.round(base + scrollY) }
+            setGround(old => (old.left === next.left && old.right === next.right && old.base === next.base ? old : next))
+        }
+        measure()
+        const observer = new ResizeObserver(measure)
+        observer.observe(main)
+        document.fonts.ready.then(measure, () => {})
+        return () => observer.disconnect()
+    }, [key, active])
+    return ground
+}
+
+type RouterLoad = { system?: RouterSample }
+
+/** Gives the scene of the chosen theme the page and the state it should show.
+    It reads what the pages have already asked the router for; only the load in
+    the side menu of a wide screen is asked for here, four times a minute. */
+export function StageProvider({ section, pathname, status, tone, quiet, children }: {
+    section: number
+    pathname: string
+    status?: Status
+    tone: Tone
+    /** Nobody has signed in: ask for nothing. */
+    quiet?: boolean
+    children: ReactNode
+}) {
+    const { moves } = useLook()
+    const scene = useScene()
+    const wide = useWide()
+    const hour = useHour()
+    const ground = useGround(pathname + (scene ? 1 : 0), !!scene && !quiet)
+    const overview = useQuery<Overview>({ queryKey: ['overview'], enabled: false }).data
+    const devices = useQuery<DevicesResponse>({ queryKey: ['devices'], enabled: false }).data
+    const load = useQuery({
+        queryKey: ['router-load'],
+        queryFn: () => api.get<RouterLoad>('/api/diagnostics?connections=0'),
+        enabled: !!scene && wide && !quiet,
+        refetchInterval: 15_000,
+        refetchIntervalInBackground: false,
+        retry: false,
+    }).data?.system
+
+    const main = overview?.main
+    const code = main?.country ?? ''
+    const ping = main?.check.ms || status?.latency_ms || 0
+    const online = devices ? devices.devices.filter(device => device.active).length : -1
+    const cpu = load?.cpu_percent ?? -1
+    const ram = load?.ram_total_kib ? ((load.ram_used_kib ?? 0) * 100) / load.ram_total_kib : -1
+    const temp = load?.temperature_c ?? -1
+    const place = main?.name ?? ''
+
+    const stage = useMemo<Stage>(() => ({
+        scene,
+        place,
+        info: scene && {
+            ...ground, phone: !wide, page: Math.max(0, section), tone, flag: countryFlag(code) ?? '', code, ping: ping > 0 ? ping : 0,
+            cpu, ram, temp, online, hour, quiet: !!quiet, still: !moves,
+        },
+    }), [scene, place, ground, wide, section, tone, code, ping, cpu, ram, temp, online, hour, quiet, moves])
+
+    return <StageContext.Provider value={stage}>{children}</StageContext.Provider>
+}
+
+export const useStage = () => useContext(StageContext)
+
+// Runs one layer: draws only what can be seen, no faster than the layer asks,
+// and not at all in a hidden tab or when nothing moves.
+function SceneCanvas({ layer, info, className, style }: { layer: Layer; info: Omit<Info, 'w' | 'h'>; className?: string; style?: CSSProperties }) {
+    const canvas = useRef<HTMLCanvasElement>(null)
+    const wake = useRef<(next: Omit<Info, 'w' | 'h'>) => void>(() => {})
+    const latest = useRef(info)
+    latest.current = info
+
+    useEffect(() => {
+        const element = canvas.current
+        const ctx = element?.getContext('2d')
+        if (!element || !ctx) return
+        let frame = 0, last = 0, seen = true, moving = true, gone = false
+        let page = latest.current.page
+        let current: Info = { ...latest.current, w: 0, h: 0 }
+        const born = performance.now()
+        let turned = born - 60_000
+
+        const paint = (now: number) => {
+            frame = 0
+            if (!current.w || !current.h || !seen || document.hidden) return
+            if (now - last >= 1000 / layer.fps - 3 || current.still) {
+                last = now
+                ctx.setTransform(1, 0, 0, 1, 0, 0)
+                ctx.clearRect(0, 0, element.width, element.height)
+                try {
+                    moving = layer.draw(ctx, current, current.still ? 7.3 : (now - born) / 1000, current.still ? 60 : (now - turned) / 1000) !== false && !current.still
+                } catch (error) {
+                    // A picture must never get in the way of the panel: it stops, the page stays.
+                    console.warn('Сцена темы остановлена', error)
+                    return
+                }
+            }
+            if (moving) frame = requestAnimationFrame(paint)
+        }
+        // Fonts may arrive after the canvas has left the page: nothing starts then.
+        const start = () => { if (gone) return; moving = true; last = 0; if (!frame) frame = requestAnimationFrame(paint) }
+        const resize = () => {
+            const box = element.getBoundingClientRect()
+            const sized: Info = { ...current, w: Math.round(box.width), h: Math.round(box.height) }
+            const scale = layer.scale?.(sized) ?? Math.min(devicePixelRatio || 1, 2)
+            const width = Math.max(1, Math.round(sized.w * scale)), height = Math.max(1, Math.round(sized.h * scale))
+            if (element.width !== width) element.width = width
+            if (element.height !== height) element.height = height
+            current = sized
+            start()
+        }
+        wake.current = next => {
+            if (next.page !== page) { page = next.page; turned = performance.now() }
+            const flag = next.flag !== current.flag
+            current = { ...next, w: current.w, h: current.h }
+            if (flag && next.flag) void document.fonts.load(`20px ${FLAG_FONT}`, next.flag).then(start, () => {})
+            start()
+        }
+
+        const size = new ResizeObserver(resize)
+        size.observe(element)
+        const sight = new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; if (seen) start() }, { rootMargin: '80px' })
+        sight.observe(element)
+        const visibility = () => { if (!document.hidden) start() }
+        document.addEventListener('visibilitychange', visibility)
+        if (current.flag) void document.fonts.load(`20px ${FLAG_FONT}`, current.flag).then(start, () => {})
+        void document.fonts.ready.then(start)
+        return () => {
+            gone = true
+            cancelAnimationFrame(frame)
+            size.disconnect()
+            sight.disconnect()
+            document.removeEventListener('visibilitychange', visibility)
+            wake.current = () => {}
+        }
+    }, [layer])
+
+    useEffect(() => wake.current(info), [info])
+
+    return <canvas ref={canvas} aria-hidden className={cn('pointer-events-none', className)} style={style} />
+}
+
+// Light follows the mouse over polished plates: the stylesheet reads --px and --py.
+function Shine() {
+    useEffect(() => {
+        const root = document.documentElement
+        let frame = 0
+        const move = (event: PointerEvent) => {
+            if (event.pointerType !== 'mouse' || frame) return
+            frame = requestAnimationFrame(() => {
+                frame = 0
+                root.style.setProperty('--px', event.clientX + 'px')
+                root.style.setProperty('--py', event.clientY + 'px')
+            })
+        }
+        window.addEventListener('pointermove', move, { passive: true })
+        return () => {
+            cancelAnimationFrame(frame)
+            window.removeEventListener('pointermove', move)
+            root.style.removeProperty('--px')
+            root.style.removeProperty('--py')
+        }
+    }, [])
+    return null
+}
+
+type Speck = { x: number; y: number; vx: number; vy: number; born: number; size: number; colour: string }
+
+// Stardust behind the pointer and a burst of it under a tap. Runs only while specks are in the air.
+function Dust() {
+    const canvas = useRef<HTMLCanvasElement>(null)
+    useEffect(() => {
+        const element = canvas.current, ctx = element?.getContext('2d')
+        if (!element || !ctx) return
+        const colours = ['#ff7eb0', '#ffae7e', '#ffd23c', '#7ed89a', '#6cb8ff', '#b48cff']
+        let specks: Speck[] = [], frame = 0, lastX = 0, lastY = 0
+        const size = () => { element.width = innerWidth; element.height = innerHeight }
+        const paint = (now: number) => {
+            ctx.clearRect(0, 0, element.width, element.height)
+            specks = specks.filter(speck => now - speck.born < 900)
+            for (const speck of specks) {
+                const age = (now - speck.born) / 900, x = speck.x + speck.vx * age, y = speck.y + speck.vy * age + 46 * age * age, r = speck.size * (1 - age)
+                ctx.globalAlpha = 1 - age
+                ctx.fillStyle = speck.colour
+                ctx.beginPath()
+                for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + age * 3, d = i % 2 ? r * 0.3 : r; ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d) }
+                ctx.fill()
+            }
+            frame = specks.length ? requestAnimationFrame(paint) : 0
+        }
+        const add = (x: number, y: number, count: number, force: number) => {
+            for (let i = 0; i < count && specks.length < 140; i++) {
+                const a = Math.random() * Math.PI * 2, v = Math.random() * force
+                specks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, born: performance.now(), size: 4 + Math.random() * 6, colour: colours[Math.floor(Math.random() * colours.length)] })
+            }
+            if (!frame) frame = requestAnimationFrame(paint)
+        }
+        const move = (event: PointerEvent) => {
+            if (event.pointerType !== 'mouse' || Math.hypot(event.clientX - lastX, event.clientY - lastY) < 16) return
+            lastX = event.clientX; lastY = event.clientY
+            add(lastX, lastY, 1, 26)
+        }
+        const press = (event: PointerEvent) => add(event.clientX, event.clientY, 14, 90)
+        size()
+        window.addEventListener('resize', size)
+        window.addEventListener('pointermove', move, { passive: true })
+        window.addEventListener('pointerdown', press, { passive: true })
+        return () => {
+            cancelAnimationFrame(frame)
+            window.removeEventListener('resize', size)
+            window.removeEventListener('pointermove', move)
+            window.removeEventListener('pointerdown', press)
+        }
+    }, [])
+    return <canvas ref={canvas} aria-hidden className='pointer-events-none fixed inset-0 z-[60]' />
+}
+
+/** The world behind the pages. */
+export function SceneBackdrop() {
+    const { scene, info } = useStage()
+    const tileKey = info ? [info.page, info.phone, info.tone, Math.floor(info.hour)].join() : ''
+    const [tile, setTile] = useState<{ image: string; size: number }>()
+    useEffect(() => {
+        if (!scene?.tile || !info) return setTile(undefined)
+        const { image, size } = scene.tile({ ...info, w: innerWidth, h: innerHeight })
+        setTile({ image: `url(${image.toDataURL()})`, size })
+        // The key names everything a tile depends on.
+    }, [scene, tileKey])
+
+    if (!scene || !info) return null
+    return <>
+        {scene.back && <SceneCanvas layer={scene.back} info={info} className='fixed inset-0 -z-10 size-full' />}
+        <div aria-hidden data-slot='world' className='pointer-events-none absolute inset-0 -z-10 overflow-hidden'>
+            {tile && <div data-slot='world-tile' className='absolute inset-x-0 bottom-0' style={{ top: info.base, backgroundImage: tile.image, backgroundSize: tile.size }} />}
+            {scene.bottom && <SceneCanvas layer={scene.bottom} info={info} className='absolute inset-x-0 bottom-0 w-full' style={{ height: scene.bottom.height }} />}
+            {scene.top && <SceneCanvas layer={scene.top} info={info} className='absolute inset-x-0 top-0 w-full' style={{ height: info.base + scene.top.extra }} />}
+        </div>
+        {!info.still && scene.pointer === 'shine' && <Shine />}
+        {!info.still && scene.pointer === 'dust' && createPortal(<Dust />, document.body)}
+    </>
+}
+
+/** Fills the empty foot of the side menu with an instrument that shows the router's load. */
+export function SceneInstrument() {
+    const { scene, info } = useStage()
+    if (!scene || !info) return <div className='flex-1' />
+    const load: [string, number, string][] = [['Процессор', info.cpu, '%'], ['Память', info.ram, '%'], ['Температура', info.temp, '°']]
+    return <div data-slot='instrument' className='flex min-h-0 flex-1 flex-col justify-end overflow-hidden pt-4'>
+        {scene.dial && <SceneCanvas layer={scene.dial} info={info} className='w-full shrink-0' style={{ height: scene.dial.height }} />}
+        <dl className='shrink-0'>
+            {load.map(([name, value, unit]) => <div key={name} style={{ '--v': Math.max(0, Math.min(100, value)) / 100 } as CSSProperties}>
+                <dt>{name}</dt>
+                <dd>{value < 0 ? '—' : Math.round(value) + unit}</dd>
+                <i aria-hidden />
+            </div>)}
+        </dl>
+    </div>
+}
+
+/** A remark under the title. It repeats the status in other words, so it is not read aloud. */
+export function SceneVoice() {
+    const { scene, info, place } = useStage()
+    if (!scene || !info) return null
+    const text = scene.voice({ ...info, w: 0, h: 0 }, place)
+    return <p key={text} aria-hidden data-slot='voice'>{text}</p>
+}

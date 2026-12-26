@@ -1,3 +1,5 @@
+/* A foundry (scenes/steel.ts). Whatever appears here is still hot: titles and
+   plates cool down from white to steel, a switch that is on glows. */
 [data-theme='steel'] {
     color-scheme: dark;
     --font-display: 'XKP Russo', system-ui;
@@ -20,6 +22,10 @@
 }
 
 html[data-theme='steel'] {
+    --stage: 128px;
+    .page-head p { color: #dfe6eb; text-shadow: 0 1px 3px #0a0d10, 0 0 8px #0a0d10; }
+    .page-head [data-slot='voice'] { color: #ffb878; }
+    main h2.uppercase { width: fit-content; padding: 4px 14px 4px 22px; border-radius: 3px; color: #eef2f5; letter-spacing: 0.06em; background: radial-gradient(circle at 11px 50%, #aab5be 1.6px, #0c0e10 2.4px, transparent 3.4px), linear-gradient(180deg, #4b545d, #2f363c); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), 0 1px 3px rgb(0 0 0 / 0.6); }
     h1 { text-transform: uppercase; letter-spacing: 0.03em; font-weight: 400;
         background: linear-gradient(180deg, #ffffff, #aeb9c2 45%, #78848e 52%, #d5dde3); background-clip: text; -webkit-background-clip: text; color: transparent; }
 
@@ -57,33 +63,39 @@ html[data-theme='steel'] {
     [data-slot='nav-pill'] { background: linear-gradient(180deg, #48525b, #323a41); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 1px 2px rgb(0 0 0 / 0.5); border-left: 3px solid #ff8a1f; }
     .bg-page {
         background:
-            radial-gradient(120% 70% at 50% 0%, rgb(160 180 195 / 0.28), transparent 65%),
-            linear-gradient(180deg, rgb(20 23 26 / 0.2), rgb(20 23 26 / 0.85)),
-            url('./art/steel-tread.svg') 0 0 / 48px 48px,
-            #23282c;
+            radial-gradient(120% 70% at 50% 0%, rgb(160 180 195 / 0.2), transparent 65%), #1b2025;
     }
+}
+
+html[data-theme='steel'] {
+    [data-slot='instrument'] dl { gap: 6px; }
+    [data-slot='instrument'] dt { color: #dfe6eb; }
+    [data-slot='instrument'] i { height: 8px; border-radius: 1px; background: linear-gradient(90deg, #4a7a94, #c8b45a 50%, #ff8a2a 75%, #ff3a1a) 0 / 100% 100%, #0b0e10; clip-path: none; position: relative; box-shadow: inset 0 0 0 1px #0a0c0e; }
+    [data-slot='instrument'] i::after { content: ''; position: absolute; inset: 0 0 0 calc(var(--v) * 100%); background: #0f1316; border-left: 2px solid #fff; }
+}
+
+@media (width < 64rem) {
+    html[data-theme='steel'] { --stage: 138px; }
 }
 
 html[data-theme='steel'][data-effects='on'] {
-    /* Sparks from a grinder in the corner. */
-    .scene > i {
-        display: block; right: -8px; bottom: 12vh; width: 26px; height: 2px; border-radius: 2px;
-        background: linear-gradient(90deg, #fff3c4, #ff9a3d 60%, transparent);
-        transform-origin: right;
-        animation: steel-spark calc(0.7s + var(--r) * 0.5s) ease-out calc(var(--r) * 6s) infinite;
-        opacity: 0;
-    }
-    /* Light runs over the title and the main buttons. */
-    h1 { background-image: linear-gradient(105deg, transparent 42%, #fff 50%, transparent 58%), linear-gradient(180deg, #ffffff, #aeb9c2 45%, #78848e 52%, #d5dde3); background-size: 300% 100%, 100% 100%; background-repeat: no-repeat; animation: steel-gleam 8s ease-in-out infinite; }
+    h1 { animation: steel-cool 2.6s ease-out; }
+    :is(.rounded-card, .wide-card, [data-slot='card']) { animation: steel-plate 1.5s ease-out; }
+    [role='switch'][aria-checked='true'] { animation: steel-ember 2.8s ease-in-out infinite; }
     @media (hover: hover) {
-        :is(button, a).bg-primary:not([role='switch'], :disabled):hover { filter: brightness(1.12); }
-        a.rounded-card:hover { filter: brightness(1.12); }
+        /* A touched button heats up. */
+        :is(button, a).bg-primary:not([role='switch'], :disabled):hover { background: linear-gradient(180deg, #fff3c4, #ffb84a 48%, #ff8a1f 52%, #ffc46a); box-shadow: inset 0 1px 0 #fff, 0 0 22px rgb(255 130 30 / 0.75); }
+        :is(button, a).bg-primary:not([role='switch']) { transition: background 220ms, box-shadow 220ms; }
+        a.rounded-card:hover { filter: brightness(1.12); box-shadow: 0 5px 12px rgb(0 0 0 / 0.45), 0 0 0 1px #ff8a1f, 0 0 18px rgb(255 120 30 / 0.4); }
     }
 }
 
-@keyframes steel-gleam { 0%, 60% { background-position: 140% 0, 0 0; } 90%, 100% { background-position: -60% 0, 0 0; } }
-@keyframes steel-spark {
-    0% { opacity: 0; transform: rotate(calc(10deg + var(--r) * 60deg)) translateX(0) scaleX(0.3); }
-    8% { opacity: 1; }
-    100% { opacity: 0; transform: rotate(calc(-14deg + var(--r) * 70deg)) translateX(calc(-30vw - var(--r) * 20vw)) scaleX(1.2); }
+/* The letters are poured: the fill cools and clears, steel is left. */
+@keyframes steel-cool {
+    0% { -webkit-text-fill-color: #fffbe8; filter: drop-shadow(0 0 16px #ffb03a) drop-shadow(0 0 5px #ff7a1a); }
+    30% { -webkit-text-fill-color: #ffc45a; filter: drop-shadow(0 0 13px #ff8a1f); }
+    60% { -webkit-text-fill-color: #f0561c; filter: drop-shadow(0 0 7px #d8400f); }
+    100% { -webkit-text-fill-color: rgb(150 60 30 / 0); filter: none; }
 }
+@keyframes steel-plate { 0% { box-shadow: 0 0 0 2px #ffcf7a, 0 0 34px #ff7a1a, inset 0 0 46px rgb(255 130 30 / 0.6); } 45% { box-shadow: 0 0 0 1px #d8500f, 0 0 16px rgb(255 90 20 / 0.7), inset 0 0 26px rgb(220 70 10 / 0.35); } }
+@keyframes steel-ember { 50% { box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.6), 0 0 14px rgb(255 120 30 / 0.75); } }

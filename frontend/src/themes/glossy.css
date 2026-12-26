@@ -1,37 +1,45 @@
+/* A black mirror with a ribbon of light in it (scenes/glossy.ts), after the
+   consoles and players of the 2000s. The plates are polished: they catch the
+   light where the pointer is. */
 [data-theme='glossy'] {
     color-scheme: dark;
     --background: #000000; --foreground: #ffffff;
-    --card: #0d0f13; --card-foreground: #ffffff;
-    --popover: #14171d; --popover-foreground: #ffffff;
+    --card: #0b0d12; --card-foreground: #ffffff;
+    --popover: #12151b; --popover-foreground: #ffffff;
     --primary: #0a6fe0; --primary-foreground: #ffffff;
     --secondary: #1d222b; --secondary-foreground: #ffffff;
-    --muted: #1a1e26; --muted-foreground: #a9b2c0;
+    --muted: #1a1e26; --muted-foreground: #b4bccb;
     --accent: #0a6fe0; --accent-foreground: #ffffff;
-    --destructive: #ff6259; --border: rgb(255 255 255 / 0.18);
-    --input: rgb(255 255 255 / 0.12); --ring: #6ab8ff;
-    --tint: #74bdff; --success: #3fe07a; --warning: #ffb340;
-    --fill: rgb(255 255 255 / 0.1); --label-tertiary: rgb(169 178 192 / 0.8);
+    --destructive: #ff7a72; --border: rgb(255 255 255 / 0.18);
+    --input: rgb(255 255 255 / 0.12); --ring: #7cc4ff;
+    --tint: #86c8ff; --success: #4fe88a; --warning: #ffbe55;
+    --fill: rgb(255 255 255 / 0.1); --label-tertiary: rgb(180 188 203 / 0.82);
     --ink: #ffffff; --ink-contrast: #000000; --sheet: #0a0c10;
-    --selected: #0a6fe0; --selected-foreground: #ffffff; --tint-foreground: #00121f;
-    --track: #20242c; --check: #2b93ff; --highlight: #74bdff; --logo: #74bdff;
+    --selected: #0a5fc4; --selected-foreground: #ffffff; --tint-foreground: #00121f;
+    --track: #1a1e26; --check: #2b93ff; --highlight: #86c8ff; --logo: #ffffff;
     --series-2: #3fe0c0; --series-3: #ffb340; --signal-mid: #ffd60a;
     --gloss: linear-gradient(180deg, rgb(255 255 255 / 0.42), rgb(255 255 255 / 0.12) 49%, transparent 50%);
-    --radius: 14px; --card-radius: 24px; --panel-radius: 24px;
+    --radius: 14px; --card-radius: 22px; --panel-radius: 22px;
 }
 
 html[data-theme='glossy'] {
-    h1 { background: linear-gradient(180deg, #fff 30%, #9fb4cc 52%, #e6eef8); background-clip: text; -webkit-background-clip: text; color: transparent; }
+    --stage: 118px;
+    --shine: radial-gradient(380px circle at var(--px, 50vw) var(--py, -300px), rgb(255 255 255 / 0.17), transparent 70%) fixed;
+    .bg-page { background: #000; }
+    /* The title is mirrored in the table, as every player's cover once was. */
+    .page-head h1 { width: fit-content; font-weight: 600; letter-spacing: -0.02em; -webkit-box-reflect: below -13px linear-gradient(transparent 52%, rgb(0 0 0 / 0.36)); }
+    .page-head p { text-shadow: 0 1px 3px #000, 0 0 10px #000; }
+    .page-head [data-slot='voice'] { margin-top: 12px; color: #e6ecf6; }
+    main h2.uppercase { text-transform: none; font-size: 14px; font-weight: 600; letter-spacing: 0; color: #e6ecf6; text-shadow: 0 1px 4px #000; }
 
     :is(.rounded-card, .wide-card, [data-slot='card']) {
-        border: 1px solid rgb(255 255 255 / 0.16);
-        background:
-            radial-gradient(120% 90px at 50% -30px, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.05) 70%, transparent 71%),
-            linear-gradient(180deg, #171b22, #0a0c10 60%, #12161d);
-        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 14px 30px rgb(0 0 0 / 0.7);
+        border: 1px solid rgb(255 255 255 / 0.17);
+        background: var(--shine), radial-gradient(130% 110px at 50% -46px, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.05) 69%, transparent 70%), linear-gradient(180deg, rgb(16 19 25 / 0.86), rgb(4 5 8 / 0.9) 60%, rgb(12 15 20 / 0.86));
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 14px 30px rgb(0 0 0 / 0.6);
     }
-    .glass { background: linear-gradient(180deg, rgb(60 68 82 / 0.6), rgb(12 14 18 / 0.75) 50%, rgb(28 33 42 / 0.75)); border: 1px solid rgb(255 255 255 / 0.22); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 12px 32px rgb(0 0 0 / 0.7); }
+    .glass { background: var(--shine), linear-gradient(180deg, rgb(52 60 74 / 0.6), rgb(8 10 14 / 0.8) 42%, rgb(20 24 32 / 0.8)); border: 1px solid rgb(255 255 255 / 0.22); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 12px 32px rgb(0 0 0 / 0.7); }
     .glass-tint { background: none; box-shadow: none; }
-    :is([role='dialog'], [role='alertdialog'], dialog) { border: 1px solid rgb(255 255 255 / 0.22); background: radial-gradient(120% 120px at 50% -40px, rgb(255 255 255 / 0.2), transparent 72%), #0c0e13; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 20px 70px #000; }
+    :is([role='dialog'], [role='alertdialog'], dialog) { border: 1px solid rgb(255 255 255 / 0.24); background: radial-gradient(130% 130px at 50% -50px, rgb(255 255 255 / 0.22), transparent 70%), #0a0c11; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 20px 70px #000; }
 
     :is(button, a).bg-primary:not([role='switch']) {
         border: 1px solid #0a4c99;
@@ -39,34 +47,31 @@ html[data-theme='glossy'] {
         box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 4px 18px rgb(10 111 224 / 0.5);
         text-shadow: 0 1px 2px rgb(0 30 80 / 0.8);
     }
-    :is(button, a).bg-fill { background: var(--gloss), #1a1e26; border: 1px solid rgb(255 255 255 / 0.18); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3); }
-    :is(input:not([type='checkbox'], [type='radio'], .bare), textarea:not(.bare), select) { background-color: #06070a; border: 1px solid rgb(255 255 255 / 0.2); box-shadow: inset 0 2px 6px #000; }
+    :is(button, a).bg-fill { background: var(--gloss), #14171e; border: 1px solid rgb(255 255 255 / 0.18); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3); }
+    :is(input:not([type='checkbox'], [type='radio'], .bare), textarea:not(.bare), select), .bg-fill:has(> .bare) { background-color: #050609; border: 1px solid rgb(255 255 255 / 0.2); box-shadow: inset 0 2px 6px #000; }
+    [data-slot='segmented'] { background: #07090d; box-shadow: inset 0 2px 5px #000, 0 1px 0 rgb(255 255 255 / 0.14); }
+    [data-slot='segmented'] > [aria-checked='true'] { background: linear-gradient(180deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.06) 49%, transparent 50%), #0a54b4; }
 
     [data-slot='icon-tile'] { background: linear-gradient(180deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.12) 49%, transparent 50%), var(--tile); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.25), 0 2px 8px color-mix(in srgb, var(--tile) 45%, transparent); }
     [role='switch'] { box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.16); }
     [role='switch'][aria-checked='true'] { background: linear-gradient(180deg, #0a56b0, #35a0ff); box-shadow: inset 0 2px 5px rgb(0 20 60 / 0.7), 0 0 14px rgb(53 160 255 / 0.55); }
     [role='switch'] > span { background: linear-gradient(180deg, #fff, #dfe5ee 49%, #b8c2d0 50%, #eef2f8); }
-    [data-slot='nav-pill'] { background: var(--gloss), rgb(80 150 230 / 0.28); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22); }
-    .bg-page { background: linear-gradient(118deg, transparent 30%, rgb(255 255 255 / 0.05) 30.2% 44%, transparent 44.2% 50%, rgb(255 255 255 / 0.03) 50.2% 55%, transparent 55.2%), #000; }
-    .scene > i { display: block; width: 70vmax; height: 70vmax; border-radius: 50%; background: radial-gradient(circle, rgb(20 100 230 / 0.34), transparent 62%); left: -20vmax; top: -30vmax; }
-    .scene > i:nth-of-type(2) { left: auto; right: -30vmax; top: 10vmax; background: radial-gradient(circle, rgb(130 50 220 / 0.28), transparent 62%); }
-    .scene > i:nth-of-type(3) { left: 10vmax; top: auto; bottom: -45vmax; background: radial-gradient(circle, rgb(0 180 190 / 0.24), transparent 62%); }
+    [data-slot='nav-pill'] { background: var(--gloss), rgb(120 160 210 / 0.22); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.24); }
+    nav [aria-current='page'] { color: #fff; }
+
+    [data-slot='instrument'] i { height: 7px; border-radius: 4px; background: linear-gradient(180deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.05) 50%, transparent 51%) 0 / calc(var(--v) * 100%) 100% no-repeat, linear-gradient(90deg, #0a5fc4, #5cc0ff) 0 / calc(var(--v) * 100%) 100% no-repeat, #07090d; box-shadow: inset 0 1px 2px #000, 0 0 0 1px rgb(255 255 255 / 0.12); }
+}
+
+@media (width < 64rem) {
+    html[data-theme='glossy'] { --stage: 132px; }
 }
 
 html[data-theme='glossy'][data-effects='on'] {
-    .scene > i { animation: glossy-drift 26s ease-in-out infinite alternate; }
-    .scene > i:nth-of-type(2) { animation-duration: 34s; animation-direction: alternate-reverse; }
-    .scene > i:nth-of-type(3) { animation-duration: 41s; }
-    /* A band of light crosses a card when the pointer arrives. */
     @media (hover: hover) {
+        /* A band of light crosses a plate when the pointer arrives. */
         a.rounded-card, [data-slot='theme-choice'] { position: relative; overflow: hidden; }
-        a.rounded-card::after, [data-slot='theme-choice']::after {
-            content: ''; position: absolute; inset: 0; pointer-events: none; transform: translateX(-120%);
-            background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.22) 50%, transparent 65%);
-        }
+        a.rounded-card::after, [data-slot='theme-choice']::after { content: ''; position: absolute; inset: 0; pointer-events: none; transform: translateX(-120%); background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.24) 50%, transparent 65%); }
         a.rounded-card:hover::after, [data-slot='theme-choice']:hover::after { transform: translateX(120%); transition: transform 700ms ease-out; }
         :is(button, a).bg-primary:not([role='switch'], :disabled):hover { filter: brightness(1.15); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 4px 28px rgb(40 150 255 / 0.8); }
     }
 }
-
-@keyframes glossy-drift { to { transform: translate(14vmax, 10vmax) scale(1.15); } }

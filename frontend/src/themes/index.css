@@ -1,6 +1,6 @@
 /* Themes. Each file sets the names from src/index.css and then draws its own
-   shapes, page scene and motion. Rules here sit outside Tailwind's layers, so
-   they win over the utility classes in the markup.
+   shapes. The world behind the pages is code, a file for each theme in scenes/.
+   Rules here sit outside Tailwind's layers, so they win over the utility classes.
    Motion belongs under [data-effects='on']: src/lib/theme.ts turns it off for
    people who switched it off here or asked their system for less motion. */
 @import './base.css';
@@ -13,4 +13,3 @@
 @import './light.css';
 @import './skyrim.css';
 @import './pixel.css';
-@import './preview.css';

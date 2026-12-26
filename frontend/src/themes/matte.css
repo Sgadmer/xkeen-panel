@@ -1,36 +1,79 @@
+/* A soft black box with one good knob (scenes/matte.ts), after the radios of
+   Dieter Rams. No gloss and no colour, except a single orange. */
 [data-theme='matte'] {
     color-scheme: dark;
-    --background: #141414; --foreground: #e8e6e1;
-    --card: #1e1e1e; --card-foreground: #e8e6e1;
-    --popover: #252525; --popover-foreground: #e8e6e1;
-    --primary: #93a99a; --primary-foreground: #141414;
-    --secondary: #2c2c2c; --secondary-foreground: #e8e6e1;
-    --muted: #2a2a2a; --muted-foreground: #a5a29b;
-    --accent: #93a99a; --accent-foreground: #e8e6e1;
-    --destructive: #e08a7d; --border: rgb(255 255 255 / 0.08);
-    --input: rgb(255 255 255 / 0.1); --ring: #93a99a;
-    --tint: #b0c4b6; --success: #97c39f; --warning: #d9b072;
-    --fill: #292929; --label-tertiary: rgb(165 162 155 / 0.82);
-    --ink: #ffffff; --ink-contrast: #141414; --sheet: #1a1a1a;
-    --selected: #3d3d3d; --selected-foreground: #f2f0eb; --tint-foreground: #141414;
-    --track: #383838; --check: #93a99a; --highlight: #93a99a; --logo: #b0c4b6;
-    --series-2: #c9a983; --series-3: #c08f8f; --signal-mid: #d9b072;
-    --radius: 10px; --card-radius: 14px; --panel-radius: 14px;
+    --font-text: 'Helvetica Neue', Helvetica, 'Segoe UI', system-ui;
+    --background: #1c1c1b; --foreground: #f0ede6;
+    --card: #242423; --card-foreground: #f0ede6;
+    --popover: #2a2a29; --popover-foreground: #f0ede6;
+    --primary: #ff6226; --primary-foreground: #160a04;
+    --secondary: #333331; --secondary-foreground: #f0ede6;
+    --muted: #30302e; --muted-foreground: #aeaaa1;
+    --accent: #ff6226; --accent-foreground: #f0ede6;
+    --destructive: #ff8f78; --border: rgb(255 255 255 / 0.09);
+    --input: rgb(255 255 255 / 0.12); --ring: #ff6226;
+    --tint: #ff9466; --success: #b9cf9a; --warning: #e6b872;
+    --fill: #1b1b1a; --label-tertiary: rgb(174 170 161 / 0.85);
+    --ink: #ffffff; --ink-contrast: #1c1c1b; --sheet: #212120;
+    --selected: #3b3b39; --selected-foreground: #ffffff; --tint-foreground: #160a04;
+    --track: #161615; --check: #ff6226; --highlight: #ff6226; --logo: #ff6226;
+    --series-2: #cfc9bb; --series-3: #ff9466; --signal-mid: #e6b872;
+    --radius: 8px; --card-radius: 16px; --panel-radius: 16px;
+    --out: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 1px 1px rgb(0 0 0 / 0.5), 0 5px 14px rgb(0 0 0 / 0.32);
+    --in: inset 0 2px 4px rgb(0 0 0 / 0.55), inset 0 0 0 1px rgb(0 0 0 / 0.35), 0 1px 0 rgb(255 255 255 / 0.06);
 }
 
-/* No gloss anywhere: flat fills, no shadows, no blur, paper grain on the page. */
 html[data-theme='matte'] {
-    h1 { font-weight: 600; letter-spacing: -0.02em; }
-    .bg-page { background: url('./art/grain.svg'), var(--background); }
-    :is(.rounded-card, .wide-card, [data-slot='card']) { border: 1px solid #292929; }
-    .glass { background: #1b1b1b; border: 1px solid #2b2b2b; border-radius: 14px; backdrop-filter: none; box-shadow: none; }
+    --stage: 76px;
+    .page-head { position: relative; }
+    /* The lamps take the right half: what stood there moves under the title. */
+    .page-head .items-end > :nth-child(2), .page-head.flex-wrap > :nth-child(2) { position: absolute; left: 0; bottom: -58px; }
+    .bg-page { background: url('./art/grain.svg'), linear-gradient(165deg, #232322, #1a1a19 60%); }
+    h1 { font-weight: 500; letter-spacing: -0.03em; font-size: 38px; }
+    [data-slot='voice'] { font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 12.5px; letter-spacing: 0.01em; }
+    [data-slot='voice']::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 9px; border-radius: 50%; background: #ff6226; box-shadow: 0 0 7px rgb(255 98 38 / 0.8); vertical-align: 1px; }
+    main h2.uppercase { font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 11px; letter-spacing: 0.08em; color: #aeaaa1; }
+
+    :is(.rounded-card, .wide-card, [data-slot='card']) { background: linear-gradient(170deg, #292928, #222221); box-shadow: var(--out); }
+    .glass { background: linear-gradient(170deg, #272726, #1f1f1e); border: 0; border-radius: 16px; backdrop-filter: none; box-shadow: var(--out); }
     .glass-tint { background: none; box-shadow: none; }
-    button.glass { background: #242424; }
-    [data-slot='nav-pill'] { background: #2b2b2b; border-radius: 10px; }
-    nav [data-tab] { border-radius: 10px; }
-    [data-slot='icon-tile'] { border-radius: 8px; background: color-mix(in srgb, var(--tile) 26%, #2a2a2a); color: color-mix(in srgb, var(--tile) 45%, #f2f0eb); }
-    [role='switch'] > span { background: #f2f0eb; box-shadow: none; }
-    [role='switch'][aria-checked='true'] > span { background: #1c211e; }
-    :is([role='dialog'], [role='alertdialog'], dialog) { border: 1px solid #333; box-shadow: none; }
-    :is(input:not([type='checkbox'], [type='radio'], .bare), textarea:not(.bare), select) { border-color: #383838; }
+    button.glass { border-radius: 50%; }
+    :is([role='dialog'], [role='alertdialog'], dialog) { border: 0; background: linear-gradient(170deg, #2b2b2a, #232322); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 30px 70px rgb(0 0 0 / 0.7); }
+
+    /* Keys rise from the plate and sink when pressed. */
+    :is(button, a):is(.bg-primary, .bg-fill):not([role='switch']) { box-shadow: var(--out); }
+    :is(button, a).bg-fill { background: linear-gradient(170deg, #333331, #2a2a29); }
+    :is(button, a):is(.bg-primary, .bg-fill):not([role='switch'], :disabled):active { box-shadow: var(--in); transform: translateY(1px); }
+    :is(input:not([type='checkbox'], [type='radio'], .bare), textarea:not(.bare), select), .bg-fill:has(> .bare), [data-slot='segmented'] { border-color: transparent; background-color: #1a1a19; box-shadow: var(--in); }
+    [data-slot='segmented'] > [aria-checked='true'] { background: linear-gradient(170deg, #41413f, #353533); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.6); }
+    [data-slot='segmented'] > [aria-checked='true']::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #ff6226; flex: none; }
+
+    [data-slot='nav-pill'] { background: #191918; border-radius: 9px; box-shadow: var(--in); }
+    nav [data-tab] { border-radius: 9px; }
+    nav [aria-current='page'] { color: #fff; }
+    nav.flex-col { counter-reset: place; }
+    nav.flex-col > [data-tab] { counter-increment: place; }
+    nav.flex-col > [data-tab]::after { content: counter(place); margin-left: auto; font: 500 11px ui-monospace, Consolas, monospace; color: #8f8c85; }
+    nav.flex-col > [aria-current='page']::after { color: #ff6226; }
+
+    [data-slot='icon-tile'] { border-radius: 50%; background: #1a1a19; color: #d6d2c8; box-shadow: var(--in); }
+    /* A slide switch: its slot is orange when it lets current through. */
+    [role='switch'] { height: 27px; border-radius: 9px; padding: 3px; box-shadow: var(--in); }
+    [role='switch'] > span { width: 22px; height: 21px; border-radius: 6px; background: repeating-linear-gradient(90deg, rgb(0 0 0 / 0.4) 0 1px, transparent 1px 4px) center / 9px 11px no-repeat, linear-gradient(170deg, #5a5956, #42413f); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 1px 3px rgb(0 0 0 / 0.6); }
+    [role='switch'].h-5 { height: 20px; border-radius: 7px; padding: 1px; }
+    [role='switch'].h-5 > span { width: 14px; height: 14px; border-radius: 4px; }
+
+    [data-slot='instrument'] dl { font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 11px; gap: 8px; }
+    [data-slot='instrument'] i { height: 6px; background: repeating-linear-gradient(90deg, transparent 0 4px, #212120 4px 6px), linear-gradient(#e8e4da, #e8e4da) 0 / calc(var(--v) * 100%) 100% no-repeat, #141413; border-radius: 1px; }
 }
+
+@media (width < 64rem) {
+    html[data-theme='matte'] { --stage: 150px; }
+    html[data-theme='matte'] .page-head .items-end > :nth-child(2), html[data-theme='matte'] .page-head.flex-wrap > :nth-child(2) { left: auto; right: 4px; bottom: auto; top: 0; }
+}
+
+html[data-theme='matte'][data-effects='on'] {
+    [data-slot='voice']::before { animation: matte-breath 3.6s ease-in-out infinite; }
+}
+
+@keyframes matte-breath { 50% { opacity: 0.45; } }

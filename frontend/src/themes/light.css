@@ -1,39 +1,60 @@
+/* Morning on a white wall (scenes/light.ts): the sun goes round with the clock,
+   leaves move in the window, the blocks are sheets of good paper. */
 [data-theme='light'] {
     color-scheme: light;
     --font-system: -apple-system, system-ui, 'SF Pro Text', 'Helvetica Neue', 'Segoe UI', Roboto, sans-serif;
-    --background: #f2f2f7; --foreground: #1c1c1e;
-    --card: #ffffff; --card-foreground: #1c1c1e;
-    --popover: #ffffff; --popover-foreground: #1c1c1e;
-    --primary: #4f46e5; --primary-foreground: #ffffff;
-    --secondary: #e8e8f0; --secondary-foreground: #1c1c1e;
-    --muted: #ececf2; --muted-foreground: #60606a;
-    --accent: #4f46e5; --accent-foreground: #1c1c1e;
-    --destructive: #c4261d; --border: rgb(0 0 0 / 0.1);
-    --input: rgb(0 0 0 / 0.14); --ring: #6366f1;
-    --tint: #4338ca; --success: #167a3b; --warning: #9a4d00;
-    --fill: rgb(118 118 128 / 0.12); --label-tertiary: rgb(60 60 67 / 0.72);
-    --ink: #000000; --ink-contrast: #ffffff; --sheet: #f6f6fa;
-    --selected: #4f46e5; --selected-foreground: #ffffff; --tint-foreground: #ffffff;
-    --track: rgb(120 120 128 / 0.3); --check: #4f46e5; --highlight: #6366f1; --logo: #4f46e5;
-    --series-2: #0f8f76; --series-3: #c46a12; --signal-mid: #c98a00;
-    --card-radius: 22px; --panel-radius: 22px;
+    --background: #f7f5f0; --foreground: #22282b;
+    --card: #ffffff; --card-foreground: #22282b;
+    --popover: #ffffff; --popover-foreground: #22282b;
+    --primary: #23704a; --primary-foreground: #ffffff;
+    --secondary: #eae7df; --secondary-foreground: #22282b;
+    --muted: #efece5; --muted-foreground: #535a5e;
+    --accent: #23704a; --accent-foreground: #22282b;
+    --destructive: #b83222; --border: rgb(60 50 40 / 0.13);
+    --input: rgb(60 50 40 / 0.16); --ring: #3f8f63;
+    --tint: #1d6643; --success: #1d6f3c; --warning: #8f4a00;
+    --fill: rgb(110 100 85 / 0.11); --label-tertiary: rgb(72 76 80 / 0.88);
+    --ink: #3a2f24; --ink-contrast: #ffffff; --sheet: #faf8f4;
+    --selected: #23704a; --selected-foreground: #ffffff; --tint-foreground: #ffffff;
+    --track: rgb(120 110 95 / 0.32); --check: #23704a; --highlight: #3f8f63; --logo: #23704a;
+    --series-2: #b0701c; --series-3: #b83222; --signal-mid: #b87a00;
+    --radius: 10px; --card-radius: 18px; --panel-radius: 18px;
 }
 
 html[data-theme='light'] {
-    header > .rounded-full { background: #fff; box-shadow: 0 1px 4px rgb(20 20 50 / 0.12); }
-    .text-ink\/85 { color: var(--foreground); }
+    --stage: 86px;
+    --paper: 0 0 0 0.5px rgb(90 75 60 / 0.12), 0 1px 1px rgb(90 75 60 / 0.07), 0 4px 10px rgb(90 75 60 / 0.07), 0 18px 34px rgb(90 75 60 / 0.09);
+    .bg-page { background: #f7f5f0; }
+    canvas.fixed { inset: -24px; width: calc(100% + 48px); height: calc(100% + 48px); filter: blur(3.5px); }
     .text-amber-200, .text-amber-300 { color: #8a4300; }
-    .bg-page { background: radial-gradient(110% 45% at 50% -10%, #dcdcff, transparent 70%), linear-gradient(180deg, #f7f7fc, #ececf3); }
-    :is(.rounded-card, .wide-card, [data-slot='card']) { box-shadow: 0 1px 2px rgb(20 20 50 / 0.06), 0 6px 20px rgb(20 20 50 / 0.06); }
-    .glass { background: rgb(255 255 255 / 0.78); border: 0.5px solid rgb(0 0 0 / 0.1); box-shadow: 0 8px 26px rgb(20 20 60 / 0.14); }
+    .text-ink\/85 { color: var(--foreground); }
+    h1 { font-weight: 650; letter-spacing: -0.025em; }
+    [data-slot='voice'] { color: #4c5458; font-style: italic; }
+    header > .rounded-full { background: #fff; box-shadow: var(--paper); }
+
+    :is(.rounded-card, .wide-card, [data-slot='card']) { background: linear-gradient(178deg, #ffffff, #fdfbf7); box-shadow: var(--paper); }
+    .glass { background: rgb(255 254 251 / 0.9); border: 0; backdrop-filter: blur(10px); box-shadow: var(--paper); }
     .glass-tint { background: none; box-shadow: none; }
-    [data-slot='nav-pill'] { background: rgb(79 70 229 / 0.12); }
+    [data-slot='nav-pill'] { background: #e6f0e8; }
     :is(input:not([type='checkbox'], [type='radio'], .bare), textarea:not(.bare)) { background-color: #fff; }
-    :is([role='dialog'], [role='alertdialog'], dialog) { box-shadow: 0 20px 60px rgb(20 20 60 / 0.28); }
+    .bg-fill:has(> .bare) { background: rgb(255 255 255 / 0.86); box-shadow: inset 0 0 0 1px rgb(60 50 40 / 0.13); }
+    :is([role='dialog'], [role='alertdialog'], dialog) { border-color: transparent; box-shadow: 0 0 0 0.5px rgb(90 75 60 / 0.16), 0 24px 70px rgb(70 58 46 / 0.32); }
+    [data-slot='icon-tile'] { background: color-mix(in srgb, var(--tile) 15%, #fff); color: color-mix(in srgb, var(--tile) 78%, #1a2024); }
+    :is(button, a).bg-primary:not([role='switch']) { box-shadow: 0 1px 2px rgb(20 60 40 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.22); }
+
+    [data-slot='instrument'] i { height: 4px; background: linear-gradient(#3f8f63, #3f8f63) 0 / calc(var(--v) * 100%) 100% no-repeat, #e6e1d7; }
+}
+
+@media (width < 64rem) {
+    html[data-theme='light'] { --stage: 128px; }
 }
 
 html[data-theme='light'][data-effects='on'] {
+    /* Sheets are laid down one after another. */
+    :is(.rounded-card, .wide-card, [data-slot='card']) { animation: light-sheet 460ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards; }
     @media (hover: hover) {
-        a.rounded-card:hover { transform: translateY(-2px); box-shadow: 0 2px 4px rgb(20 20 50 / 0.08), 0 12px 28px rgb(20 20 50 / 0.12); }
+        a.rounded-card:hover { transform: translateY(-3px) rotate(-0.3deg); box-shadow: 0 0 0 0.5px rgb(90 75 60 / 0.12), 0 4px 6px rgb(90 75 60 / 0.08), 0 24px 40px rgb(90 75 60 / 0.16); }
     }
 }
+
+@keyframes light-sheet { from { opacity: 0; transform: translateY(14px) rotate(0.7deg); } }

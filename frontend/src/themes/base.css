@@ -1,5 +1,9 @@
 /* Fonts are fetched only by a theme that uses them. Licences: public/fonts/LICENSE.md
    XKP Pixel is drawn for this panel: digits and Cyrillic stay readable in addresses. */
+@font-face { font-family: 'XKP Fira'; src: url('./fonts/fira-xc-400-latin.woff2') format('woff2'); font-weight: 400; font-display: swap; unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212; }
+@font-face { font-family: 'XKP Fira'; src: url('./fonts/fira-xc-400-cyrillic.woff2') format('woff2'); font-weight: 400; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
+@font-face { font-family: 'XKP Fira'; src: url('./fonts/fira-xc-600-latin.woff2') format('woff2'); font-weight: 600; font-display: swap; unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212; }
+@font-face { font-family: 'XKP Fira'; src: url('./fonts/fira-xc-600-cyrillic.woff2') format('woff2'); font-weight: 600; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
 @font-face { font-family: 'XKP Pixel'; src: url('./fonts/xkp-pixel.woff') format('woff'); font-display: swap; }
 @font-face { font-family: 'XKP Tektur'; src: url('./fonts/tektur-latin.woff2') format('woff2'); font-weight: 400 900; font-display: swap; unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212; }
 @font-face { font-family: 'XKP Tektur'; src: url('./fonts/tektur-cyrillic.woff2') format('woff2'); font-weight: 400 900; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
@@ -11,11 +15,8 @@
 @font-face { font-family: 'XKP Comfortaa'; src: url('./fonts/comfortaa-cyrillic.woff2') format('woff2'); font-weight: 300 700; ascent-override: 100%; descent-override: 20%; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
 @font-face { font-family: 'XKP Pacifico'; src: url('./fonts/pacifico-latin.woff2') format('woff2'); font-display: swap; unicode-range: U+0000-00FF, U+2000-206F; }
 @font-face { font-family: 'XKP Pacifico'; src: url('./fonts/pacifico-cyrillic.woff2') format('woff2'); font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
-@font-face { font-family: 'XKP Forum'; src: url('./fonts/forum-latin.woff2') format('woff2'); font-display: swap; unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2212; }
-@font-face { font-family: 'XKP Forum'; src: url('./fonts/forum-cyrillic.woff2') format('woff2'); font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
 
-.dark,
-[data-theme='classic'] {
+html {
     --font-system: -apple-system, system-ui, 'SF Pro Text', 'Helvetica Neue', 'Segoe UI', Roboto, sans-serif;
 }
 
@@ -43,29 +44,30 @@ html:not([data-theme='classic']) :is(button, a).bg-primary:not([role='switch']) 
     }
 }
 
-/* The page scene: four fixed props (b) and any number of small pieces (i). */
-.scene,
-.scene > b,
-.scene > i {
-    position: absolute;
-    pointer-events: none;
+/* ---- The world of a theme (src/components/themeScene.tsx) ----
+   --stage is the room left for the landscape between the title and the page. */
+html:not([data-theme='classic']) {
+    --stage: 0px;
+
+    .page-head { margin-bottom: var(--stage); }
+    .page-head .page-head { margin-bottom: 0; }
+    .page-head.contents { display: block; }
+    .wizard { display: flex; flex: 1; flex-direction: column; align-self: center; width: min(36rem, 100% - 20px); margin-block: 14px; }
+    [data-slot='voice'] { margin-top: 2px; font-size: 14px; line-height: 1.35; color: var(--muted-foreground); }
+
+    [data-slot='instrument'] dl { display: grid; gap: 7px; padding: 10px 4px 8px; font-size: 12px; }
+    [data-slot='instrument'] dl > div { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: baseline; }
+    [data-slot='instrument'] dt { color: var(--muted-foreground); }
+    [data-slot='instrument'] dd { font-variant-numeric: tabular-nums; }
+    [data-slot='instrument'] i { grid-column: 1 / -1; display: block; height: 5px; margin-top: 3px; border-radius: 3px; background: linear-gradient(var(--tint), var(--tint)) 0 / calc(var(--v) * 100%) 100% no-repeat, var(--track); transition: background-size 600ms ease-out; }
 }
 
-.scene {
-    inset: 0;
-    overflow: hidden;
-    contain: strict;
+@media (height < 46rem) {
+    [data-slot='instrument'] canvas { display: none; }
 }
 
-.scene > b,
-.scene > i {
-    display: none;
-    background-repeat: no-repeat;
-    background-size: contain;
-}
-
-html[data-effects='on'] .scene > i {
-    will-change: transform;
+@media (height < 41rem) {
+    [data-slot='instrument'] dl { display: none !important; }
 }
 
 /* Animation still makes sense without a mouse, hover does not. */

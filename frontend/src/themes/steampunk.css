@@ -1,3 +1,5 @@
+/* The workshop of an airship postman (scenes/steampunk.ts): brass plates on a
+   plank wall, a window to the port above, a machine room below. */
 [data-theme='steampunk'] {
     color-scheme: dark;
     --font-text: Georgia, 'Noto Serif', 'Times New Roman', serif;
@@ -23,8 +25,15 @@
 
 html[data-theme='steampunk'] {
     body { font-feature-settings: 'lnum'; }
-    h1 { letter-spacing: 0.02em; color: #f0cd8a; text-shadow: 0 1px 0 #5a3a15, 0 2px 6px rgb(0 0 0 / 0.6); }
-    h2.uppercase { letter-spacing: 0.08em; }
+    --stage: 128px;
+    h1 { letter-spacing: 0.02em; color: #ffe2a8; text-shadow: 0 1px 0 #7a4e1c, 0 2px 0 #4a2c0e, 0 4px 10px rgb(0 0 0 / 0.8); }
+    .page-head p { color: #f3dfba; text-shadow: 0 1px 3px #1a0d06, 0 0 8px #1a0d06; }
+    /* News comes by telegraph, on a paper strip. */
+    .page-head [data-slot='voice'] { width: fit-content; max-width: 100%; margin-top: 7px; padding: 4px 14px 5px; background: linear-gradient(#f6e6bf, #dcc28c); color: #3a2208; text-shadow: none !important; font-family: 'Courier New', ui-monospace, monospace; font-weight: 700; font-size: 13px; box-shadow: 0 2px 5px rgb(0 0 0 / 0.5); clip-path: polygon(0 0, 100% 0, calc(100% - 4px) 25%, 100% 50%, calc(100% - 4px) 75%, 100% 100%, 0 100%, 4px 75%, 0 50%, 4px 25%); }
+    /* Names of the blocks are engraved plates. */
+    main h2.uppercase :is(a, button, .text-tint) { color: #2a1606; text-decoration: underline; text-underline-offset: 3px; }
+    main h2.uppercase { width: fit-content; padding: 4px 24px; border-radius: 4px; color: #2a1606; font-weight: 700; letter-spacing: 0.09em; text-shadow: 0 1px 0 rgb(255 240 200 / 0.7);
+        background: radial-gradient(circle at 10px 50%, #ffe9b8 1px, #6b4419 2.6px, transparent 3.2px), radial-gradient(circle at calc(100% - 10px) 50%, #ffe9b8 1px, #6b4419 2.6px, transparent 3.2px), var(--brass); box-shadow: inset 0 0 0 1px #5a3a15, 0 2px 5px rgb(0 0 0 / 0.5); }
     header > .rounded-full { background: #2a1c11; box-shadow: inset 0 0 0 1px #b8863b; }
 
     :is(.rounded-card, .wide-card, [data-slot='card']) {
@@ -72,33 +81,26 @@ html[data-theme='steampunk'] {
     [data-slot='nav-pill'] { background: linear-gradient(#5a3f22, #38260f); box-shadow: inset 0 0 0 1px #b8863b; }
     .bg-page {
         background:
-            radial-gradient(90% 60% at 50% 0%, rgb(207 148 64 / 0.24), transparent 70%),
-            radial-gradient(100% 80% at 50% 50%, transparent 55%, rgb(0 0 0 / 0.55)),
-            url('./art/grain.svg'),
-            var(--background);
+            radial-gradient(90% 60% at 50% 0%, rgb(207 148 64 / 0.24), transparent 70%), var(--background);
     }
-    .scene > b { display: block; }
-    .scene > b:nth-of-type(1) { width: 300px; height: 300px; right: -90px; top: -80px; background-image: url('./art/gear-large.svg'); opacity: 0.75; }
-    .scene > b:nth-of-type(2) { width: 200px; height: 200px; right: 172px; top: -118px; background-image: url('./art/gear-medium.svg'); opacity: 0.65; }
-    .scene > b:nth-of-type(3) { width: 300px; height: 300px; left: -120px; bottom: -110px; background-image: url('./art/gear-large.svg'); opacity: 0.6; }
-    .scene > b:nth-of-type(4) { width: 120px; height: 120px; left: 166px; bottom: -26px; background-image: url('./art/gear-small.svg'); opacity: 0.75; }
+}
+
+@media (width < 64rem) {
+    html[data-theme='steampunk'] { --stage: 146px; }
+}
+
+html[data-theme='steampunk'] {
+    [data-slot='instrument'] dl { margin: 2px 0 4px; padding: 9px 14px; gap: 5px; border-radius: 5px; background: var(--brass); box-shadow: inset 0 0 0 1px #5a3a15, 0 2px 5px rgb(0 0 0 / 0.5); }
+    [data-slot='instrument'] :is(dt, dd) { color: #2a1606; font-weight: 700; text-shadow: 0 1px 0 rgb(255 240 200 / 0.6); }
+    [data-slot='instrument'] i { display: none; }
 }
 
 html[data-theme='steampunk'][data-effects='on'] {
-    .scene > b { animation: steam-turn 60s linear infinite; }
-    .scene > b:nth-of-type(2) { animation: steam-turn 42s linear infinite reverse; }
-    .scene > b:nth-of-type(4) { animation: steam-turn 30s linear infinite reverse; }
-    .scene > i {
-        display: block; left: var(--x); bottom: -160px; width: 160px; height: 160px; border-radius: 50%;
-        background: radial-gradient(circle, rgb(240 225 200 / 0.13), transparent 65%);
-        animation: steam-puff calc(14s + var(--r) * 10s) ease-out calc(var(--r) * -22s) infinite;
-    }
-    .animate-spin { animation-timing-function: steps(12); }
+    [data-slot='voice'] { animation: steam-tape 1.4s steps(34) backwards; }
     @media (hover: hover) {
         :is(button, a).bg-primary:not([role='switch'], :disabled):hover { filter: brightness(1.12); }
         a:hover [data-slot='icon-tile'] { transform: rotate(60deg); transition: transform 500ms cubic-bezier(0.3, 1.6, 0.6, 1); }
     }
 }
 
-@keyframes steam-turn { to { transform: rotate(360deg); } }
-@keyframes steam-puff { 0% { transform: translateY(0) scale(0.5); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(60px, -110vh) scale(2.4); opacity: 0; } }
+@keyframes steam-tape { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }

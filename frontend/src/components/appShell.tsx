@@ -23,6 +23,7 @@ import { Glass } from '@/components/glass'
 import { useKillSwitch } from '@/components/killSwitch'
 import { Logo } from '@/components/logo'
 import { PageBackdrop } from '@/components/pageBackdrop'
+import { SceneBackdrop, SceneInstrument, StageProvider } from '@/components/themeScene'
 import { useEventSource } from '@/hooks/useEventSource'
 import { useIndicator } from '@/hooks/useIndicator'
 import { useStatus } from '@/hooks/usePanelData'
@@ -108,8 +109,10 @@ export function AppShell() {
     }
 
     return (
-        <div className='min-h-dvh lg:flex lg:gap-6 lg:p-3'>
+        <StageProvider section={active} pathname={pathname} status={s} tone={info.tone}>
+        <div className='relative min-h-dvh lg:flex lg:gap-6 lg:p-3'>
             <PageBackdrop className='-z-20' />
+            <SceneBackdrop />
 
             {(s?.restarting || updated) && (
                 <div className='fixed inset-x-0 top-[max(10px,env(safe-area-inset-top))] z-30 flex justify-center px-4'>
@@ -179,7 +182,7 @@ export function AppShell() {
                         />
                     ))}
                 </nav>
-                <div className='flex-1' />
+                <SceneInstrument />
                 <p className='px-3 pt-2 text-xs text-label-tertiary'>
                     Панель {s?.panel_version ?? '—'}
                     {s?.xkeen_version && ` · XKeen ${s.xkeen_version}`}
@@ -237,6 +240,7 @@ export function AppShell() {
                 </Glass>
             </div>
         </div>
+        </StageProvider>
     )
 }
 
