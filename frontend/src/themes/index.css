@@ -4,6 +4,7 @@
    Motion belongs under [data-effects='on']: src/lib/theme.ts turns it off for
    people who switched it off here or asked their system for less motion. */
 @import './base.css';
+@import './plain.css';
 @import './cyberpunk.css';
 @import './steampunk.css';
 @import './steel.css';

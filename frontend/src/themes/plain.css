@@ -1,0 +1,153 @@
+/* The usual look in the colours of well-known editor themes. Only names are set
+   here: shapes, glass, type and motion are those of the usual look. The palettes
+   are the work of their authors. */
+
+[data-theme='twitch'] {
+    color-scheme: dark;
+    --background: #18181b; --foreground: #e6e6ea; --card: #1f1f23; --card-foreground: #e6e6ea;
+    --popover: #26262c; --popover-foreground: #e6e6ea; --sheet: #18181b;
+    --primary: #9147ff; --primary-foreground: #ffffff; --selected: #9147ff; --selected-foreground: #ffffff;
+    --secondary: #323239; --secondary-foreground: #e6e6ea; --muted: #323239; --muted-foreground: #adadb8;
+    --accent: #9147ff; --accent-foreground: #e6e6ea; --tint: #be94ff; --tint-foreground: #18181b;
+    --success: #bdde6e; --warning: #ffa656; --destructive: #ff7776; --signal-mid: #ffa656;
+    --border: rgb(230 230 234 / 0.12); --input: rgb(230 230 234 / 0.12); --fill: rgb(230 230 234 / 0.1); --track: rgb(230 230 234 / 0.28);
+    --ring: #be94ff; --check: #be94ff; --highlight: #be94ff; --logo: #be94ff; --label-tertiary: rgb(230 230 234 / 0.4);
+    --ink: #ffffff; --ink-contrast: #000000; --series-2: #34e2df; --series-3: #ffa656;
+    --glow-top: color-mix(in srgb, #9147ff 22%, transparent); --glow-bottom: color-mix(in srgb, #9147ff 12%, transparent);
+    --glass: color-mix(in srgb, #1f1f23 62%, transparent); --glass-edge: rgb(230 230 234 / 0.16);
+}
+
+[data-theme='darcula'] {
+    color-scheme: dark;
+    --background: #3c3f41; --foreground: #d4d4d4; --card: #2b2b2b; --card-foreground: #d4d4d4;
+    --popover: #313335; --popover-foreground: #d4d4d4; --sheet: #3c3f41;
+    --primary: #365880; --primary-foreground: #ffffff; --selected: #365880; --selected-foreground: #ffffff;
+    --secondary: #4c5052; --secondary-foreground: #d4d4d4; --muted: #4c5052; --muted-foreground: #c9cacc;
+    --accent: #365880; --accent-foreground: #d4d4d4; --tint: #aeceee; --tint-foreground: #3c3f41;
+    --success: #b6deb8; --warning: #eecba3; --destructive: #ffb6b4; --signal-mid: #eecba3;
+    --border: rgb(212 212 212 / 0.12); --input: rgb(212 212 212 / 0.12); --fill: rgb(212 212 212 / 0.1); --track: rgb(212 212 212 / 0.28);
+    --ring: #aeceee; --check: #aeceee; --highlight: #aeceee; --logo: #aeceee; --label-tertiary: rgb(212 212 212 / 0.4);
+    --ink: #ffffff; --ink-contrast: #000000; --series-2: #6a9fb5; --series-3: #cc7832;
+    --glow-top: color-mix(in srgb, #365880 22%, transparent); --glow-bottom: color-mix(in srgb, #365880 12%, transparent);
+    --glass: color-mix(in srgb, #2b2b2b 62%, transparent); --glass-edge: rgb(212 212 212 / 0.16);
+}
+
+[data-theme='onedark'] {
+    color-scheme: dark;
+    --background: #21252b; --foreground: #d7dae0; --card: #282c34; --card-foreground: #d7dae0;
+    --popover: #323844; --popover-foreground: #d7dae0; --sheet: #21252b;
+    --primary: #4671c4; --primary-foreground: #ffffff; --selected: #4671c4; --selected-foreground: #ffffff;
+    --secondary: #3d424b; --secondary-foreground: #d7dae0; --muted: #3d424b; --muted-foreground: #aeb5c1;
+    --accent: #4671c4; --accent-foreground: #d7dae0; --tint: #78bbf1; --tint-foreground: #21252b;
+    --success: #a3c987; --warning: #e5c07b; --destructive: #ea9aa0; --signal-mid: #e5c07b;
+    --border: rgb(215 218 224 / 0.12); --input: rgb(215 218 224 / 0.12); --fill: rgb(215 218 224 / 0.1); --track: rgb(215 218 224 / 0.28);
+    --ring: #78bbf1; --check: #78bbf1; --highlight: #78bbf1; --logo: #78bbf1; --label-tertiary: rgb(215 218 224 / 0.4);
+    --ink: #ffffff; --ink-contrast: #000000; --series-2: #56b6c2; --series-3: #d19a66;
+    --glow-top: color-mix(in srgb, #4671c4 22%, transparent); --glow-bottom: color-mix(in srgb, #4671c4 12%, transparent);
+    --glass: color-mix(in srgb, #282c34 62%, transparent); --glass-edge: rgb(215 218 224 / 0.16);
+}
+
+[data-theme='dracula'] {
+    color-scheme: dark;
+    --background: #282a36; --foreground: #f8f8f2; --card: #343746; --card-foreground: #f8f8f2;
+    --popover: #3c3f51; --popover-foreground: #f8f8f2; --sheet: #282a36;
+    --primary: #bd93f9; --primary-foreground: #282a36; --selected: #bd93f9; --selected-foreground: #282a36;
+    --secondary: #44475a; --secondary-foreground: #f8f8f2; --muted: #44475a; --muted-foreground: #c3c8dd;
+    --accent: #bd93f9; --accent-foreground: #f8f8f2; --tint: #d8befb; --tint-foreground: #282a36;
+    --success: #50fa7b; --warning: #ffc486; --destructive: #ffa7a7; --signal-mid: #ffc486;
+    --border: rgb(248 248 242 / 0.12); --input: rgb(248 248 242 / 0.12); --fill: rgb(248 248 242 / 0.1); --track: rgb(248 248 242 / 0.28);
+    --ring: #d8befb; --check: #d8befb; --highlight: #d8befb; --logo: #d8befb; --label-tertiary: rgb(248 248 242 / 0.4);
+    --ink: #ffffff; --ink-contrast: #000000; --series-2: #8be9fd; --series-3: #ff79c6;
+    --glow-top: color-mix(in srgb, #bd93f9 22%, transparent); --glow-bottom: color-mix(in srgb, #bd93f9 12%, transparent);
+    --glass: color-mix(in srgb, #343746 62%, transparent); --glass-edge: rgb(248 248 242 / 0.16);
+}
+
+[data-theme='material'] {
+    color-scheme: dark;
+    --background: #263238; --foreground: #eeffff; --card: #2e3c43; --card-foreground: #eeffff;
+    --popover: #37474f; --popover-foreground: #eeffff; --sheet: #263238;
+    --primary: #00796b; --primary-foreground: #ffffff; --selected: #00796b; --selected-foreground: #ffffff;
+    --secondary: #425b67; --secondary-foreground: #eeffff; --muted: #425b67; --muted-foreground: #c2cdd2;
+    --accent: #00796b; --accent-foreground: #eeffff; --tint: #9dd7d1; --tint-foreground: #263238;
+    --success: #c3e88d; --warning: #ffcf75; --destructive: #ffafbc; --signal-mid: #ffcf75;
+    --border: rgb(238 255 255 / 0.12); --input: rgb(238 255 255 / 0.12); --fill: rgb(238 255 255 / 0.1); --track: rgb(238 255 255 / 0.28);
+    --ring: #9dd7d1; --check: #9dd7d1; --highlight: #9dd7d1; --logo: #9dd7d1; --label-tertiary: rgb(238 255 255 / 0.4);
+    --ink: #ffffff; --ink-contrast: #000000; --series-2: #82aaff; --series-3: #f78c6c;
+    --glow-top: color-mix(in srgb, #00796b 22%, transparent); --glow-bottom: color-mix(in srgb, #00796b 12%, transparent);
+    --glass: color-mix(in srgb, #2e3c43 62%, transparent); --glass-edge: rgb(238 255 255 / 0.16);
+}
+
+[data-theme='monokai'] {
+    color-scheme: dark;
+    --background: #221f22; --foreground: #fcfcfa; --card: #2d2a2e; --card-foreground: #fcfcfa;
+    --popover: #39363a; --popover-foreground: #fcfcfa; --sheet: #221f22;
+    --primary: #ffd866; --primary-foreground: #2d2a2e; --selected: #ffd866; --selected-foreground: #2d2a2e;
+    --secondary: #403e41; --secondary-foreground: #fcfcfa; --muted: #403e41; --muted-foreground: #c1c0c0;
+    --accent: #ffd866; --accent-foreground: #fcfcfa; --tint: #ffd866; --tint-foreground: #221f22;
+    --success: #a9dc76; --warning: #fca67b; --destructive: #ff8fab; --signal-mid: #fca67b;
+    --border: rgb(252 252 250 / 0.12); --input: rgb(252 252 250 / 0.12); --fill: rgb(252 252 250 / 0.1); --track: rgb(252 252 250 / 0.28);
+    --ring: #ffd866; --check: #ffd866; --highlight: #ffd866; --logo: #ffd866; --label-tertiary: rgb(252 252 250 / 0.4);
+    --ink: #ffffff; --ink-contrast: #000000; --series-2: #78dce8; --series-3: #ab9df2;
+    --glow-top: color-mix(in srgb, #ffd866 22%, transparent); --glow-bottom: color-mix(in srgb, #ffd866 12%, transparent);
+    --glass: color-mix(in srgb, #2d2a2e 62%, transparent); --glass-edge: rgb(252 252 250 / 0.16);
+}
+
+[data-theme='solarized'] {
+    color-scheme: light;
+    --background: #eee8d5; --foreground: #073642; --card: #fdf6e3; --card-foreground: #073642;
+    --popover: #fdf6e3; --popover-foreground: #073642; --sheet: #eee8d5;
+    --primary: #1f6fa8; --primary-foreground: #ffffff; --selected: #1f6fa8; --selected-foreground: #ffffff;
+    --secondary: #e6dfc8; --secondary-foreground: #073642; --muted: #e6dfc8; --muted-foreground: #46585e;
+    --accent: #1f6fa8; --accent-foreground: #073642; --tint: #195a89; --tint-foreground: #ffffff;
+    --success: #505c00; --warning: #6e5300; --destructive: #9f1d1b; --signal-mid: #6e5300;
+    --border: rgb(7 54 66 / 0.14); --input: rgb(7 54 66 / 0.12); --fill: rgb(7 54 66 / 0.09); --track: rgb(7 54 66 / 0.28);
+    --ring: #195a89; --check: #195a89; --highlight: #195a89; --logo: #195a89; --label-tertiary: rgb(7 54 66 / 0.8);
+    --ink: #073642; --ink-contrast: #ffffff; --series-2: #289990; --series-3: #cb4b16;
+    --glow-top: color-mix(in srgb, #1f6fa8 14%, transparent); --glow-bottom: color-mix(in srgb, #1f6fa8 8%, transparent);
+    --glass: color-mix(in srgb, #fdf6e3 72%, transparent); --glass-edge: rgb(7 54 66 / 0.16);
+}
+
+[data-theme='catppuccin'] {
+    color-scheme: dark;
+    --background: #181825; --foreground: #cdd6f4; --card: #1e1e2e; --card-foreground: #cdd6f4;
+    --popover: #313244; --popover-foreground: #cdd6f4; --sheet: #181825;
+    --primary: #cba6f7; --primary-foreground: #11111b; --selected: #cba6f7; --selected-foreground: #11111b;
+    --secondary: #45475a; --secondary-foreground: #cdd6f4; --muted: #45475a; --muted-foreground: #a6adc8;
+    --accent: #cba6f7; --accent-foreground: #cdd6f4; --tint: #cba6f7; --tint-foreground: #181825;
+    --success: #a6e3a1; --warning: #fab387; --destructive: #f390ab; --signal-mid: #fab387;
+    --border: rgb(205 214 244 / 0.12); --input: rgb(205 214 244 / 0.12); --fill: rgb(205 214 244 / 0.1); --track: rgb(205 214 244 / 0.28);
+    --ring: #cba6f7; --check: #cba6f7; --highlight: #cba6f7; --logo: #cba6f7; --label-tertiary: rgb(205 214 244 / 0.4);
+    --ink: #ffffff; --ink-contrast: #000000; --series-2: #94e2d5; --series-3: #89b4fa;
+    --glow-top: color-mix(in srgb, #cba6f7 22%, transparent); --glow-bottom: color-mix(in srgb, #cba6f7 12%, transparent);
+    --glass: color-mix(in srgb, #1e1e2e 62%, transparent); --glass-edge: rgb(205 214 244 / 0.16);
+}
+
+[data-theme='nord'] {
+    color-scheme: dark;
+    --background: #2e3440; --foreground: #eceff4; --card: #3b4252; --card-foreground: #eceff4;
+    --popover: #434c5e; --popover-foreground: #eceff4; --sheet: #2e3440;
+    --primary: #88c0d0; --primary-foreground: #2e3440; --selected: #88c0d0; --selected-foreground: #2e3440;
+    --secondary: #4c566a; --secondary-foreground: #eceff4; --muted: #4c566a; --muted-foreground: #d8dee9;
+    --accent: #88c0d0; --accent-foreground: #eceff4; --tint: #b8d9e3; --tint-foreground: #2e3440;
+    --success: #cfddc3; --warning: #f2deb6; --destructive: #e7c3c6; --signal-mid: #f2deb6;
+    --border: rgb(236 239 244 / 0.12); --input: rgb(236 239 244 / 0.12); --fill: rgb(236 239 244 / 0.1); --track: rgb(236 239 244 / 0.28);
+    --ring: #b8d9e3; --check: #b8d9e3; --highlight: #b8d9e3; --logo: #b8d9e3; --label-tertiary: rgb(236 239 244 / 0.4);
+    --ink: #ffffff; --ink-contrast: #000000; --series-2: #81a1c1; --series-3: #d08770;
+    --glow-top: color-mix(in srgb, #88c0d0 22%, transparent); --glow-bottom: color-mix(in srgb, #88c0d0 12%, transparent);
+    --glass: color-mix(in srgb, #3b4252 62%, transparent); --glass-edge: rgb(236 239 244 / 0.16);
+}
+
+[data-theme='gruvbox'] {
+    color-scheme: dark;
+    --background: #1d2021; --foreground: #ebdbb2; --card: #282828; --card-foreground: #ebdbb2;
+    --popover: #32302f; --popover-foreground: #ebdbb2; --sheet: #1d2021;
+    --primary: #fe8019; --primary-foreground: #1d2021; --selected: #fe8019; --selected-foreground: #1d2021;
+    --secondary: #504945; --secondary-foreground: #ebdbb2; --muted: #504945; --muted-foreground: #bdae93;
+    --accent: #fe8019; --accent-foreground: #ebdbb2; --tint: #fabd2f; --tint-foreground: #1d2021;
+    --success: #bcbf27; --warning: #fe9947; --destructive: #fc887a; --signal-mid: #fe9947;
+    --border: rgb(235 219 178 / 0.12); --input: rgb(235 219 178 / 0.12); --fill: rgb(235 219 178 / 0.1); --track: rgb(235 219 178 / 0.28);
+    --ring: #fabd2f; --check: #fabd2f; --highlight: #fabd2f; --logo: #fabd2f; --label-tertiary: rgb(235 219 178 / 0.4);
+    --ink: #ffffff; --ink-contrast: #000000; --series-2: #83a598; --series-3: #d3869b;
+    --glow-top: color-mix(in srgb, #fe8019 22%, transparent); --glow-bottom: color-mix(in srgb, #fe8019 12%, transparent);
+    --glass: color-mix(in srgb, #282828 62%, transparent); --glass-edge: rgb(235 219 178 / 0.16);
+}

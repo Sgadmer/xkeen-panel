@@ -13,13 +13,13 @@
     <link rel="manifest" href="/manifest.json" />
     <title>XKeen</title>
     <!-- Before the first paint, so a chosen theme does not flash the usual one.
-         The two names are the light themes of src/lib/theme.ts. -->
+         The names are the light themes of src/lib/theme.ts. -->
     <script>
       try {
         var theme = localStorage.getItem('xkeen-theme')
         if (theme) {
           document.documentElement.dataset.theme = theme
-          document.documentElement.classList.toggle('dark', theme !== 'light' && theme !== 'princess')
+          document.documentElement.classList.toggle('dark', ['light', 'princess', 'solarized'].indexOf(theme) < 0)
         }
       } catch (e) {}
     </script>

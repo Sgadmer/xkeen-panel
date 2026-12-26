@@ -33,9 +33,11 @@ html:not([data-theme='classic']) :is(button, a).bg-primary:not([role='switch']) 
     color: var(--primary-foreground);
 }
 
+/* Themes with a scene carry data-world, those that only change colours do not. */
+
 /* A card only on a wide screen; on a phone it is a row inside another card. */
 @media (width < 64rem) {
-    html:not([data-theme='classic']) .wide-card {
+    html[data-world] .wide-card {
         border: 0 !important;
         border-image: none !important;
         background: none !important;
@@ -48,7 +50,7 @@ html:not([data-theme='classic']) :is(button, a).bg-primary:not([role='switch']) 
    --stage is the room left for the landscape between the title and the page,
    --rest is the room under the last block: the picture at the end of the page
    begins below the text, not behind it. */
-html:not([data-theme='classic']) {
+html[data-world] {
     --stage: 0px;
     --rest: 0px;
 
@@ -75,7 +77,7 @@ html:not([data-theme='classic']) {
 
 /* Animation still makes sense without a mouse, hover does not. */
 @media (hover: hover) {
-    html[data-effects='on']:not([data-theme='classic']) :is(button, a, [role='switch']) {
+    html[data-effects='on'][data-world] :is(button, a, [role='switch']) {
         transition-property: color, background-color, border-color, box-shadow, transform, filter, opacity;
         transition-duration: 160ms;
     }
