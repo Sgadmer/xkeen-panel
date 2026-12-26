@@ -1,4 +1,5 @@
-import { clamp, css, dense, drawFlag, ease, fbm, glow, hash, keep, lerp, linear, open, ramp, random, sheet, TAU, tripTime, type Ctx, type Info, type Scene } from './kit'
+import { clamp, css, dense, drawFlag, ease, glow, hash, keep, lerp, linear, open, ramp, random, sheet, TAU, tripTime, type Ctx, type Info, type Scene } from './kit'
+import { smith } from '../heroes/smith'
 
 // A foundry: a ladle pours, ingots cool on the rollers and leave with the
 // stamp of the country. Everything in the theme has been hot once.
@@ -6,7 +7,7 @@ import { clamp, css, dense, drawFlag, ease, fbm, glow, hash, keep, lerp, linear,
 const HEAT: [number, string][] = [[0, '#fff8dc'], [0.12, '#ffe08a'], [0.3, '#ff9a34'], [0.52, '#e0481a'], [0.74, '#7a2a1c'], [1, '#4b5258']]
 
 export default function steel(): Scene {
-    const hall = keep<HTMLCanvasElement>(), river = keep<HTMLCanvasElement>(), face = keep<HTMLCanvasElement>()
+    const hall = keep<HTMLCanvasElement>(), river = keep<HTMLCanvasElement>()
 
     const spot = (info: Info) => {
         const x = info.phone ? info.w * 0.3 : lerp(info.left, info.right, 0.5)
@@ -190,32 +191,6 @@ export default function steel(): Scene {
                 ctx.strokeStyle = `rgb(255 150 70 / ${0.75 * fire})`; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(x - 14, y - 2); ctx.lineTo(x - 11, y - 36); ctx.lineTo(x - 7, y - 64); ctx.stroke()
             },
         },
-        // The pyrometer: the real temperature of the router.
-        dial: {
-            fps: 20,
-            height: 124,
-            draw(ctx, info, t) {
-                const k = dense(ctx, info)
-                const { w } = info
-                const cx = w / 2, cy = 104, r = 88
-                ctx.setTransform(1, 0, 0, 1, 0, 0)
-                ctx.drawImage(face([w, k].join(), () => sheet(w * k, 124 * k, inner => {
-                    inner.setTransform(k, 0, 0, k, 0, 0)
-                    inner.fillStyle = linear(inner, 0, 0, 0, 120, [[0, '#5b666e'], [0.5, '#2f373d'], [1, '#1a1f23']]); inner.beginPath(); inner.arc(cx, cy, r + 9, Math.PI, 0); inner.lineTo(cx + r + 9, cy + 16); inner.lineTo(cx - r - 9, cy + 16); inner.fill()
-                    inner.strokeStyle = 'rgb(255 255 255 / 0.35)'; inner.lineWidth = 1; inner.beginPath(); inner.arc(cx, cy, r + 8, Math.PI, 0); inner.stroke()
-                    inner.fillStyle = '#0b0e10'; inner.beginPath(); inner.arc(cx, cy, r, Math.PI, 0); inner.lineTo(cx + r, cy + 8); inner.lineTo(cx - r, cy + 8); inner.fill()
-                    for (let i = 0; i < 60; i++) { const a = Math.PI + (i / 60) * Math.PI; inner.strokeStyle = css(ramp([[0, '#4a7a94'], [0.5, '#c8b45a'], [0.75, '#ff8a2a'], [1, '#ff3a1a']], i / 60)); inner.lineWidth = 7; inner.beginPath(); inner.arc(cx, cy, r - 10, a, a + 0.036); inner.stroke() }
-                    inner.strokeStyle = '#d5dde3'; inner.fillStyle = '#d5dde3'; inner.font = "400 9px 'XKP Russo', sans-serif"; inner.textAlign = 'center'
-                    for (let i = 0; i <= 10; i++) { const a = Math.PI + (i / 10) * Math.PI, long = i % 2 ? 5 : 9; inner.lineWidth = i % 2 ? 1 : 1.8; inner.beginPath(); inner.moveTo(cx + Math.cos(a) * (r - 16), cy + Math.sin(a) * (r - 16)); inner.lineTo(cx + Math.cos(a) * (r - 16 - long), cy + Math.sin(a) * (r - 16 - long)); inner.stroke(); if (i % 2 === 0) inner.fillText(String(i * 10), cx + Math.cos(a) * (r - 36), cy + Math.sin(a) * (r - 36) + 3) }
-                    inner.fillText('°C', cx, cy - 24)
-                })), 0, 0)
-                ctx.setTransform(k, 0, 0, k, 0, 0)
-                const value = info.temp < 0 ? 0 : info.temp, a = Math.PI + clamp(value / 100) * Math.PI + (info.still ? 0 : (fbm(t * 1.4, 2, 2, 6) - 0.5) * 0.03)
-                ctx.strokeStyle = 'rgb(0 0 0 / 0.5)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(cx + 1, cy + 2); ctx.lineTo(cx + 1 + Math.cos(a) * (r - 20), cy + 2 + Math.sin(a) * (r - 20)); ctx.stroke()
-                ctx.strokeStyle = '#ff8a1f'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(cx - Math.cos(a) * 12, cy - Math.sin(a) * 12); ctx.lineTo(cx + Math.cos(a) * (r - 20), cy + Math.sin(a) * (r - 20)); ctx.stroke()
-                ctx.fillStyle = linear(ctx, cx - 9, cy - 9, cx + 9, cy + 9, [[0, '#e8eef2'], [1, '#56616a']]); ctx.beginPath(); ctx.arc(cx, cy, 9, 0, TAU); ctx.fill()
-                ctx.fillStyle = 'rgb(255 255 255 / 0.06)'; ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI * 1.08, Math.PI * 1.56); ctx.lineTo(cx, cy); ctx.fill()
-            },
-        },
+        dial: smith(),
     }
 }

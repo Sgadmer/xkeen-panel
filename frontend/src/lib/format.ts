@@ -17,6 +17,15 @@ export function countryFlag(code?: string) {
     return String.fromCodePoint(...Array.from(upper, letter => 0x1F1E6 + letter.charCodeAt(0) - 65))
 }
 
+// The picture a provider put into a name: the flag of a country, or else any emoji.
+export function nameEmblem(...names: (string | undefined)[]) {
+    for (const name of names) {
+        const flag = name?.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u) ?? name?.match(/(?![©®™])\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic})*/u)
+        if (flag) return flag[0]
+    }
+    return ''
+}
+
 export function countryLabel(code?: string) {
     return [countryFlag(code), countryName(code)].filter(Boolean).join(' ')
 }

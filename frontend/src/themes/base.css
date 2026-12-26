@@ -29,6 +29,12 @@ html:not([data-theme='classic']) :is(h1, [data-slot='card-title']) {
     font-family: 'Twemoji Country Flags', var(--font-display, var(--font-text, var(--font-system))), sans-serif;
 }
 
+/* Letters with a character of their own stand where they are large; notes and
+   addresses are set in a plain face. */
+html[data-world] :is(h2, nav.flex-col > [data-tab]) {
+    font-family: 'Twemoji Country Flags', var(--font-accent, var(--font-text, var(--font-system))), sans-serif;
+}
+
 html:not([data-theme='classic']) :is(button, a).bg-primary:not([role='switch']) {
     color: var(--primary-foreground);
 }
@@ -67,7 +73,12 @@ html[data-world] {
     [data-slot='instrument'] i { grid-column: 1 / -1; display: block; height: 5px; margin-top: 3px; border-radius: 3px; background: linear-gradient(var(--tint), var(--tint)) 0 / calc(var(--v) * 100%) 100% no-repeat, var(--track); transition: background-size 600ms ease-out; }
 }
 
-@media (height < 46rem) {
+/* A low window keeps the figures; the character first gets smaller, then leaves. */
+@media (height < 57rem) {
+    [data-slot='instrument'] i { display: none !important; }
+}
+
+@media (height < 50rem) {
     [data-slot='instrument'] canvas { display: none; }
 }
 

@@ -1,4 +1,5 @@
-import { clamp, css, dense, drawFlag, ease, fbm, glow, hash, keep, lerp, linear, random, sheet, soften, TAU, tripTime, type Ctx, type Info, type RGB, type Scene } from './kit'
+import { clamp, css, dense, drawFlag, ease, fbm, glow, hash, keep, lerp, linear, random, sheet, soften, TAU, type Ctx, type Info, type RGB, type Scene } from './kit'
+import { runner } from '../heroes/runner'
 
 // A wet street at night: signs, traffic in the air, a hologram of the open
 // section above the roofs, and all of it once more in the asphalt.
@@ -311,31 +312,6 @@ export default function cyberpunk(): Scene {
                 if (Math.sin(t * 0.9) > -0.93) { ctx.fillStyle = '#d8ff5a'; ctx.fillRect(cx + 2.4, floor - 22, 1.8, 1.8); ctx.fillRect(cx + 7, floor - 22, 1.8, 1.8) }
             },
         },
-        // A breach window: codes run by, a bracket hunts for the right one.
-        dial: {
-            fps: 8,
-            height: 132,
-            draw(ctx, info, t) {
-                const k = dense(ctx, info)
-                const { w, h } = info
-                ctx.setTransform(k, 0, 0, k, 0, 0)
-                const cols = 6, rows = 5, cw = w / cols, ch = (h - 22) / rows
-                ctx.fillStyle = css(RED, 0.16); ctx.fillRect(0, 0, w, 16)
-                for (let i = 0; i < 16; i++) { ctx.fillStyle = css(RED, i <= Math.floor(t * 5) % 20 ? 1 : 0.22); ctx.fillRect(6 + (i * (w - 12)) / 16, 5, (w - 12) / 16 - 3, 6) }
-                ctx.textBaseline = 'middle'
-                const trip = tripTime(info, 2.4, 0.8), step = Math.floor(t / trip), row = step % rows, col = Math.floor(hash(step, 5) * cols)
-                ctx.fillStyle = css(YELLOW, 0.1)
-                if (step % 2) ctx.fillRect(0, 22 + row * ch, w, ch); else ctx.fillRect(col * cw, 22, cw, h - 22)
-                ctx.textAlign = 'center'; ctx.font = "600 13px 'XKP Tektur', sans-serif"
-                const codes = ['1C', '55', 'BD', 'E9', '7A', 'FF']
-                for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-                    const churn = Math.floor(t * 0.5 + hash(x, y, 8) * 9)
-                    const hot = x === col && y === row
-                    ctx.fillStyle = hot ? css(YELLOW) : hash(x, y, churn) > 0.88 ? css(CYAN) : css([150, 190, 120], 0.55)
-                    ctx.fillText(codes[Math.floor(hash(x, y, churn + 40) * codes.length)], x * cw + cw / 2, 22 + y * ch + ch / 2)
-                    if (hot) { ctx.strokeStyle = css(CYAN); ctx.lineWidth = 1.2; ctx.strokeRect(x * cw + 2, 22 + y * ch + 1, cw - 4, ch - 2) }
-                }
-            },
-        },
+        dial: runner(HOLOGRAMS),
     }
 }

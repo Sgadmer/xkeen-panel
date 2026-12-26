@@ -1,6 +1,7 @@
 package demo
 
 import (
+	"math"
 	"strings"
 	"time"
 )
@@ -72,11 +73,22 @@ func demoSites() []object {
 	}
 }
 
+// demoTraffic is an evening of films and downloads, the same for the same moment.
+func demoTraffic(step int64) []object {
+	wave := math.Sin(float64(step)/7) + math.Sin(float64(step)/2.3)/2
+	mbit := 18 + 14*wave
+	if step%23 < 5 {
+		mbit += 70
+	}
+	bytes := func(rate float64) uint64 { return uint64(math.Max(rate, 1) * 1e6 / 8 * 5) }
+	return []object{{"interface": "ISP", "seconds": 5, "rx_bytes": bytes(mbit), "tx_bytes": bytes(mbit / 9)}}
+}
+
 func demoDiagnostics() object {
 	now := time.Now()
 	history := []object{}
 	for i := 60; i >= 0; i-- {
-		history = append(history, object{"at": now.Add(-time.Duration(i*5) * time.Second).UTC().Format(time.RFC3339), "cpu_percent": 6 + float64(i%7), "cores": 4, "temperature_c": 54.5, "ram_total_kib": 1 << 20, "ram_used_kib": 520 << 10, "load": []float64{0.1, 0.1, 0.05}})
+		history = append(history, object{"at": now.Add(-time.Duration(i*5) * time.Second).UTC().Format(time.RFC3339), "cpu_percent": 6 + float64(i%7), "cores": 4, "temperature_c": 54.5, "ram_total_kib": 1 << 20, "ram_used_kib": 520 << 10, "load": []float64{0.1, 0.1, 0.05}, "wan": demoTraffic(now.Unix()/5 - int64(i))})
 	}
 	flow := func(id, device, host, service string, exit object, route ...string) object {
 		return object{"id": id, "device": device, "host": host, "port": "443", "network": "TCP", "service_id": service, "route": route, "exit": exit, "start": now.Add(-20 * time.Second).UTC().Format(time.RFC3339)}

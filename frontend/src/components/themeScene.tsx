@@ -4,10 +4,10 @@ import { createPortal } from 'react-dom'
 import type { Overview } from '@/components/connectionRows'
 import type { RouterSample } from '@/components/routerMetrics'
 import { api } from '@/lib/api'
-import { countryFlag, type Tone } from '@/lib/format'
+import { countryFlag, nameEmblem, NO_COUNTRY, type Tone } from '@/lib/format'
 import { useLook } from '@/lib/theme'
 import { cn } from '@/lib/utils'
-import { FLAG_FONT, type Info, type Layer, type Scene } from '@/themes/scenes/kit'
+import { FLAG_FONT, type Info, type Layer, type Scene, type Stop } from '@/themes/scenes/kit'
 import type { DevicesResponse, Status } from '@/types'
 
 type Stage = { scene?: Scene; info?: Omit<Info, 'w' | 'h'> }
@@ -86,11 +86,18 @@ function useGround(key: string, active: boolean) {
     return ground
 }
 
-type RouterLoad = { system?: RouterSample }
+type RouterLoad = { system?: RouterSample; history?: RouterSample[] }
+
+// The same line the diagnostics page shows first.
+function speed(sample: RouterSample | undefined, line: string | undefined) {
+    const interval = sample?.wan?.find(item => item.interface === line)
+    return interval?.seconds ? { down: (interval.rx_bytes * 8) / interval.seconds / 1e6, up: (interval.tx_bytes * 8) / interval.seconds / 1e6 } : { down: -1, up: -1 }
+}
 
 /** Gives the scene of the chosen theme the page and the state it should show.
-    It reads what the pages have already asked the router for; only the load in
-    the side menu of a wide screen is asked for here, four times a minute. */
+    On a phone it only reads what the pages have already asked the router for.
+    On a wide screen the instrument in the side menu asks for its own figures:
+    the load four times a minute, the server and the devices once a minute. */
 export function StageProvider({ section, pathname, status, tone, quiet, children }: {
     section: number
     pathname: string
@@ -105,16 +112,19 @@ export function StageProvider({ section, pathname, status, tone, quiet, children
     const wide = useWide()
     const hour = useHour()
     const ground = useGround(pathname + (scene ? 1 : 0), !!scene && !quiet)
-    const overview = useQuery<Overview>({ queryKey: ['overview'], enabled: false }).data
-    const devices = useQuery<DevicesResponse>({ queryKey: ['devices'], enabled: false }).data
-    const load = useQuery({
+    const asks = !!scene && wide && !quiet
+    const minute = { enabled: asks, staleTime: 55_000, refetchInterval: 60_000, refetchIntervalInBackground: false, retry: false }
+    const overview = useQuery({ queryKey: ['overview'], queryFn: () => api.get<Overview>('/api/overview'), ...minute }).data
+    const devices = useQuery({ queryKey: ['devices'], queryFn: () => api.get<DevicesResponse>('/api/devices'), ...minute }).data
+    const report = useQuery({
         queryKey: ['router-load'],
         queryFn: () => api.get<RouterLoad>('/api/diagnostics?connections=0'),
-        enabled: !!scene && wide && !quiet,
+        enabled: asks,
         refetchInterval: 15_000,
         refetchIntervalInBackground: false,
         retry: false,
-    }).data?.system
+    }).data
+    const load = report?.system
 
     const main = overview?.main
     const code = main?.country ?? ''
@@ -123,14 +133,28 @@ export function StageProvider({ section, pathname, status, tone, quiet, children
     const cpu = load?.cpu_percent ?? -1
     const ram = load?.ram_total_kib ? ((load.ram_used_kib ?? 0) * 100) / load.ram_total_kib : -1
     const temp = load?.temperature_c ?? -1
+    const flag = (code !== NO_COUNTRY && code !== 'XP' && countryFlag(code)) || nameEmblem(main?.name, main?.source)
+    const { road, gap } = useMemo(() => {
+        const land = (code?: string) => (code && code !== NO_COUNTRY && code !== 'XP' ? countryFlag(code) : '')
+        // With a proxy the traffic goes to it through a server of its own.
+        const proxy = overview?.proxy, server = (proxy && overview?.proxy_server) || overview?.main
+        const vpn = proxy && server ? land(server.country) || nameEmblem(server.name, server.source) : flag
+        const road: Stop[] = [{ kind: 'home', flag: '' }, { kind: 'vpn', flag: vpn }, ...(proxy ? [{ kind: 'proxy' as const, flag: land(proxy.label?.country_code) }] : []), { kind: 'net', flag: '' }]
+        const lost = tone === 'bad' || server?.check.state === 'bad' ? 1 : proxy?.via.state === 'bad' ? 2 : -1
+        return { road, gap: lost }
+    }, [overview, flag, tone])
+    const traffic = useMemo(() => {
+        const line = report?.system?.wan?.[0]?.interface
+        return { ...speed(report?.system, line), flow: (report?.history ?? []).slice(-96).map(sample => speed(sample, line).down) }
+    }, [report])
 
     const stage = useMemo<Stage>(() => ({
         scene,
         info: scene && {
-            ...ground, phone: !wide, page: Math.max(0, section), tone, flag: countryFlag(code) ?? '', code, ping: ping > 0 ? ping : 0,
-            cpu, ram, temp, online, hour, quiet: !!quiet, still: !moves,
+            ...ground, phone: !wide, page: Math.max(0, section), tone, road, gap, flag, code: code === NO_COUNTRY || code === 'XP' ? '' : code, ping: ping > 0 ? ping : 0,
+            cpu, ram, temp, ...traffic, online, hour, quiet: !!quiet, still: !moves,
         },
-    }), [scene, ground, wide, section, tone, code, ping, cpu, ram, temp, online, hour, quiet, moves])
+    }), [scene, ground, wide, section, tone, road, gap, flag, code, ping, cpu, ram, temp, traffic, online, hour, quiet, moves])
 
     return <StageContext.Provider value={stage}>{children}</StageContext.Provider>
 }
@@ -321,19 +345,26 @@ export function SceneBackdrop() {
     </>
 }
 
-/** Fills the empty foot of the side menu with an instrument that shows the router's load. */
+const tenths = new Intl.NumberFormat('ru', { maximumFractionDigits: 1 })
+const figure = { format: (value: number) => tenths.format(value < 10 ? value : Math.round(value)) }
+
+/** Fills the empty foot of the side menu: a character of the theme shows the server,
+    the way out and the speed one after another, and answers when a section opens. */
 export function SceneInstrument() {
     const { scene, info } = useStage()
     if (!scene || !info) return <div className='flex-1' />
     const load: [string, number, string][] = [['Процессор', info.cpu, '%'], ['Память', info.ram, '%'], ['Температура', info.temp, '°']]
+    const speeds = info.down < 0 ? '—' : `↓ ${figure.format(info.down)} ↑ ${figure.format(info.up)} Мбит/с`
     return <div data-slot='instrument' className='flex min-h-0 flex-1 flex-col justify-end overflow-hidden pt-4'>
-        {scene.dial && <SceneCanvas layer={scene.dial} info={info} className='w-full shrink-0' style={{ height: scene.dial.height }} />}
+        {scene.dial && <SceneCanvas layer={scene.dial} info={info} className='min-h-0 w-full' style={{ height: scene.dial.height }} />}
         <dl className='shrink-0'>
             {load.map(([name, value, unit]) => <div key={name} style={{ '--v': Math.max(0, Math.min(100, value)) / 100 } as CSSProperties}>
                 <dt>{name}</dt>
                 <dd>{value < 0 ? '—' : Math.round(value) + unit}</dd>
                 <i aria-hidden />
             </div>)}
+            <div><dt>Интернет</dt><dd className='whitespace-nowrap'>{speeds}</dd></div>
+            <div><dt>В сети</dt><dd>{info.online < 0 ? '—' : info.online}</dd></div>
         </dl>
     </div>
 }

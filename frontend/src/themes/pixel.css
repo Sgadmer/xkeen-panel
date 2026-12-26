@@ -2,7 +2,7 @@
    real tunnel below. The panel's blocks are the black boxes of old games. */
 [data-theme='pixel'] {
     color-scheme: dark;
-    --font-text: 'XKP Pixel', ui-monospace, monospace;
+    --font-display: 'XKP Pixel', ui-monospace, monospace;
     --background: #2b1f1a; --foreground: #ffffff;
     --card: #000000; --card-foreground: #ffffff;
     --popover: #000000; --popover-foreground: #ffffff;
@@ -24,7 +24,6 @@
 html[data-theme='pixel'] {
     --stage: 224px;
     --rest: 60px;
-    -webkit-font-smoothing: none;
     &, *, *::before, *::after { border-radius: 0; }
     canvas { image-rendering: pixelated; }
     [data-slot='world-tile'] { image-rendering: pixelated; background-position: 0 0; }
@@ -35,7 +34,9 @@ html[data-theme='pixel'] {
         text-shadow: 2px 0 #000, -2px 0 #000, 0 2px #000, 0 -2px #000, 2px 2px #000, -2px -2px #000, 2px -2px #000, -2px 2px #000;
     }
     .page-head :is(p, a), main section > p.px-4, main h2.uppercase, main p.px-1 { color: #fff; }
-    h1 { font-weight: 700; letter-spacing: 0.02em; }
+    /* The font is drawn on a grid of 11 points: at 22 and 33 pixels every point is whole. */
+    h1 { font-size: 33px; font-weight: 400; letter-spacing: 0; }
+    nav.flex-col > [data-tab] { font-family: var(--font-display); font-size: 22px; font-weight: 400; letter-spacing: 0; }
     :is(.tracking-\[-0\.43px\], .tracking-\[-0\.24px\], .tracking-\[-0\.08px\]) { letter-spacing: 0; }
 
 
@@ -85,7 +86,7 @@ html[data-theme='pixel'] {
     nav.grid > [data-slot='nav-pill'] { z-index: 1; pointer-events: none; background-position: center 8px; background-size: 20px 18px; }
 
     [data-slot='instrument'] { border-top: 3px solid #fff; margin-inline: -12px; padding: 0 12px; }
-    [data-slot='instrument'] dl { font-size: 14px; gap: 6px; }
+    [data-slot='instrument'] dl { font-size: 13px; gap: 6px; }
     [data-slot='instrument'] dt { color: #fff; }
     [data-slot='instrument'] i { height: 9px; border-radius: 0; background: linear-gradient(#ffee44, #ffee44) 0 / calc(var(--v) * 100%) 100% no-repeat, #8a1c1c; transition: none; }
 }

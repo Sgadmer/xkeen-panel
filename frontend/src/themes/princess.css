@@ -2,7 +2,7 @@
    postman a unicorn. The blocks are iced sweets. */
 [data-theme='princess'] {
     color-scheme: light;
-    --font-text: 'XKP Comfortaa', system-ui;
+    --font-text: ui-rounded, 'SF Pro Rounded', var(--font-system); --font-accent: 'XKP Comfortaa', system-ui;
     --font-display: 'XKP Pacifico', 'XKP Comfortaa', cursive;
     --font-system: system-ui, sans-serif;
     --background: #ffe6f4; --foreground: #541844;

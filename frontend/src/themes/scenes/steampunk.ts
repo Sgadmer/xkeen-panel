@@ -1,4 +1,5 @@
-import { clamp, dense, drawFlag, fbm, glow, hash, keep, lerp, linear, random, sheet, TAU, tripTime, type Ctx, type Info, type Scene } from './kit'
+import { dense, drawFlag, glow, hash, keep, lerp, linear, random, sheet, TAU, tripTime, type Ctx, type Info, type Scene } from './kit'
+import { automaton } from '../heroes/automaton'
 
 // The workshop of an airship postman: a panorama window with the port behind
 // it, gauges that show the real load, and a machine room under the floor.
@@ -73,7 +74,7 @@ function airship(ctx: Ctx, x: number, y: number, s: number, way: number, t: numb
 }
 
 export default function steampunk(): Scene {
-    const port = keep<HTMLCanvasElement>(), frame = keep<HTMLCanvasElement>(), room = keep<HTMLCanvasElement>(), face = keep<HTMLCanvasElement>()
+    const port = keep<HTMLCanvasElement>(), frame = keep<HTMLCanvasElement>(), room = keep<HTMLCanvasElement>()
     const wheels = keep<HTMLCanvasElement[]>()
 
     // In the middle of a pane, so the frame does not cut the clock.
@@ -261,44 +262,6 @@ export default function steampunk(): Scene {
                 for (let i = 0; i < 10; i++) { const a = (t * 0.32 + i / 10) % 1; glow(ctx, bx - 30 + a * 30 + Math.sin(a * 8 + i) * 6, floor - 104 - a * 120, 6 + a * 30, [240, 225, 205], 0.2 * Math.sin(a * Math.PI)) }
             },
         },
-        // Three gauges with the real load of the router.
-        dial: {
-            fps: 24,
-            height: 150,
-            draw(ctx, info, t) {
-                const k = dense(ctx, info)
-                const { w } = info
-                const cx = w / 2
-                const gauges = [[cx, 68, 62, info.cpu], [cx - 72, 118, 28, info.ram], [cx + 72, 118, 28, info.temp]] as const
-                ctx.setTransform(1, 0, 0, 1, 0, 0)
-                ctx.drawImage(face([w, k].join(), () => sheet(w * k, 150 * k, inner => {
-                    inner.setTransform(k, 0, 0, k, 0, 0)
-                    for (const [x, y, r] of gauges) {
-                        inner.fillStyle = 'rgb(0 0 0 / 0.5)'; inner.beginPath(); inner.arc(x, y + 3, r + 1, 0, TAU); inner.fill()
-                        inner.fillStyle = linear(inner, x - r, y - r, x + r, y + r, BRASS); inner.beginPath(); inner.arc(x, y, r, 0, TAU); inner.fill()
-                        inner.strokeStyle = '#2a1608'; inner.lineWidth = 1; inner.stroke()
-                        const inside = r * 0.84, paper = inner.createRadialGradient(x, y - r * 0.3, 0, x, y, inside)
-                        paper.addColorStop(0, '#fff6dc'); paper.addColorStop(1, '#e2c792'); inner.fillStyle = paper; inner.beginPath(); inner.arc(x, y, inside, 0, TAU); inner.fill()
-                        inner.strokeStyle = '#b8401c'; inner.lineWidth = r * 0.07; inner.beginPath(); inner.arc(x, y, inside * 0.86, -Math.PI / 2 + 1.35, -Math.PI / 2 + 2.2); inner.stroke()
-                        inner.strokeStyle = '#3c1f0c'
-                        const ticks = r > 40 ? 40 : 10
-                        for (let i = 0; i <= ticks; i++) { const a = -Math.PI / 2 + lerp(-2.2, 2.2, i / ticks), big = i % (r > 40 ? 4 : 5) === 0; inner.lineWidth = big ? 1.6 : 0.7; inner.beginPath(); inner.moveTo(x + Math.cos(a) * inside * 0.93, y + Math.sin(a) * inside * 0.93); inner.lineTo(x + Math.cos(a) * inside * (big ? 0.78 : 0.86), y + Math.sin(a) * inside * (big ? 0.78 : 0.86)); inner.stroke() }
-                        if (r > 40) { inner.fillStyle = '#3c1f0c'; inner.textAlign = 'center'; inner.font = '600 9px Georgia, serif'; for (let i = 0; i <= 5; i++) { const a = -Math.PI / 2 + lerp(-2.2, 2.2, i / 5); inner.fillText(String(i * 20), x + Math.cos(a) * inside * 0.63, y + Math.sin(a) * inside * 0.63 + 3) } }
-                        for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + 0.3; rivet(inner, x + Math.cos(a) * r * 0.92, y + Math.sin(a) * r * 0.92, r > 40 ? 1.9 : 1.1) }
-                    }
-                })), 0, 0)
-                ctx.setTransform(k, 0, 0, k, 0, 0)
-                gauges.forEach(([x, y, r, value], i) => {
-                    const shake = info.still ? 0 : (fbm(t * 1.7, i * 9, 2, 3) - 0.5) * 0.09
-                    const a = lerp(-2.2, 2.2, clamp(Math.max(0, value) / 100)) + shake
-                    ctx.save(); ctx.translate(x, y); ctx.rotate(a)
-                    ctx.fillStyle = 'rgb(0 0 0 / 0.25)'; ctx.fillRect(-0.4, -r * 0.62 + 2, 2.4, r * 0.62)
-                    ctx.fillStyle = '#8a1c10'; ctx.beginPath(); ctx.moveTo(-r * 0.035, r * 0.16); ctx.lineTo(0, -r * 0.68); ctx.lineTo(r * 0.035, r * 0.16); ctx.fill()
-                    ctx.restore()
-                    rivet(ctx, x, y, r * 0.09)
-                    ctx.fillStyle = 'rgb(255 255 255 / 0.22)'; ctx.beginPath(); ctx.ellipse(x - r * 0.2, y - r * 0.44, r * 0.46, r * 0.2, -0.5, 0, TAU); ctx.fill()
-                })
-            },
-        },
+        dial: automaton(),
     }
 }

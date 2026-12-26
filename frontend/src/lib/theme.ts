@@ -40,6 +40,11 @@ export const THEMES: Theme[] = [
     { id: 'pixel', name: 'Пиксельная', hint: 'Подземный мир в духе старых игр', dark: true, bar: '#000000', scene: () => import('@/themes/scenes/pixel') },
 ]
 
+export const SECTIONS = [
+    { title: 'Цветовые', themes: THEMES.filter(theme => !theme.scene) },
+    { title: 'Анимированные', themes: THEMES.filter(theme => theme.scene) },
+]
+
 const THEME_KEY = 'xkeen-theme'
 const EFFECTS_KEY = 'xkeen-theme-effects'
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')

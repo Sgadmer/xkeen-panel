@@ -24,6 +24,7 @@ import { useKillSwitch } from '@/components/killSwitch'
 import { Logo } from '@/components/logo'
 import { PageBackdrop } from '@/components/pageBackdrop'
 import { SceneBackdrop, SceneInstrument, StageProvider } from '@/components/themeScene'
+import { ThemeSelect } from '@/components/themeSelect'
 import { useEventSource } from '@/hooks/useEventSource'
 import { useIndicator } from '@/hooks/useIndicator'
 import { useStatus } from '@/hooks/usePanelData'
@@ -187,6 +188,7 @@ export function AppShell() {
                     Панель {s?.panel_version ?? '—'}
                     {s?.xkeen_version && ` · XKeen ${s.xkeen_version}`}
                 </p>
+                <ThemeSelect className='mt-2 w-full text-sm' />
             </Glass>
 
             <main data-slot='page' className='mx-auto w-full max-w-5xl min-w-0 flex-1 px-4 pb-32 pt-[max(14px,env(safe-area-inset-top))] lg:px-4 lg:pb-10 lg:pt-6'>

@@ -1,4 +1,5 @@
-import { clamp, css, dense, drawFlag, ease, glow, hash, keep, lerp, linear, mix, open, rgb, sheet, TAU, tripTime, type Ctx, type Info, type RGB, type Scene } from './kit'
+import { clamp, css, dense, ease, glow, hash, lerp, linear, mix, open, rgb, TAU, tripTime, type Ctx, type Info, type RGB, type Scene } from './kit'
+import { octopus } from '../heroes/octopus'
 
 // A black mirror with a ribbon of light in it. Each section has its colour, the
 // pulses in the ribbon are the letters on their way, the plates reflect it all.
@@ -6,7 +7,6 @@ import { clamp, css, dense, drawFlag, ease, glow, hash, keep, lerp, linear, mix,
 const HUES: [string, string][] = [['#2f8bff', '#7de0ff'], ['#8a4dff', '#ff8ae8'], ['#12b8c8', '#a0fff0'], ['#ffb02e', '#fff0a8'], ['#22c46a', '#d4ff9a'], ['#ff6a2c', '#ffd08a'], ['#ff2f6e', '#ffb0c4'], ['#8fa4bc', '#ffffff']]
 
 export default function glossy(): Scene {
-    const ball = keep<HTMLCanvasElement>()
     let shown = 0, from = 0
     const track = (info: Info) => { if (info.page !== shown) { from = shown; shown = info.page } }
     const hue = (info: Info, since: number): [RGB, RGB] => {
@@ -90,36 +90,6 @@ export default function glossy(): Scene {
                 ctx.fillStyle = linear(ctx, 0, 0, w, 0, [[0, css(colours[1], 0)], [0.5, css(colours[1], 0.55)], [1, css(colours[1], 0)]]); ctx.fillRect(0, floor, w, 1)
             },
         },
-        // A glass ball: as full of light as the processor is busy.
-        dial: {
-            fps: 30,
-            height: 160,
-            draw(ctx, info, t, since) {
-                const k = dense(ctx, info)
-                const cx = info.w / 2, cy = 74, r = 56, colours = hue(info, since)
-                ctx.setTransform(k, 0, 0, k, 0, 0)
-                ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.clip()
-                ctx.fillStyle = '#050608'; ctx.fillRect(cx - r, cy - r, r * 2, r * 2)
-                const fill = info.cpu < 0 ? 0.25 : clamp(info.cpu / 100, 0.05, 0.97), level = cy + r - fill * r * 2, swell = info.still ? 0 : 1
-                for (const [shift, colour, alpha] of [[1.4, colours[0], 0.5], [0, colours[0], 0.95]] as const) {
-                    ctx.fillStyle = linear(ctx, 0, level, 0, cy + r, [[0, css(mix(colour, [255, 255, 255], 0.25), alpha)], [1, css(mix(colour, [0, 0, 0], 0.45), alpha)]])
-                    ctx.beginPath(); ctx.moveTo(cx - r, cy + r); for (let x = cx - r; x <= cx + r; x += 4) ctx.lineTo(x, level + swell * (Math.sin(x * 0.07 + t * 2.1 + shift) * 3.4 + Math.sin(x * 0.031 - t * 1.4) * 2.4)); ctx.lineTo(cx + r, cy + r); ctx.fill()
-                }
-                for (let i = 0; i < 9; i++) { const a = (t * lerp(0.15, 0.4, hash(i, 1)) + hash(i, 2)) % 1, y = cy + r - a * fill * r * 2; ctx.strokeStyle = `rgb(255 255 255 / ${0.6 * (1 - a)})`; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.arc(cx + (hash(i, 3) - 0.5) * r * 1.3 + Math.sin(t * 2 + i) * 2, y, 1.4 + hash(i, 4) * 2.4, 0, TAU); ctx.stroke() }
-                ctx.restore()
-                ctx.setTransform(1, 0, 0, 1, 0, 0)
-                ctx.drawImage(ball([info.w, k].join(), () => sheet(info.w * k, 160 * k, inner => {
-                    inner.setTransform(k, 0, 0, k, 0, 0)
-                    const rim = inner.createRadialGradient(cx, cy, r * 0.7, cx, cy, r); rim.addColorStop(0, 'rgb(255 255 255 / 0)'); rim.addColorStop(0.9, 'rgb(255 255 255 / 0.12)'); rim.addColorStop(1, 'rgb(255 255 255 / 0.5)')
-                    inner.fillStyle = rim; inner.beginPath(); inner.arc(cx, cy, r, 0, TAU); inner.fill()
-                    inner.fillStyle = linear(inner, 0, cy - r, 0, cy, [[0, 'rgb(255 255 255 / 0.75)'], [1, 'rgb(255 255 255 / 0.04)']]); inner.beginPath(); inner.ellipse(cx, cy - r * 0.44, r * 0.7, r * 0.46, 0, 0, TAU); inner.fill()
-                    inner.fillStyle = 'rgb(255 255 255 / 0.85)'; inner.beginPath(); inner.ellipse(cx - r * 0.42, cy - r * 0.6, 5.4, 3, -0.6, 0, TAU); inner.fill()
-                })), 0, 0)
-                ctx.setTransform(k, 0, 0, k, 0, 0)
-                // Its light on the black table.
-                ctx.save(); ctx.translate(cx, cy + r + 13); ctx.scale(1, 0.24); glow(ctx, 0, 0, 74, colours[0], 0.7); ctx.restore()
-                if (info.flag) drawFlag(ctx, info.flag, cx, cy + 6, 20)
-            },
-        },
+        dial: octopus(info => rgb((HUES[info.page] ?? HUES[0])[0])),
     }
 }

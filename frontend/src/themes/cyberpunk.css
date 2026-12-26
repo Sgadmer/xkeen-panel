@@ -2,7 +2,7 @@
    hair-thin red lines, cyan labels, and yellow for whatever is chosen. */
 [data-theme='cyberpunk'] {
     color-scheme: dark;
-    --font-text: 'XKP Tektur', system-ui;
+    --font-display: 'XKP Tektur', system-ui; --font-accent: 'XKP Tektur', system-ui;
     --background: #07070e; --foreground: #f2f6fa;
     --card: #0b0b12; --card-foreground: #f2f6fa;
     --popover: #0f0f18; --popover-foreground: #f2f6fa;
@@ -79,7 +79,7 @@ html[data-theme='cyberpunk'] {
     nav [aria-current='page'] { color: #10100a; }
     nav.flex-col > [data-tab] { text-transform: uppercase; letter-spacing: 0.03em; font-size: 14px; }
 
-    [data-slot='instrument'] dt { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #ff6470; }
+    [data-slot='instrument'] dt { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #ff6470; }
     [data-slot='instrument'] dd { color: #29e6f5; font-weight: 600; }
     [data-slot='instrument'] i { height: 9px; border-radius: 0; border-top: 1px solid #ff4854; padding-top: 2px; background-clip: content-box;
         background-image: repeating-linear-gradient(90deg, transparent 0 5px, #0b0b12 5px 7px), linear-gradient(#ff4854, #ff4854); background-size: 100% 100%, calc(var(--v) * 100%) 100%; background-repeat: repeat, no-repeat; background-color: #3a1a22; }

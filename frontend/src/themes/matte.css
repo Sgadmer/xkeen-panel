@@ -32,7 +32,7 @@ html[data-theme='matte'] {
     .page-head .items-end > :nth-child(2), .page-head.flex-wrap > :nth-child(2) { position: absolute; left: 0; bottom: -58px; }
     .bg-page { background: url('./art/grain.svg'), linear-gradient(165deg, #232322, #1a1a19 60%); }
     h1 { font-weight: 500; letter-spacing: -0.03em; font-size: 38px; }
-    main h2.uppercase { font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 11px; letter-spacing: 0.08em; color: #aeaaa1; }
+    main h2.uppercase { font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 12px; letter-spacing: 0.08em; color: #aeaaa1; }
 
     :is(.rounded-card, .wide-card, [data-slot='card']) { background: linear-gradient(170deg, #343432, #2d2d2b); box-shadow: var(--out); }
     .glass { background: linear-gradient(170deg, #272726, #1f1f1e); border: 0; border-radius: 16px; backdrop-filter: none; box-shadow: var(--out); }
@@ -63,7 +63,7 @@ html[data-theme='matte'] {
     [role='switch'].h-5 { height: 20px; border-radius: 7px; padding: 1px; }
     [role='switch'].h-5 > span { width: 14px; height: 14px; border-radius: 4px; }
 
-    [data-slot='instrument'] dl { font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 11px; gap: 8px; }
+    [data-slot='instrument'] dl { font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 12px; gap: 8px; }
     [data-slot='instrument'] i { height: 6px; background: repeating-linear-gradient(90deg, transparent 0 4px, #212120 4px 6px), linear-gradient(#e8e4da, #e8e4da) 0 / calc(var(--v) * 100%) 100% no-repeat, #141413; border-radius: 1px; }
 }
 

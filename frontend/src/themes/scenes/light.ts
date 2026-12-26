@@ -1,4 +1,5 @@
 import { clamp, css, dense, drawFlag, ease, hash, keep, lerp, linear, mix, open, ramp, rgb, sheet, TAU, tripTime, type Ctx, type Info, type Scene } from './kit'
+import { fox } from '../heroes/fox'
 
 // A white wall, a window and a tree behind it. The sun moves with the clock;
 // letters leave as paper planes, every section is a folded figure on the shelf.
@@ -17,7 +18,7 @@ const FIGURES: { hue: string; facets: Facet[] }[] = [
 ]
 
 export default function light(): Scene {
-    const figures = keep<HTMLCanvasElement>(), pot = keep<HTMLCanvasElement>()
+    const figures = keep<HTMLCanvasElement>()
 
     const sunlight = (info: Info) => {
         const at = info.hour / 24
@@ -156,35 +157,6 @@ export default function light(): Scene {
                 ctx.strokeStyle = 'rgb(255 255 255 / 0.9)'; ctx.lineWidth = 0.9; for (const s of [-1, 1]) for (const dy of [-1.6, 1.4]) { ctx.beginPath(); ctx.moveTo(x - 6 + s * 9, sill - 22 + dy); ctx.lineTo(x - 6 + s * 27, sill - 23 + dy * 2.6); ctx.stroke() }
             },
         },
-        // A plant on the sill. It grows while the router remembers, and wilts in the heat.
-        dial: {
-            fps: 15,
-            height: 176,
-            draw(ctx, info, t) {
-                const k = dense(ctx, info)
-                const cx = info.w / 2, soil = 128, sway = info.still ? 0 : 1
-                ctx.setTransform(k, 0, 0, k, 0, 0)
-                const grown = info.ram < 0 ? 0.6 : lerp(0.45, 1, clamp(info.ram / 100)), tired = info.temp > 0 ? clamp((info.temp - 68) / 22) : 0
-                const stems = 7
-                for (let i = 0; i < stems; i++) {
-                    const side = (i / (stems - 1) - 0.5) * 2, tall = grown * lerp(104, 62, Math.abs(side)), lean = side * lerp(0.62, 1.15, tired) + Math.sin(t * 0.9 + i) * 0.03 * sway
-                    const ex = cx + Math.sin(lean) * tall, ey = soil - Math.cos(lean) * tall + tired * 26
-                    ctx.strokeStyle = css(mix(rgb('#4f9a5e'), rgb('#b8a04a'), tired)); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx + side * 6, soil); ctx.quadraticCurveTo(cx + side * 9, soil - tall * 0.6, ex, ey); ctx.stroke()
-                    for (let j = 1; j <= 4; j++) for (const s of [-1, 1]) {
-                        const f = j / 4.2, px = lerp(lerp(cx + side * 6, cx + side * 9, f), lerp(cx + side * 9, ex, f), f), py = lerp(lerp(soil, soil - tall * 0.6, f), lerp(soil - tall * 0.6, ey, f), f), long = lerp(11, 20, Math.sin(f * 2.6))
-                        ctx.save(); ctx.translate(px, py); ctx.rotate(lean - Math.PI / 2 + s * (0.85 + tired * 0.7) + Math.sin(t * 1.2 + i + j) * 0.04 * sway)
-                        ctx.fillStyle = css(mix(mix(rgb('#2f7d4c'), rgb('#7cc48a'), hash(i, j, s + 3)), rgb('#c8a850'), tired)); ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(long * 0.5, -long * 0.34, long, 0); ctx.quadraticCurveTo(long * 0.5, long * 0.34, 0, 0); ctx.fill(); ctx.strokeStyle = 'rgb(255 255 255 / 0.28)'; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(1, 0); ctx.lineTo(long * 0.86, 0); ctx.stroke(); ctx.restore()
-                    }
-                }
-                ctx.setTransform(1, 0, 0, 1, 0, 0)
-                ctx.drawImage(pot([info.w, k].join(), () => sheet(info.w * k, 176 * k, inner => {
-                    inner.setTransform(k, 0, 0, k, 0, 0)
-                    inner.fillStyle = 'rgb(80 66 54 / 0.16)'; inner.beginPath(); inner.ellipse(cx + 8, 170, 44, 5, 0, 0, TAU); inner.fill()
-                    inner.fillStyle = linear(inner, cx - 34, 0, cx + 34, 0, [[0, '#ffffff'], [0.45, '#f2ede4'], [1, '#cfc6b8']]); inner.beginPath(); inner.moveTo(cx - 32, soil); inner.lineTo(cx + 32, soil); inner.lineTo(cx + 25, 170); inner.quadraticCurveTo(cx, 173, cx - 25, 170); inner.fill()
-                    inner.beginPath(); inner.roundRect(cx - 36, soil - 7, 72, 13, 3); inner.fill(); inner.fillStyle = 'rgb(90 74 60 / 0.14)'; inner.fillRect(cx - 32, soil + 6, 64, 2.4)
-                    inner.fillStyle = '#6a4f38'; inner.beginPath(); inner.ellipse(cx, soil - 6, 30, 3, 0, 0, TAU); inner.fill()
-                })), 0, 0)
-            },
-        },
+        dial: fox(figure),
     }
 }

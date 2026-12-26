@@ -1,4 +1,5 @@
-import { clamp, dense, drawFlag, hash, keep, lerp, linear, noise, open, sheet, TAU, type Ctx, type Info, type Scene } from './kit'
+import { clamp, dense, drawFlag, hash, keep, lerp, noise, open, sheet, TAU, type Ctx, type Info, type Scene } from './kit'
+import { operator } from '../heroes/operator'
 import { DOTS } from './dots'
 
 // A thing you want to pick up: a soft black box with one good knob, a grille of
@@ -26,7 +27,7 @@ const LAND = ['.....####...........######........', '..#######.#......##########
 const HOUSE = ['....#....', '...###...', '..#####..', '.#######.', '..#...#..', '..#.#.#..', '..#.#.#..']
 
 export default function matte(): Scene {
-    const plate = keep<HTMLCanvasElement>(), back = keep<HTMLCanvasElement>(), knob = keep<HTMLCanvasElement>()
+    const plate = keep<HTMLCanvasElement>(), back = keep<HTMLCanvasElement>()
     let shown = 0, from = 0
     const track = (info: Info) => { if (info.page !== shown) { from = shown; shown = info.page } }
 
@@ -154,39 +155,6 @@ export default function matte(): Scene {
                 })
             },
         },
-        // The knob turns to the open section.
-        dial: {
-            fps: 30,
-            height: 186,
-            draw(ctx, info, _t, since) {
-                const k = dense(ctx, info)
-                const cx = info.w / 2, cy = 96, r = 50
-                track(info)
-                const angle = (page: number) => ((page - 3.5) / 7) * 2.32 * Math.PI * 0.62
-                const go = info.still ? 1 : clamp(since / 0.3), over = go < 1 ? 1 - Math.pow(1 - go, 3) * Math.cos(go * 7) : 1
-                const turn = lerp(angle(from), angle(shown), over)
-                ctx.setTransform(1, 0, 0, 1, 0, 0)
-                ctx.drawImage(knob([info.w, k].join(), () => sheet(info.w * k, 186 * k, inner => {
-                    inner.setTransform(k, 0, 0, k, 0, 0)
-                    // Soft shadow of a real thing, then the skirt and the cap.
-                    const shade = inner.createRadialGradient(cx + 6, cy + 18, r * 0.5, cx + 6, cy + 18, r * 1.7); shade.addColorStop(0, 'rgb(0 0 0 / 0.62)'); shade.addColorStop(1, 'rgb(0 0 0 / 0)'); inner.fillStyle = shade; inner.fillRect(0, 0, info.w, 186)
-                    inner.fillStyle = linear(inner, cx - r, cy - r, cx + r, cy + r, [[0, '#3b3b3b'], [1, '#171717']]); inner.beginPath(); inner.arc(cx, cy, r, 0, TAU); inner.fill()
-                    inner.fillStyle = linear(inner, cx - r, cy - r, cx + r, cy + r, [[0, '#2c2c2c'], [1, '#202020']]); inner.beginPath(); inner.arc(cx, cy, r - 5, 0, TAU); inner.fill()
-                    inner.strokeStyle = 'rgb(255 255 255 / 0.1)'; inner.lineWidth = 1; inner.beginPath(); inner.arc(cx, cy, r - 5, Math.PI * 1.05, Math.PI * 1.75); inner.stroke()
-                    inner.font = '600 10px ui-monospace, Consolas, monospace'; inner.textAlign = 'center'; inner.textBaseline = 'middle'
-                })), 0, 0)
-                ctx.setTransform(k, 0, 0, k, 0, 0)
-                ctx.font = '600 10px ui-monospace, Consolas, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-                for (let i = 0; i < 8; i++) {
-                    const a = angle(i) - Math.PI / 2, on = i === info.page
-                    ctx.strokeStyle = on ? '#ff6226' : '#5a5853'; ctx.lineWidth = on ? 2.4 : 1.4; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * (r + 7), cy + Math.sin(a) * (r + 7)); ctx.lineTo(cx + Math.cos(a) * (r + 13), cy + Math.sin(a) * (r + 13)); ctx.stroke()
-                    ctx.fillStyle = on ? '#f2f0eb' : '#8f8c85'; ctx.fillText(String(i + 1), cx + Math.cos(a) * (r + 24), cy + Math.sin(a) * (r + 24))
-                }
-                ctx.save(); ctx.translate(cx, cy); ctx.rotate(turn)
-                ctx.fillStyle = '#141414'; ctx.beginPath(); ctx.roundRect(-2.6, -r + 8, 5.2, 22, 2.6); ctx.fill(); ctx.fillStyle = '#ff6226'; ctx.beginPath(); ctx.roundRect(-1.7, -r + 9, 3.4, 20, 1.7); ctx.fill()
-                ctx.restore()
-                return go < 1
-            },
-        },
+        dial: operator(),
     }
 }

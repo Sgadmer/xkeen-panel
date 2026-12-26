@@ -1,4 +1,5 @@
 import { clamp, css, dense, ease, fbm, glow, hash, keep, lerp, linear, mix, random, rgb, sheet, TAU, type Ctx, type Info, type Scene } from './kit'
+import { nord } from '../heroes/nord'
 
 // The night sky as a map of the panel: every section is a constellation in a
 // nebula of its own colour, and the camera glides from one to the next.
@@ -58,7 +59,6 @@ const SIGNS: Sign[] = [
     },
 ]
 
-const RUNES = ['M0-9V9M0-9L7-3L0 2M0 2L7 9', 'M-5-9V9M-5-9L5-3V9', 'M0-9V9M-6-3L0-9L6-3', 'M-5-9V9M-5-7L5 0M-5 0L5 7', 'M-5 9V-9L5 9V-9', 'M-6-9L6 9M6-9L-6 9', 'M0-9V9M-6-9L0-3L6-9', 'M-5-9V9M5-9V9M-5-9L5 0M5-9L-5 0']
 
 function nebula(sign: Sign, seed: number, wide: boolean) {
     const w = wide ? 340 : 170, h = wide ? 220 : 300
@@ -141,7 +141,6 @@ function ridge(w: number, h: number, seed: number, low: number, tall: number, st
 export default function skyrim(): Scene {
     const skies = new Map<string, HTMLCanvasElement>()
     const land = keep<HTMLCanvasElement>()
-    const stone = keep<HTMLCanvasElement>()
     const arts = SIGNS.map(() => keep<HTMLCanvasElement>())
     const paths = SIGNS.map(sign => new Path2D(sign.art))
     let shown = 0, from = 0
@@ -350,60 +349,6 @@ export default function skyrim(): Scene {
                 for (let i = 0; i < 4; i++) { const x = ((hash(i, 61) * w * 1.6 + t * (4 + i * 2)) % (w * 1.6)) - w * 0.3; ctx.save(); ctx.translate(x, h - nav - 58 - i * 14); ctx.scale(6, 1); glow(ctx, 0, 0, 34, [150, 170, 190], 0.1); ctx.restore() }
             },
         },
-        // The ring door of an old barrow: it turns until the rune of the section stands on top.
-        dial: {
-            fps: 24,
-            height: 168,
-            draw(ctx, info, t, since) {
-                const k = dense(ctx, info)
-                const { w, h } = info
-                const cx = w / 2, cy = 88
-                track(info)
-                const camera = info.still ? shown : glide(since)
-                ctx.setTransform(k, 0, 0, k, 0, 0)
-                const image = stone([k].join(), () => sheet(180 * k, 180 * k, inner => {
-                    inner.setTransform(k, 0, 0, k, 90 * k, 90 * k)
-                    for (const [r, a, b] of [[76, '#59605f', '#23282b'], [54, '#4a5150', '#1b2023'], [30, '#5e6663', '#262b2d']] as const) {
-                        inner.beginPath(); inner.arc(0, 0, r, 0, TAU)
-                        inner.fillStyle = linear(inner, -r, -r, r, r, [[0, a], [1, b]]); inner.fill()
-                        inner.lineWidth = 2; inner.strokeStyle = '#0a0d0f'; inner.stroke()
-                        inner.beginPath(); inner.arc(0, 0, r - 2, Math.PI * 0.95, Math.PI * 1.7); inner.lineWidth = 1; inner.strokeStyle = 'rgb(220 232 230 / 0.4)'; inner.stroke()
-                    }
-                    for (let i = 0; i < 1500; i++) { const a = hash(i, 71) * TAU, r = Math.sqrt(hash(i, 72)) * 75; inner.fillStyle = hash(i, 73) > 0.5 ? 'rgb(0 0 0 / 0.16)' : 'rgb(255 255 255 / 0.07)'; inner.fillRect(Math.cos(a) * r, Math.sin(a) * r, 1.3, 1.3) }
-                    // A plait between the rings.
-                    inner.lineWidth = 2.4
-                    for (const [phase, colour] of [[0, '#0d1113'], [Math.PI, '#0d1113'], [0.28, '#7d8683'], [Math.PI + 0.28, '#7d8683']] as const) {
-                        inner.beginPath()
-                        for (let i = 0; i <= 240; i++) { const a = (i / 240) * TAU, r = 42 + Math.sin(a * 12 + phase) * 5.6; inner[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r) }
-                        inner.lineWidth = colour === '#7d8683' ? 1.1 : 2.8; inner.strokeStyle = colour; inner.stroke()
-                    }
-                }))
-                ctx.save()
-                ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip()
-                ctx.drawImage(image, cx - 90, cy - 90, 180, 180)
-                ctx.lineCap = ctx.lineJoin = 'round'
-                for (let i = 0; i < 8; i++) {
-                    const angle = ((i - camera) / 8) * TAU - Math.PI / 2
-                    const lit = i === shown ? clamp((since - 0.25) / 0.2) : 0
-                    ctx.save()
-                    ctx.translate(cx + Math.cos(angle) * 65, cy + Math.sin(angle) * 65)
-                    ctx.rotate(angle + Math.PI / 2)
-                    const rune = new Path2D(RUNES[i])
-                    ctx.lineWidth = 2.6; ctx.strokeStyle = '#0b0f11'; ctx.stroke(rune)
-                    ctx.translate(0.7, 0.9); ctx.lineWidth = 0.8; ctx.strokeStyle = 'rgb(230 240 238 / 0.35)'; ctx.stroke(rune)
-                    if (lit) { ctx.translate(-0.7, -0.9); const pulse = 0.8 + 0.2 * Math.sin(t * 2); glow(ctx, 0, 0, 20, [130, 215, 245], 0.6 * lit * pulse); ctx.lineWidth = 2; ctx.strokeStyle = `rgb(205 244 255 / ${lit * pulse})`; ctx.stroke(rune) }
-                    ctx.restore()
-                }
-                // The heart of the door follows the state of the road.
-                const mood = info.tone === 'good' ? [120, 210, 240] as const : info.tone === 'bad' ? [255, 80, 50] as const : [240, 190, 90] as const
-                glow(ctx, cx, cy, 30, [...mood], 0.35 + 0.12 * Math.sin(t * 1.7))
-                ctx.strokeStyle = css([...mood], 0.95); ctx.lineWidth = 2
-                ctx.beginPath(); ctx.moveTo(cx, cy - 14); ctx.lineTo(cx + 10, cy); ctx.lineTo(cx, cy + 14); ctx.lineTo(cx - 10, cy); ctx.closePath(); ctx.stroke()
-                ctx.fillStyle = css([...mood], 0.9); ctx.beginPath(); ctx.arc(cx, cy, 3, 0, TAU); ctx.fill()
-                ctx.fillStyle = linear(ctx, 0, h - 26, 0, h, [[0, 'rgb(8 10 13 / 0)'], [1, 'rgb(8 10 13 / 0.9)']])
-                ctx.fillRect(0, h - 26, w, 26)
-                ctx.restore()
-            },
-        },
+        dial: nord(SIGNS),
     }
 }

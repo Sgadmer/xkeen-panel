@@ -16,6 +16,10 @@ export type Info = {
     page: number
     /** The state of the VPN as the status label names it. */
     tone: Tone
+    /** The way out as the traffic takes it: home, the VPN, the proxy if there is one, the internet. */
+    road: Stop[]
+    /** The stop that does not answer; -1 while the way is whole. */
+    gap: number
     /** The main server: flag, country code and answer time; empty or 0 when unknown. */
     flag: string
     code: string
@@ -24,6 +28,11 @@ export type Info = {
     cpu: number
     ram: number
     temp: number
+    /** Speed of the internet line now, Mbit/s; -1 while unknown. */
+    down: number
+    up: number
+    /** Received, Mbit/s, a sample every 5 seconds, the newest last; -1 for a gap. */
+    flow: number[]
     /** Devices seen in the network; -1 while unknown. */
     online: number
     /** Local time as 0…24. */
@@ -33,6 +42,8 @@ export type Info = {
     /** Effects are off: one frame, nothing moves. */
     still: boolean
 }
+
+export type Stop = { kind: 'home' | 'vpn' | 'proxy' | 'net'; flag: string }
 
 export type Layer = {
     fps: number
@@ -52,7 +63,7 @@ export type Scene = {
     back?: Layer
     /** A repeating picture under everything below the title. */
     tile?: (info: Info) => { image: HTMLCanvasElement; size: number }
-    /** The instrument in the side menu. */
+    /** The character at the foot of the side menu. */
     dial?: Layer & { height: number }
     /** What follows the pointer: light on polished plates, or dust behind a wand. */
     pointer?: 'shine' | 'dust'
@@ -61,6 +72,8 @@ export type Scene = {
 export const TAU = Math.PI * 2
 export const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v)
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+/** Speed on a scale from 0 to 1 where every step is ten times faster: 1, 10, 100, 1000 Mbit/s. */
+export const pace = (mbit: number) => clamp(Math.log10(1 + Math.max(0, mbit)) / 3)
 export const ease = (t: number) => { const x = clamp(t); return x * x * (3 - 2 * x) }
 
 export function random(seed: number) {
@@ -174,11 +187,17 @@ export const FLAG_FONT = "'Twemoji Country Flags'"
 export function drawFlag(ctx: Ctx, flag: string, x: number, y: number, size: number) {
     if (!flag) return
     ctx.save()
-    ctx.font = `${size}px ${FLAG_FONT}, sans-serif`
+    // Not a country but a picture from the name of the server: it is sewn on a plain cloth.
+    const country = /^[\u{1F1E6}-\u{1F1FF}]/u.test(flag)
+    if (!country) {
+        ctx.fillStyle = '#f4ecdc'; ctx.fillRect(x - size * 0.53, y - size * 0.44, size * 1.06, size * 0.76)
+        ctx.fillStyle = 'rgb(70 50 30 / 0.22)'; ctx.fillRect(x - size * 0.53, y + size * 0.27, size * 1.06, size * 0.05)
+    }
+    ctx.font = `${country ? size : size * 0.58}px ${FLAG_FONT}, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillStyle = '#ffffff'
-    ctx.fillText(flag, x, y)
+    ctx.fillText(flag, x, country ? y : y - size * 0.05)
     ctx.restore()
 }
 
@@ -187,3 +206,86 @@ export const open = (info: Info) => info.tone === 'good' || info.tone === 'warn'
 
 /** Seconds a journey takes: a quick server makes everyone hurry. */
 export const tripTime = (info: Info, slow: number, fast: number) => (info.ping > 0 ? lerp(fast, slow, clamp(info.ping / 300)) : lerp(fast, slow, 0.4))
+
+// ---- What the character in the side menu does. ----
+
+/** flag: takes out the flag of the server. road: lays the way out, stop by stop.
+    speed: shows how fast the line is. trick: does something for the open section. */
+export type Act = {
+    name: 'flag' | 'road' | 'speed' | 'trick'
+    /** Seconds since the act began. */
+    s: number
+    /** How far the thing is out: grows from 0 to 1, holds, and goes back at the end. */
+    on: number
+    /** Counts acts: a new one may be drawn a little differently. */
+    turn: number
+}
+
+const LENGTH = { flag: 9, road: 13, speed: 8, trick: 8 }
+const REST = 1.6
+
+/** Keeps the order of acts. A new section or a new server interrupts it: the character
+    answers at once and then goes on. Without the VPN it only tries the road again. */
+export function director() {
+    const order = ['flag', 'road', 'speed', 'trick'] as const
+    let at = 0, began = 0, last = -1, turn = 0
+    let page = -1, flag = '', gap = -1
+    return (info: Info, t: number): Act => {
+        if (info.still) return { name: 'road', s: 8, on: 1, turn: 0 }
+        const play = (name: Act['name']) => { at = order.indexOf(name); began = t; turn++ }
+        // A canvas that was put back on the page counts its time anew.
+        if (t < last) began = t
+        last = t
+        if (page >= 0 && page !== info.page) play('trick')
+        else if (gap !== info.gap) play('road')
+        else if (info.gap < 0 && info.flag && flag !== info.flag) play('flag')
+        page = info.page; flag = info.flag; gap = info.gap
+        if (t - began > LENGTH[order[at]] + REST) {
+            let next: Act['name'] = info.gap >= 0 ? 'road' : order[(at + 1) % order.length]
+            if (next === 'flag' && !info.flag) next = 'road'
+            if (next === 'speed' && info.down < 0) next = 'trick'
+            play(next)
+        }
+        const name = order[at], s = t - began
+        return { name, s, on: ease(s / 0.9) * ease((LENGTH[name] - s) / 0.9), turn }
+    }
+}
+
+/** How far the road is laid, in stops: 0 at home, 1 at the VPN and so on. It ends before a stop that does not answer. */
+export const laid = (info: Info, act: Act) => Math.min(Math.max(0, (act.s - 0.8) / 1.1), info.gap >= 0 ? info.gap - 0.45 : info.road.length - 1)
+
+/** What stands for a stop: its flag, or a sign of its own. */
+export const HOME = 'M4 11 12 4 20 11M6 10V20H18V10M10 20V14H14V20'
+export const GLOBE = 'M12 3A9 9 0 1 0 12 21A9 9 0 1 0 12 3M3.500 9H20.500M3.500 15H20.500M12 3C8 8 8 16 12 21M12 3C16 8 16 16 12 21'
+export const SHIELD = 'M12 3 20 6V11C20 16 16.500 19.500 12 21C7.500 19.500 4 16 4 11V6Z'
+export const GATE = 'M5 21V11A7 7 0 0 1 19 11V21M9 21V12A3 3 0 0 1 15 12V21M3 21H21'
+/** Pictures of the sections in a square of 24, in the order of the menu. */
+export const SIGNS = [
+    SHIELD + 'M8.500 12 11 14.500 15.500 9.500',
+    'M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4ZM14 14H20V20H14Z',
+    GLOBE,
+    'M5 3H16L19 6V21H5ZM8 9H16M8 13H16M8 17H13',
+    'M3 5H21V16H3ZM8 20H16M12 16V20',
+    'M12 21V4M12 5H19L21 7.500 19 10H12M12 12H5L3 14.500 5 17H12',
+    'M2 12H7L10 5 14 19 17 12H22',
+    'M' + Array.from({ length: 32 }, (_, i) => { const a = ((i - 1.5) / 32) * TAU, r = i % 4 === 1 || i % 4 === 2 ? 10 : 7.4; return `${(12 + Math.cos(a) * r).toFixed(1)} ${(12 + Math.sin(a) * r).toFixed(1)}` }).join('L') + 'ZM12 9A3 3 0 1 0 12 15A3 3 0 1 0 12 9',
+]
+const lines = new Map<string, Path2D>()
+/** Strokes a picture from a square of 24 around a point. */
+export function sign(ctx: Ctx, path: string, x: number, y: number, size: number, width = 2) {
+    let shape = lines.get(path)
+    if (!shape) lines.set(path, (shape = new Path2D(path)))
+    ctx.save()
+    ctx.translate(x - size / 2, y - size / 2)
+    ctx.scale(size / 24, size / 24)
+    ctx.lineWidth = (width * 24) / size
+    ctx.lineCap = ctx.lineJoin = 'round'
+    ctx.stroke(shape)
+    ctx.restore()
+}
+export const signOf = (stop: Stop) => (stop.kind === 'home' ? HOME : stop.kind === 'net' ? GLOBE : stop.kind === 'vpn' ? SHIELD : GATE)
+/** A stop of the road: a flag where there is one, otherwise a sign in the current stroke colour. */
+export function drawStop(ctx: Ctx, stop: Stop, x: number, y: number, size: number, width = 1.6) {
+    if (stop.flag) drawFlag(ctx, stop.flag, x, y + size * 0.04, size)
+    else sign(ctx, signOf(stop), x, y, size, width)
+}

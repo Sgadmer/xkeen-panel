@@ -1,4 +1,5 @@
 import { clamp, css, dense, drawFlag, ease, glow, hash, keep, lerp, linear, open, ramp, random, sheet, TAU, tripTime, type Ctx, type Info, type RGB, type Scene } from './kit'
+import { princess as maiden } from '../heroes/princess'
 
 // A kingdom in the clouds. The way out is a rainbow, the postman is a unicorn.
 
@@ -92,7 +93,7 @@ function castle(ctx: Ctx, x: number, y: number, s: number) {
 }
 
 export default function princess(): Scene {
-    const sky = keep<HTMLCanvasElement>(), meadow = keep<HTMLCanvasElement>(), jar = keep<HTMLCanvasElement>()
+    const sky = keep<HTMLCanvasElement>(), meadow = keep<HTMLCanvasElement>()
 
     const road = (info: Info) => {
         const { phone, base } = info
@@ -241,35 +242,6 @@ export default function princess(): Scene {
                 for (let i = 0; i < 4; i++) { const bx = (hash(i, 61) * w + t * 12 + Math.sin(t * 0.8 + i) * 40) % w, by = floor - 120 - Math.sin(t * 1.1 + i * 2) * 26 - i * 9, flap = Math.abs(Math.sin(t * 9 + i)); ctx.save(); ctx.translate(bx, by); ctx.rotate(0.3); ctx.fillStyle = BOW[(i * 2 + 5) % 6]; for (const side of [-1, 1]) { ctx.beginPath(); ctx.ellipse(side * 4.4 * flap, -2, 4.6 * flap + 0.4, 5.4, side * 0.4, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(side * 3.4 * flap, 3.6, 3.2 * flap + 0.3, 3.6, side * -0.3, 0, TAU); ctx.fill() } ctx.fillStyle = '#8a4a78'; ctx.fillRect(-0.7, -5, 1.4, 11); ctx.restore() }
             },
         },
-        // A jar of caught stars: as full as the router's memory.
-        dial: {
-            fps: 24,
-            height: 150,
-            draw(ctx, info, t) {
-                const k = dense(ctx, info)
-                const cx = info.w / 2, top = 36, low = 142, r = 46
-                const body = new Path2D(); body.roundRect(cx - r, top, r * 2, low - top, [20, 20, 26, 26])
-                ctx.setTransform(k, 0, 0, k, 0, 0)
-                ctx.fillStyle = 'rgb(255 255 255 / 0.55)'; ctx.fill(body)
-                ctx.save(); ctx.clip(body)
-                const fill = info.ram < 0 ? 0.4 : clamp(info.ram / 100, 0.08, 1), level = lerp(low, top + 12, fill)
-                glow(ctx, cx, low - 26, 70, [255, 205, 110], 0.5 + 0.1 * Math.sin(t * 2))
-                const count = Math.round(8 + fill * 44)
-                for (let i = 0; i < count; i++) {
-                    const x = cx - r + 9 + hash(i, 1) * (r * 2 - 18) + Math.sin(t * 0.8 + i) * 1.8, y = lerp(low - 7, level, (i + hash(i, 2)) / count) + Math.sin(t * 1.3 + i * 1.7) * 2.4
-                    ctx.globalAlpha = 0.75 + 0.25 * Math.sin(t * 2.4 + i * 2); ctx.fillStyle = i % 4 === 3 ? '#ff7eb0' : BOW[(i * 5) % 6]
-                    if (i % 4 === 3) heart(ctx, x, y, 4.6); else star(ctx, x, y, lerp(6, 9.5, hash(i, 3)), Math.sin(t * 0.7 + i) * 0.5 + i)
-                }
-                ctx.globalAlpha = 1; ctx.restore()
-                ctx.setTransform(1, 0, 0, 1, 0, 0)
-                ctx.drawImage(jar([info.w, k].join(), () => sheet(info.w * k, 150 * k, inner => {
-                    inner.setTransform(k, 0, 0, k, 0, 0)
-                    inner.strokeStyle = '#f7a8cf'; inner.lineWidth = 3; inner.stroke(body)
-                    inner.strokeStyle = 'rgb(255 255 255 / 0.95)'; inner.lineWidth = 5; inner.lineCap = 'round'; inner.beginPath(); inner.moveTo(cx - r + 11, top + 24); inner.lineTo(cx - r + 11, low - 40); inner.stroke()
-                    inner.fillStyle = linear(inner, 0, 18, 0, 38, [[0, '#ffd0e4'], [1, '#ff8ebc']]); inner.beginPath(); inner.roundRect(cx - 36, 18, 72, 20, 7); inner.fill()
-                    inner.fillStyle = '#c78bff'; inner.beginPath(); inner.moveTo(cx, 38); inner.bezierCurveTo(cx - 26, 22, cx - 30, 52, cx, 41); inner.bezierCurveTo(cx + 30, 52, cx + 26, 22, cx, 38); inner.fill(); inner.beginPath(); inner.moveTo(cx - 2, 41); inner.lineTo(cx - 13, 60); inner.lineTo(cx - 5, 56); inner.lineTo(cx, 42); inner.lineTo(cx + 5, 56); inner.lineTo(cx + 13, 60); inner.lineTo(cx + 2, 41); inner.fill(); inner.fillStyle = '#e0bcff'; inner.beginPath(); inner.arc(cx, 40, 4.6, 0, TAU); inner.fill()
-                })), 0, 0)
-            },
-        },
+        dial: maiden({ cloud, star, heart, unicorn }),
     }
 }

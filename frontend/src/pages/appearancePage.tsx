@@ -1,15 +1,10 @@
 import { IconCheck } from '@tabler/icons-react'
 import { Group, PageTitle, Row, Switch } from '@/components/ios'
-import { setEffects, setTheme, THEMES, useLook, type Theme } from '@/lib/theme'
+import { SECTIONS, setEffects, setTheme, useLook, type Theme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 // Photographs of the themes, taken from the demo.
 const PREVIEWS = import.meta.glob<string>('../themes/previews/*.webp', { eager: true, query: '?url', import: 'default' })
-
-const SECTIONS = [
-    { title: 'Цветовые', themes: THEMES.filter(theme => !theme.scene) },
-    { title: 'С живой картиной', themes: THEMES.filter(theme => theme.scene) },
-]
 
 function Choice({ theme, chosen }: { theme: Theme; chosen: boolean }) {
     return <button type='button' role='radio' aria-checked={chosen}
