@@ -94,6 +94,12 @@ func (c *Config) SetRuntime(avoid []string, refreshSec int) {
 	c.SubscriptionRefreshInterval = refreshSec
 }
 
+// PasskeyNote is when and on what kind of device a passkey was added.
+type PasskeyNote struct {
+	Device  string    `json:"device,omitempty"`
+	AddedAt time.Time `json:"added_at"`
+}
+
 // User is the panel account (data/user.json).
 type User struct {
 	Username     string    `json:"username"`
@@ -104,6 +110,8 @@ type User struct {
 
 	WebAuthnID  []byte                `json:"webauthn_id,omitempty"`
 	Credentials []webauthn.Credential `json:"credentials,omitempty"`
+	// PasskeyNotes tells the keys apart in the list, by the base64url of their ids.
+	PasskeyNotes map[string]PasskeyNote `json:"passkey_notes,omitempty"`
 
 	// Hashes of the spare one-time codes for when the authenticator is lost.
 	RecoveryCodes []string `json:"recovery_codes,omitempty"`

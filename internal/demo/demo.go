@@ -103,7 +103,7 @@ func Handler(frontend fs.FS) http.Handler {
 			case "/api/panel/settings":
 				data = object{"subscription_refresh_minutes": 60, "avoid_countries": []string{"RU", "BY"}}
 			case "/api/account/passkey":
-				data = object{"passkeys": []string{}}
+				data = object{"passkeys": []object{{"id": "demo-phone", "keeper": "Пароли Apple", "device": "iPhone", "added_at": "2026-11-02T09:00:00Z"}, {"id": "demo-computer", "keeper": "Windows Hello", "device": "Windows", "added_at": "2026-12-20T18:30:00Z"}}}
 			case "/api/servers/check/job":
 				data = object{"run": 0, "running": false, "ids": []int{}, "results": []object{}}
 			case "/api/sources":

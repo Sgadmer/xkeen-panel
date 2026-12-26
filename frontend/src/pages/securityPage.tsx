@@ -8,9 +8,10 @@ import { useAuth } from '@/hooks/useAuth'
 import { api, setToken } from '@/lib/api'
 import { plural } from '@/lib/format'
 import { saveTextFile } from '@/lib/journal'
-import { isIOSDevice, passkeySupported, registerPasskey } from '@/lib/webauthn'
+import { isIOSDevice, passkeySupported, registerPasskey, unlockHint } from '@/lib/webauthn'
 
 type Account = { username: string; recovery_codes_left: number; passkeys: number; remember: boolean }
+type Passkey = { id: string; keeper?: string; device?: string; added_at?: string }
 type Confirmation = { current_password: string; code: string }
 type Task = 'password' | 'authenticator' | 'spare' | null
 
@@ -34,7 +35,7 @@ function ConfirmFields({ value, onChange, disabled }: { value: Confirmation; onC
 }
 
 function Problem({ children }: { children: ReactNode }) {
-    return children ? <p role='alert' className='px-4 text-sm text-destructive'>{children}</p> : null
+    return children ? <span role='alert' className='block px-4 text-sm text-destructive'>{children}</span> : null
 }
 
 export function SecurityPage() {
@@ -51,7 +52,7 @@ export function SecurityPage() {
     const [removing, setRemoving] = useState<string | null>(null)
 
     const account = useQuery({ queryKey: ['account'], queryFn: () => api.get<Account>('/api/account') })
-    const passkeys = useQuery({ queryKey: ['passkeys'], queryFn: () => api.get<{ passkeys: string[] }>('/api/account/passkey') })
+    const passkeys = useQuery({ queryKey: ['passkeys'], queryFn: () => api.get<{ passkeys: Passkey[] }>('/api/account/passkey') })
     const refresh = () => { void qc.invalidateQueries({ queryKey: ['account'] }) }
     const open = (next: Task) => {
         setTask(next); setConfirm({ current_password: '', code: '' }); setFresh({ password: '', repeat: '' })
@@ -82,6 +83,7 @@ export function SecurityPage() {
     })
     const addPasskey = useMutation({
         mutationFn: () => registerPasskey(),
+        onSuccess: () => setNotice('Ключ сохранён. На этом устройстве можно входить без пароля и кода.'),
         onSettled: () => qc.invalidateQueries({ queryKey: ['passkeys'] }),
     })
     const removePasskey = useMutation({
@@ -92,7 +94,8 @@ export function SecurityPage() {
 
     // Every device keeps a key of its own; each can be removed apart.
     const keys = passkeys.data?.passkeys ?? []
-    const keyName = isIOSDevice() ? 'Face ID' : 'Ключ доступа'
+    const keyTitle = (key: Passkey, i: number) => key.keeper ?? (key.device ? `Ключ на ${key.device}` : keys.length > 1 ? `Ключ доступа ${i + 1}` : 'Ключ доступа')
+    const keyHint = (key: Passkey) => [key.keeper && key.device, key.added_at && 'добавлен ' + new Date(key.added_at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })].filter(Boolean).join(' · ') || 'Вход без пароля и кода.'
     const left = account.data?.recovery_codes_left ?? 0
     const confirmReady = confirm.current_password.length > 0 && confirm.code.length >= 6
     const passwordReady = confirmReady && fresh.password.length >= 8 && fresh.password === fresh.repeat
@@ -111,13 +114,16 @@ export function SecurityPage() {
                     hint={left > 0 ? `Осталось ${left} ${plural(left, 'код', 'кода', 'кодов')}. Каждый заменяет код из приложения один раз.` : 'Не созданы. Пригодятся, если телефон с приложением потерян.'} />
             </Group>
 
-            <Group title={keyName} footer={<Problem>{(addPasskey.error ?? passkeys.error)?.message}</Problem>}>
-                {keys.map((id, i) => <Row key={id} icon={icon('#30d158', IconFingerprint)}
-                    label={keys.length > 1 ? `Ключ доступа ${i + 1}` : isIOSDevice() ? 'Вход по Face ID включён' : 'Ключ доступа сохранён'} hint='Вход без пароля и кода.'
-                    trailing={<button type='button' onClick={() => { removePasskey.reset(); setRemoving(id) }} className='min-h-9 cursor-pointer px-1 text-[15px] text-destructive'>Удалить</button>} />)}
+            <Group title='Ключи доступа' footer={<>
+                {passkeySupported() && 'У каждого устройства может быть свой ключ. Ключ из «Паролей» Apple или менеджера паролей Google работает на всех ваших устройствах с той же учётной записью.'}
+                <span className='-mx-4 mt-1 block'><Problem>{(addPasskey.error ?? passkeys.error)?.message}</Problem></span>
+            </>}>
+                {keys.map((key, i) => <Row key={key.id} icon={icon('#30d158', IconFingerprint)}
+                    label={keyTitle(key, i)} hint={keyHint(key)}
+                    trailing={<button type='button' onClick={() => { removePasskey.reset(); setRemoving(key.id) }} className='min-h-9 cursor-pointer px-1 text-[15px] text-destructive'>Удалить</button>} />)}
                 {passkeySupported() ? <Row icon={keys.length ? undefined : icon('#30d158', IconFingerprint)} tone='tint' disabled={addPasskey.isPending || !passkeys.isSuccess}
                     label={addPasskey.isPending ? 'Создаю ключ…' : keys.length ? 'Добавить ключ на этом устройстве' : isIOSDevice() ? 'Включить вход по Face ID' : 'Создать ключ доступа'}
-                    hint={keys.length ? 'Для входа без пароля с ещё одного телефона или компьютера.' : 'Вход по отпечатку, лицу или PIN-коду устройства.'} onClick={() => addPasskey.mutate()} />
+                    hint={unlockHint()} onClick={() => { setNotice(''); addPasskey.mutate() }} />
                     : keys.length === 0 && <Row icon={icon('#30d158', IconFingerprint)} label='Нужен защищённый адрес' hint='Ключ доступа создаётся только на HTTPS-адресе панели.' to='/settings/access' />}
                 <Row label='Адрес панели и QR-код' to='/settings/access' />
             </Group>
@@ -198,7 +204,7 @@ export function SecurityPage() {
             busy={removePasskey.isPending} error={removePasskey.error?.message}
             onCancel={() => { setRemoving(null); removePasskey.reset() }} onConfirm={() => removePasskey.mutate(removing)}>
             <p>{keys.length > 1
-                ? 'Вход этим ключом перестанет работать на устройстве, где он сохранён. Остальные ключи, пароль и код из приложения продолжат работать.'
+                ? 'Вход этим ключом перестанет работать на всех устройствах, где он сохранён. Остальные ключи, пароль и код из приложения продолжат работать.'
                 : 'Вход по Face ID или ключу доступа перестанет работать. Войти можно будет с паролем и кодом из приложения.'}</p>
         </ProtectionWarning>}
     </>

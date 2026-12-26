@@ -1,9 +1,11 @@
 package api
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -37,6 +39,7 @@ type WebAuthnHandler struct {
 	// Guard pauses passkey sign-in after repeated failures. It is separate from
 	// the password guard, so failures of one way in never close the other.
 	Guard *LoginGuard
+	Log   func(format string, args ...interface{})
 
 	mu       sync.Mutex
 	sessions map[string]webAuthnSession
@@ -186,11 +189,28 @@ func cookieValue(r *http.Request, name string) string {
 	return ""
 }
 
+func (h *WebAuthnHandler) log(format string, args ...interface{}) {
+	if h.Log != nil {
+		h.Log(format, args...)
+	}
+}
+
+// deviceKind names the device in the list of keys. Safari on an iPad calls
+// itself a Mac, so the name is a hint for the owner and nothing more.
+func deviceKind(agent string) string {
+	for _, kind := range [][2]string{{"iPhone", "iPhone"}, {"iPad", "iPad"}, {"Android", "Android"}, {"Windows", "Windows"}, {"Macintosh", "Mac"}, {"CrOS", "Chromebook"}, {"Linux", "Linux"}} {
+		if strings.Contains(agent, kind[0]) {
+			return kind[1]
+		}
+	}
+	return ""
+}
+
 // HandleRegisterBegin — POST /api/account/passkey/register/begin (authenticated)
 func (h *WebAuthnHandler) HandleRegisterBegin(w http.ResponseWriter, r *http.Request) {
-	// Exactly one passkey is supported: remove the current one before adding another
-	if h.userManager.HasWebAuthnCredentials() {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "passkey уже добавлен — сначала удалите текущий"})
+	// Every device may keep a key of its own: a phone, a Mac, a Windows computer.
+	if len(h.userManager.Passkeys()) >= auth.MaxPasskeys {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": auth.ErrTooManyPasskeys.Error()})
 		return
 	}
 
@@ -249,14 +269,19 @@ func (h *WebAuthnHandler) HandleRegisterFinish(w http.ResponseWriter, r *http.Re
 
 	cred, err := wa.FinishRegistration(user, *session, r)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "не удалось зарегистрировать passkey: " + err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "не удалось проверить новый ключ доступа: " + err.Error()})
 		return
 	}
 
-	if err := h.userManager.AddWebAuthnCredential(cred); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "ошибка сохранения passkey"})
+	device := deviceKind(r.UserAgent())
+	if err := h.userManager.AddWebAuthnCredential(cred, device); errors.Is(err, auth.ErrPasskeyKnown) || errors.Is(err, auth.ErrTooManyPasskeys) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	} else if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "не удалось сохранить ключ доступа"})
 		return
 	}
+	h.log("[SECURITY] Добавлен ключ доступа: %s", cmp.Or(device, "устройство не определено"))
 
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
@@ -264,7 +289,7 @@ func (h *WebAuthnHandler) HandleRegisterFinish(w http.ResponseWriter, r *http.Re
 // HandleLoginBegin — POST /api/auth/login/passkey/begin (no JWT, rate-limited)
 func (h *WebAuthnHandler) HandleLoginBegin(w http.ResponseWriter, r *http.Request) {
 	if !h.userManager.HasWebAuthnCredentials() {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "passkey не настроен"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Ключи доступа не добавлены. Войдите с паролем."})
 		return
 	}
 
@@ -324,14 +349,14 @@ func (h *WebAuthnHandler) HandleLoginFinish(w http.ResponseWriter, r *http.Reque
 	cred, err := wa.FinishLogin(user, *session, r)
 	if err != nil {
 		h.Guard.Fail(address)
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "passkey не прошёл проверку"})
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Ключ доступа не прошёл проверку. Если его удалили в панели, войдите с паролем и добавьте ключ заново."})
 		return
 	}
 
 	// Cloned authenticator: the signature counter did not advance, a compromise signal
 	if cred.Authenticator.CloneWarning {
 		h.Guard.Fail(address)
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "passkey отклонён (clone warning)"})
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Ключ доступа отклонён: похоже на его копию. Войдите с паролем и добавьте ключ заново."})
 		return
 	}
 
@@ -351,7 +376,7 @@ func (h *WebAuthnHandler) HandleLoginFinish(w http.ResponseWriter, r *http.Reque
 // HandlePasskeyList — GET /api/account/passkey (authenticated)
 func (h *WebAuthnHandler) HandlePasskeyList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"passkeys": h.userManager.WebAuthnCredentialIDs(),
+		"passkeys": h.userManager.Passkeys(),
 	})
 }
 
@@ -368,5 +393,6 @@ func (h *WebAuthnHandler) HandlePasskeyDelete(w http.ResponseWriter, r *http.Req
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "ошибка удаления"})
 		return
 	}
+	h.log("[SECURITY] Ключ доступа удалён")
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }

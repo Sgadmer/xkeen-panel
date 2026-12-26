@@ -151,6 +151,7 @@ func (s *Server) Handler() http.Handler {
 	accountHandler.Guard.OnPause = s.loginPaused("в настройках входа")
 	if s.watchdog != nil {
 		accountHandler.Log = s.watchdog.Log
+		webAuthnHandler.Log = s.watchdog.Log
 		api.SessionLog = s.watchdog.Log
 	}
 	componentsHandler := api.NewComponentsHandler(handlers)

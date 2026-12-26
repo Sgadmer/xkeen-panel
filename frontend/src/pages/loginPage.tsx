@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
     Card,
@@ -14,8 +14,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { IconFingerprint } from '@tabler/icons-react'
 import { useAuth } from '@/hooks/useAuth'
-import { api, takeSignedOutNotice } from '@/lib/api'
-import { isIOSDevice, passkeySupported } from '@/lib/webauthn'
+import { api, ApiError, takeSignedOutNotice } from '@/lib/api'
+import { autofillSupported, isIOSDevice, passkeySupported } from '@/lib/webauthn'
 import type { AuthStatus } from '@/types'
 
 const REMEMBER_KEY = 'xkeen_remember_device'
@@ -59,12 +59,36 @@ export function LoginPage() {
         queryFn: () => api.get<AuthStatus>('/api/auth/status'),
     })
 
+    const choice = useRef(remember)
+    choice.current = remember
     const passkeyMutation = useMutation({
-        mutationFn: () => loginWithPasskey(remember),
+        mutationFn: () => loginWithPasskey(() => choice.current),
         onError: (err: Error) => { setError(err.message); setPasskeyFailed(true) },
     })
 
     const showPasskey = passkeySupported() && authStatus.data?.passkey_enabled
+    // The key also waits in the login field, beside the saved passwords. The page
+    // holds one ceremony at a time, so the offer steps aside for the button, and
+    // the server forgets a ceremony in five minutes, so it is renewed.
+    const waiting = passkeyMutation.isPending
+    useEffect(() => {
+        if (!showPasskey || waiting) return
+        let stop = new AbortController(), closed = false
+        const offer = async () => {
+            stop.abort()
+            const mine = stop = new AbortController()
+            if (closed || !(await autofillSupported())) return
+            try {
+                await loginWithPasskey(() => choice.current, mine.signal)
+            } catch (error) {
+                // Silence while nobody has picked a key; a refusal of the server is worth showing.
+                if (!mine.signal.aborted && error instanceof ApiError && error.status === 401) setError(error.message)
+            }
+        }
+        void offer()
+        const renew = setInterval(() => void offer(), 4 * 60_000)
+        return () => { closed = true; clearInterval(renew); stop.abort() }
+    }, [showPasskey, waiting, loginWithPasskey])
     const codeReady = spare ? code.replace(/[\s-]/g, '').length === 16 : code.length === 6
 
     const handleSubmit = (e: React.FormEvent) => {
@@ -122,7 +146,7 @@ export function LoginPage() {
                         {error && (
                             <div role='alert' className='mb-4 p-3 bg-destructive/10 border border-destructive/30 rounded-lg text-sm text-destructive'>
                                 {error}
-                                {passkeyFailed && <span className='mt-1 block text-muted-foreground'>Войдите по паролю ниже. Возможно, у компьютера сейчас нет интернета: вход с телефона по QR-коду идёт через интернет.</span>}
+                                {passkeyFailed && <span className='mt-1 block text-muted-foreground'>Войдите с паролем ниже, затем добавьте ключ этого устройства: Настройки → Вход и безопасность. Вход с телефона по QR-коду идёт через интернет и Bluetooth и может обрываться.</span>}
                             </div>
                         )}
 
@@ -136,7 +160,7 @@ export function LoginPage() {
                                 <Input
                                     id='login-username'
                                     name='username'
-                                    autoComplete='username'
+                                    autoComplete='username webauthn'
                                     value={username}
                                     onChange={e => setUsername(e.target.value)}
                                     required

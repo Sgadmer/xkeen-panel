@@ -20,8 +20,8 @@ export const useAuth = () => {
         [navigate],
     )
 
-    const loginWithPasskey = useCallback(async (remember = false) => {
-        const token = await getPasskeyToken(remember)
+    const loginWithPasskey = useCallback(async (remember: () => boolean, offer?: AbortSignal) => {
+        const token = await getPasskeyToken(remember, offer)
         setToken(token)
         navigate('/')
     }, [navigate])

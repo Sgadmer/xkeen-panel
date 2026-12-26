@@ -5,6 +5,9 @@ import (
 	"encoding/base64"
 	"os"
 	"reflect"
+	"time"
+
+	"xkeen-panel/internal/models"
 
 	"github.com/go-webauthn/webauthn/webauthn"
 )
@@ -48,16 +51,35 @@ func (um *UserManager) WebAuthnUser() (webauthn.User, error) {
 	return &webAuthnUser{id: um.user.WebAuthnID, name: um.user.Username, credentials: creds}, nil
 }
 
-// AddWebAuthnCredential stores a new passkey.
-func (um *UserManager) AddWebAuthnCredential(cred *webauthn.Credential) error {
+// AddWebAuthnCredential stores one more passkey; device says what it was added on.
+func (um *UserManager) AddWebAuthnCredential(cred *webauthn.Credential, device string) error {
 	um.mu.Lock()
 	defer um.mu.Unlock()
 
 	if um.user == nil {
 		return os.ErrNotExist
 	}
-	um.user.Credentials = append(um.user.Credentials, *cred)
-	return um.persistLocked()
+	for _, c := range um.user.Credentials {
+		if string(c.ID) == string(cred.ID) {
+			return ErrPasskeyKnown
+		}
+	}
+	if len(um.user.Credentials) >= MaxPasskeys {
+		return ErrTooManyPasskeys
+	}
+	previous := um.user.Credentials
+	um.user.Credentials = append(previous[:len(previous):len(previous)], *cred)
+	if um.user.PasskeyNotes == nil {
+		um.user.PasskeyNotes = map[string]models.PasskeyNote{}
+	}
+	um.user.PasskeyNotes[passkeyID(*cred)] = models.PasskeyNote{Device: device, AddedAt: time.Now().UTC()}
+	if err := um.persistLocked(); err != nil {
+		// A key that is not on the disk must not look saved.
+		um.user.Credentials = previous
+		delete(um.user.PasskeyNotes, passkeyID(*cred))
+		return err
+	}
+	return nil
 }
 
 // UpdateWebAuthnCredential updates a stored passkey, e.g. its signature counter.
@@ -97,6 +119,7 @@ func (um *UserManager) RemoveWebAuthnCredential(idB64 string) error {
 		}
 	}
 	um.user.Credentials = kept
+	delete(um.user.PasskeyNotes, idB64)
 	return um.persistLocked()
 }
 
@@ -105,18 +128,4 @@ func (um *UserManager) HasWebAuthnCredentials() bool {
 	um.mu.RLock()
 	defer um.mu.RUnlock()
 	return um.user != nil && len(um.user.Credentials) > 0
-}
-
-// WebAuthnCredentialIDs returns the base64url ids of the registered passkeys.
-func (um *UserManager) WebAuthnCredentialIDs() []string {
-	um.mu.RLock()
-	defer um.mu.RUnlock()
-	if um.user == nil {
-		return nil
-	}
-	ids := make([]string, 0, len(um.user.Credentials))
-	for _, c := range um.user.Credentials {
-		ids = append(ids, base64.RawURLEncoding.EncodeToString(c.ID))
-	}
-	return ids
 }
