@@ -294,17 +294,23 @@ function clean({ gl, canvas }: Studio3D, w: number, h: number, frame: WebGLFrame
     if (!frame && canvas.height < h) canvas.height = h
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.viewport(0, frame ? 0 : canvas.height - h, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
 }
+/** The common canvas for everything with volume; null when this device cannot draw it: the stage stays without the figure. */
 function open3D(): Studio3D | null {
-    if (studio !== undefined) return studio
+    if (studio === undefined) try { studio = furnish() } catch (error) { studio = null; console.warn('Объёмные фигуры здесь не рисуются', error) }
+    return studio
+}
+let losses = 0
+function furnish(): Studio3D | null {
     const canvas = document.createElement('canvas'), gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'low-power' })
-    if (!gl) return (studio = null)
+    if (!gl) return null
     const program = (vertex: string, fragment: string) => link(gl, vertex, fragment)
     const map = gl.createTexture()!, far = gl.createFramebuffer()!
     gl.bindTexture(gl.TEXTURE_2D, map); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHADOW, SHADOW)
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D, k, v)
     gl.bindFramebuffer(gl.FRAMEBUFFER, far); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, map, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE)
-    canvas.addEventListener('webglcontextlost', () => { studio = undefined }, { once: true })
-    return (studio = { gl, canvas, body: program(VERTEX, FRAGMENT), depth: program(VERTEX, DEPTH), floor: program(FLOOR_V, FLOOR_F), map, far })
+    // The system may take the graphics away, then it is asked for anew. When that goes on, the figures stay away.
+    canvas.addEventListener('webglcontextlost', () => { studio = ++losses > 3 ? null : undefined }, { once: true })
+    return { gl, canvas, body: program(VERTEX, FRAGMENT), depth: program(VERTEX, DEPTH), floor: program(FLOOR_V, FLOOR_F), map, far }
 }
 
 async function load(url: string) {
