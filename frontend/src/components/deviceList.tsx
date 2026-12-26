@@ -146,7 +146,7 @@ export function DeviceGroups({
                 <IconSearch aria-hidden className='size-4 shrink-0 text-muted-foreground' stroke={2.2} />
                 <span className='sr-only'>Найти устройство</span>
                 <input type='search' value={query} onChange={event => setQuery(event.target.value)} placeholder='Найти устройство'
-                    className='min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-muted-foreground' />
+                    className='bare min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-muted-foreground' />
             </label>}
             {wanted && shown.length === 0 && <p className='px-4 text-sm text-muted-foreground'>Такого устройства нет в списке.</p>}
             {notice && <p role='status' className='px-4 text-sm text-muted-foreground'>{notice}</p>}

@@ -14,7 +14,7 @@ type Account = { username: string; recovery_codes_left: number; passkeys: number
 type Confirmation = { current_password: string; code: string }
 type Task = 'password' | 'authenticator' | 'spare' | null
 
-const field = 'mt-1.5 min-h-11 w-full rounded-xl border border-white/10 bg-fill px-3 py-2 text-[16px] outline-none focus:border-tint disabled:opacity-50'
+const field = 'mt-1.5 min-h-11 w-full rounded-xl border border-ink/10 bg-fill px-3 py-2 text-[16px] outline-none focus:border-tint disabled:opacity-50'
 const primary = 'min-h-12 w-full cursor-pointer rounded-xl bg-primary px-4 font-semibold text-primary-foreground disabled:cursor-default disabled:opacity-50'
 const icon = (color: string, Glyph: typeof IconKey) => <IconTile color={color}><Glyph className='size-[17px]' stroke={2.2} /></IconTile>
 

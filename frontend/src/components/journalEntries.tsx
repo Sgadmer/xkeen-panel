@@ -149,7 +149,7 @@ export function LogCard({ entry, service, withDate, onOpen, onDevice, onService 
     const status = outcome(entry)
     const target = destination(entry)
     if (entry.kind === 'pool_switch') {
-        return <article className='min-w-0 border-b border-white/10 last:border-b-0' data-log-kind={entry.kind}>
+        return <article className='min-w-0 border-b border-ink/10 last:border-b-0' data-log-kind={entry.kind}>
             <button type='button' onClick={onOpen} aria-haspopup='dialog'
                 className='grid w-full min-w-0 cursor-pointer gap-1 rounded-lg py-2.5 text-left hover:bg-fill focus-visible:outline-2 focus-visible:outline-tint'>
                 <span className='flex min-w-0 items-center gap-2'>
@@ -166,7 +166,7 @@ export function LogCard({ entry, service, withDate, onOpen, onDevice, onService 
         </article>
     }
     const device = (entry.device_name && entry.device_name !== entry.device ? entry.device_name + ' · ' : '') + (entry.device || 'Устройство')
-    return <article className='@container/log min-w-0 border-b border-white/10 py-2 last:border-b-0' data-log-kind={entry.kind}>
+    return <article className='@container/log min-w-0 border-b border-ink/10 py-2 last:border-b-0' data-log-kind={entry.kind}>
         <div className='grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 leading-5'>
             <div className='col-span-2 row-start-1 flex min-w-0 items-center gap-2 @md/log:col-span-1'>
                 {entry.service_id && onService

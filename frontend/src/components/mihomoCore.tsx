@@ -68,7 +68,7 @@ export function MihomoCore() {
                         : versions.length === 0 ? <p className='pb-2 text-muted-foreground'>Подходящих версий не найдено.</p>
                         : <div className='flex flex-wrap items-center gap-2 pb-2'>
                             <select aria-label='Версия Mihomo' value={wanted} onChange={event => setPicked(event.target.value)}
-                                className='min-h-11 w-48 rounded-xl border border-white/10 bg-fill px-3 text-[16px] outline-none focus:border-tint'>
+                                className='min-h-11 w-48 rounded-xl border border-ink/10 bg-fill px-3 text-[16px] outline-none focus:border-tint'>
                                 {versions.map(version => <option key={version} value={version} disabled={version === core.installed}>{version}{version === core.installed ? ' · установлена' : ''}</option>)}
                             </select>
                             <button type='button' disabled={!wanted || wanted === core.installed}

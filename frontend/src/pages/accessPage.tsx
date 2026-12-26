@@ -95,7 +95,7 @@ function DomainSetup({ face }: { face: FaceIDAccess }) {
             : <Row label='Настроить HTTPS для Face ID' hint='Для Safari нужен постоянный HTTPS-адрес панели в домашней сети. Роутер может получить его через CrazeDNS.' />}
         {(editing || pending) && <div className='space-y-3 py-3'>
             <label className='grid gap-1.5 text-sm font-medium'>Имя роутера в CrazeDNS
-                <input className='min-h-11 min-w-0 w-full rounded-xl border border-white/10 bg-fill px-3 text-base outline-none focus:border-tint'
+                <input className='min-h-11 min-w-0 w-full rounded-xl border border-ink/10 bg-fill px-3 text-base outline-none focus:border-tint'
                     value={label} disabled={pending || !!face.label || busy} maxLength={63} autoComplete='off' autoCapitalize='none'
                     spellCheck={false} onChange={e => { setDraft(e.target.value.toLowerCase()); preview.reset(); prepare.reset(); setPrivateAdmin(false) }} />
             </label>

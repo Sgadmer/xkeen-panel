@@ -12,13 +12,13 @@ export type Lens = {
 
 let generation = 0
 
-export function useGlass(ref: RefObject<HTMLElement | null>) {
+export function useGlass(ref: RefObject<HTMLElement | null>, enabled: boolean) {
     const baseId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
     const [lens, setLens] = useState<Lens | null>(null)
 
     useEffect(() => {
         const el = ref.current
-        if (!el) return
+        if (!el || !enabled) return setLens(null)
         if (matchMedia('(prefers-reduced-transparency: reduce)').matches) return
 
         const measure = () => {
@@ -59,7 +59,7 @@ export function useGlass(ref: RefObject<HTMLElement | null>) {
             observer.disconnect()
             window.removeEventListener('resize', schedule)
         }
-    }, [ref, baseId])
+    }, [ref, baseId, enabled])
 
     return lens
 }

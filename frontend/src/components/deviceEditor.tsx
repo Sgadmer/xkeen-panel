@@ -36,7 +36,7 @@ export function DeviceEditor({ device, returnFocus, onClose, onSaved }: {
         <Dialog.Portal>
             <Dialog.Backdrop className='fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px]' />
             <Dialog.Popup initialFocus={close} finalFocus={returnFocus}
-                className='fixed inset-x-0 bottom-0 z-50 max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-[26px] border bg-popover p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-popover-foreground shadow-2xl outline-none sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-[27rem] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[26px]'>
+                className='fixed inset-x-0 bottom-0 z-50 max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-card border bg-popover p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-popover-foreground shadow-2xl outline-none sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-[27rem] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-card'>
                 <header className='mb-4 flex items-start justify-between gap-2'>
                     <div className='min-w-0'>
                         <Dialog.Title className='text-lg font-semibold'>

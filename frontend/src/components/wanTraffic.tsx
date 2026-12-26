@@ -64,7 +64,7 @@ export function WanTraffic({ history, current, minutes }: { history: RouterSampl
     })
     const directions = [
         {key: 'down' as const, label: 'Приём', total: rx, bytes: latest?.rx_bytes, color: 'var(--tint, var(--primary))'},
-        {key: 'up' as const, label: 'Передача', total: tx, bytes: latest?.tx_bytes, color: '#39b99e'},
+        {key: 'up' as const, label: 'Передача', total: tx, bytes: latest?.tx_bytes, color: 'var(--series-2)'},
     ]
     const hasReadings = points.some(p => p !== undefined)
     return <section className='min-w-0 rounded-card bg-card px-4 py-3' aria-label='Интернет-трафик'>

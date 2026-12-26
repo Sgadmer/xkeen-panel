@@ -14,6 +14,7 @@ import { SettingsPage } from '@/pages/settingsPage'
 import { NotificationsPage } from '@/pages/notificationsPage'
 import { UpdatePage } from '@/pages/updatePage'
 import { DiagnosticsPage } from '@/pages/diagnosticsPage'
+import { AppearancePage } from '@/pages/appearancePage'
 import { AccessPage } from '@/pages/accessPage'
 import { ProtectionPage } from '@/pages/protectionPage'
 import { ExitProxyPage } from '@/pages/exitProxyPage'
@@ -86,6 +87,7 @@ export function App() {
                             <Route path='more' element={<MorePage />} />
                             <Route path='settings' element={<SettingsPage />} />
                             <Route path='settings/notifications' element={<NotificationsPage />} />
+                            <Route path='settings/appearance' element={<AppearancePage />} />
                             <Route path='settings/access' element={<AccessPage />} />
                             <Route path='settings/protection' element={<ProtectionPage />} />
                             <Route path='settings/exit-proxy' element={<ExitProxyPage />} />

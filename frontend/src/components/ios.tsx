@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react'
+import { type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
 import { cn } from '@/lib/utils'
@@ -60,7 +60,7 @@ export function Group({
                     {title}
                 </h2>
             )}
-            <div className='divide-y divide-white/10 rounded-card bg-card px-4'>
+            <div className='divide-y divide-ink/10 rounded-card bg-card px-4'>
                 {children}
             </div>
             {footer && (
@@ -81,8 +81,9 @@ export function IconTile({
 }) {
     return (
         <span
-            className='flex size-[30px] shrink-0 items-center justify-center rounded-[8px] text-white'
-            style={{ background: color }}
+            data-slot='icon-tile'
+            className='flex size-[30px] shrink-0 items-center justify-center rounded-[8px] bg-(--tile) text-white'
+            style={{ '--tile': color } as CSSProperties}
         >
             {children}
         </span>
@@ -193,7 +194,7 @@ export function Switch({
                 'flex h-[31px] w-[51px] shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-200 disabled:opacity-50',
                 checked
                     ? 'justify-end bg-primary'
-                    : 'justify-start bg-[rgb(120_120_128/0.32)]',
+                    : 'justify-start bg-track',
             )}
         >
             <span className='size-[27px] rounded-full bg-white shadow-[0_3px_8px_rgb(0_0_0/0.25)]' />
@@ -215,6 +216,7 @@ export function Segmented<T extends string>({
     return (
         <div
             role='radiogroup'
+            data-slot='segmented'
             aria-label={label}
             className='grid gap-0.5 rounded-xl bg-fill p-0.5'
             style={{
@@ -231,7 +233,7 @@ export function Segmented<T extends string>({
                     className={cn(
                         'flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] px-2 text-[15px] tracking-[-0.24px]',
                         o.value === value
-                            ? 'bg-[#4f46e5] font-semibold shadow-sm'
+                            ? 'bg-selected text-selected-foreground font-semibold shadow-sm'
                             : 'font-medium',
                     )}
                 >

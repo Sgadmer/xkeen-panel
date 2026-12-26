@@ -58,14 +58,14 @@ function XrayRoutingModeForm({ onApplied }: { onApplied?: () => void }) {
         <Group title='Как направлять трафик'>
             {choices.map(choice => <label key={choice.id} className='flex cursor-pointer items-start gap-3 py-4'>
                 <input type='radio' name='routing-mode' value={choice.id} checked={mode === choice.id} onChange={() => { setMode(choice.id); setConfirmed(false); setNotice('') }}
-                    disabled={save.isPending || unsupported || !!query.data?.profile_active && choice.id !== 'preserve'} className='mt-1 size-5 shrink-0 accent-indigo-500' />
+                    disabled={save.isPending || unsupported || !!query.data?.profile_active && choice.id !== 'preserve'} className='mt-1 size-5 shrink-0 accent-check' />
                 <span><span className='text-[16px] font-medium'>{choice.title}</span><span className='mt-1 block text-[13px] text-muted-foreground'>{choice.hint}</span></span>
             </label>)}
         </Group>
         {mode === 'selected' && <>
             <Group title='Сервисы' footer='Подборки содержат известные домены. Для дополнительных адресов используйте поле ниже. Списки могут требовать дополнения по логам приложения.'>
                 {query.data?.services.map(service => <label key={service.id} className='flex min-h-12 cursor-pointer items-center gap-3 py-3'>
-                    <input type='checkbox' checked={services.includes(service.id)} disabled={save.isPending} onChange={event => setServices(old => event.target.checked ? [...old, service.id] : old.filter(id => id !== service.id))} className='size-5 accent-indigo-500' />
+                    <input type='checkbox' checked={services.includes(service.id)} disabled={save.isPending} onChange={event => setServices(old => event.target.checked ? [...old, service.id] : old.filter(id => id !== service.id))} className='size-5 accent-check' />
                     <span className='text-[16px]'>{service.name}</span>
                 </label>)}
             </Group>
@@ -77,7 +77,7 @@ function XrayRoutingModeForm({ onApplied }: { onApplied?: () => void }) {
         </>}
         <Group title='Применение' footer='Режим управляет трафиком, поступающим в Xray. Политики устройств, IP/GeoIPSET и исключения портов в XKeen действуют до него; при миграции их нужно согласовать отдельно. Исходные правила сохраняются и возвращаются в режиме сохранения политики.'>
             <label className='flex cursor-pointer items-start gap-3 py-4 text-[14px]'>
-                <input type='checkbox' checked={confirmed} onChange={event => setConfirmed(event.target.checked)} disabled={save.isPending || unsupported} className='mt-0.5 size-5 shrink-0 accent-indigo-500' />
+                <input type='checkbox' checked={confirmed} onChange={event => setConfirmed(event.target.checked)} disabled={save.isPending || unsupported} className='mt-0.5 size-5 shrink-0 accent-check' />
                 <span>Применить выбранный режим. VPN кратко перезапустится; исключения сохранятся.</span>
             </label>
             <button type='submit' disabled={!confirmed || save.isPending || unsupported} className='mb-4 flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-4 text-[16px] font-semibold text-primary-foreground disabled:opacity-50'>

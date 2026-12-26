@@ -53,7 +53,7 @@ const shown = (entry: ExclusionEntry) => entry.value.replace(/^(domain|full|patt
 const editable = (entry: ExclusionEntry) => entry.type === 'full' ? entry.value : shown(entry)
 
 const inputClass =
-    'mt-1.5 min-h-11 w-full rounded-xl border border-white/10 bg-fill px-3 py-2 text-[16px] outline-none transition-colors focus:border-tint disabled:opacity-50'
+    'mt-1.5 min-h-11 w-full rounded-xl border border-ink/10 bg-fill px-3 py-2 text-[16px] outline-none transition-colors focus:border-tint disabled:opacity-50'
 
 export function ExclusionsPage() {
     const mihomo = useStatus().data?.core === 'mihomo'
@@ -288,7 +288,7 @@ export function ExclusionsPage() {
                                     title='Изменить'
                                     disabled={busy}
                                     onClick={() => edit(entry)}
-                                    className='flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-white/6 disabled:cursor-default disabled:opacity-50'
+                                    className='flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-ink/6 disabled:cursor-default disabled:opacity-50'
                                 >
                                     <IconPencil className='size-5' />
                                 </button>
@@ -305,7 +305,7 @@ export function ExclusionsPage() {
                                 title='Удалить исключение'
                                 disabled={busy}
                                 onClick={() => { reset(); setRemoved(null); remove.mutate(entry) }}
-                                className='flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-destructive hover:bg-white/6 disabled:cursor-default disabled:opacity-50'
+                                className='flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-destructive hover:bg-ink/6 disabled:cursor-default disabled:opacity-50'
                             >
                                 {remove.isPending && remove.variables?.id === entry.id ? (
                                     <IconLoader2 className='size-5 animate-spin' />

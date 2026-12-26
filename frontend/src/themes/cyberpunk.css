@@ -1,0 +1,120 @@
+[data-theme='cyberpunk'] {
+    color-scheme: dark;
+    --font-text: 'XKP Tektur', system-ui;
+    --background: #07080f; --foreground: #e8f6ff;
+    --card: #0e1422; --card-foreground: #e8f6ff;
+    --popover: #111a2c; --popover-foreground: #e8f6ff;
+    --primary: #fcee0a; --primary-foreground: #10100a;
+    --secondary: #1a2740; --secondary-foreground: #e8f6ff;
+    --muted: #16203a; --muted-foreground: #93acc7;
+    --accent: #fcee0a; --accent-foreground: #e8f6ff;
+    --destructive: #ff4d78; --border: rgb(0 240 255 / 0.22);
+    --input: rgb(0 240 255 / 0.16); --ring: #29e6f5;
+    --tint: #29e6f5; --success: #2bf5a0; --warning: #ffb02e;
+    --fill: rgb(0 240 255 / 0.1); --label-tertiary: rgb(147 172 199 / 0.8);
+    --ink: #7df3ff; --ink-contrast: #061018; --sheet: #0b101d;
+    --selected: #fcee0a; --selected-foreground: #10100a; --tint-foreground: #061018;
+    --track: #22304a; --check: #29e6f5; --highlight: #ff2a6d; --logo: #fcee0a;
+    --series-2: #ff2a6d; --series-3: #fcee0a; --signal-mid: #fcee0a;
+    --radius: 2px; --card-radius: 0px; --panel-radius: 0px;
+}
+
+html[data-theme='cyberpunk'] {
+    .rounded-full:not(.size-1\.5, .size-2, .size-2\.5) { border-radius: 2px; }
+    .rounded-xl, .rounded-lg, .rounded-2xl, .rounded-\[10px\] { border-radius: 2px; }
+    h1 { text-transform: uppercase; letter-spacing: 0.04em; font-weight: 800; }
+    h2.uppercase, h2.text-sm { color: var(--tint); letter-spacing: 0.12em; }
+    h2.uppercase::before { content: '// '; color: var(--highlight); }
+
+    :is(.rounded-card, .wide-card, [data-slot='card']) {
+        border: 1px solid transparent;
+        border-image: url('./art/cyber-card.svg') 16 fill / 16px stretch;
+        background: none;
+        box-shadow: none;
+    }
+    .glass {
+        border: 1px solid transparent;
+        border-image: url('./art/cyber-nav.svg') 16 fill / 16px stretch;
+        backdrop-filter: none;
+        box-shadow: 0 0 24px rgb(0 240 255 / 0.12);
+    }
+    .glass-tint { background: none; box-shadow: none; }
+    button.glass { border-image: none; border-color: var(--tint); background: #0a1120; color: var(--tint); }
+    :is([role='dialog'], [role='alertdialog'], dialog) {
+        border: 1px solid transparent;
+        border-image: url('./art/cyber-dialog.svg') 16 fill / 16px stretch;
+        background: none;
+        box-shadow: 0 0 60px rgb(0 240 255 / 0.18);
+    }
+    [role='dialog'].rounded-t-card { background: var(--sheet); border-image: none; border-top: 2px solid var(--tint); }
+
+    :is(button, a).bg-primary:not([role='switch']) {
+        border: 1px solid transparent;
+        border-image: url('./art/cyber-button.svg') 14 fill / 14px stretch;
+        background: none;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        font-weight: 700;
+    }
+    :is(button, a).bg-fill { border: 1px solid rgb(41 230 245 / 0.35); }
+    :is(input:not([type='checkbox'], [type='radio'], .bare), textarea:not(.bare), select) {
+        border: 1px solid rgb(41 230 245 / 0.35);
+        border-left: 3px solid var(--tint);
+        border-radius: 0;
+    }
+    :is(input, textarea, select):focus { border-color: var(--primary); box-shadow: 0 0 12px rgb(252 238 10 / 0.25); }
+
+    [data-slot='icon-tile'] {
+        border-radius: 0;
+        background: color-mix(in srgb, var(--tile) 18%, #0a0f1a);
+        color: color-mix(in srgb, var(--tile) 70%, #fff);
+        box-shadow: inset 0 0 0 1px var(--tile), inset 3px 0 0 var(--tile);
+    }
+    [role='switch'] { border-radius: 0; border: 1px solid rgb(41 230 245 / 0.4); transform: skewX(-12deg); }
+    [role='switch'] > span { border-radius: 0; width: 22px; height: 25px; background: var(--tint); box-shadow: 0 0 10px rgb(41 230 245 / 0.8); }
+    [role='switch'][aria-checked='true'] > span { background: #10100a; box-shadow: none; }
+    [data-slot='nav-pill'] { background: linear-gradient(90deg, rgb(252 238 10 / 0.2), transparent); border-left: 3px solid var(--primary); }
+    nav [aria-current='page'] { color: var(--primary); }
+    .bg-page {
+        background:
+            repeating-linear-gradient(0deg, rgb(0 0 0 / 0.16) 0 1px, transparent 1px 3px),
+            radial-gradient(90% 60% at 80% 0%, rgb(255 42 109 / 0.2), transparent 65%),
+            radial-gradient(80% 60% at 10% 100%, rgb(0 240 255 / 0.2), transparent 65%),
+            var(--background);
+    }
+    .scene > b { display: block; }
+    .scene > b:nth-of-type(1) { inset: auto 0 0; height: 44vh; background: url('./art/cyber-city-far.svg') bottom / 960px auto repeat-x; opacity: 0.55; }
+    .scene > b:nth-of-type(2) { inset: auto 0 0; height: 34vh; background: url('./art/cyber-city-near.svg') bottom / 960px auto repeat-x; opacity: 0.9; }
+    .scene > b:nth-of-type(3), .scene > b:nth-of-type(4) { display: none; }
+}
+
+html[data-theme='cyberpunk'][data-effects='on'] {
+    /* Rain of data and one slow scan line. */
+    .scene > i {
+        display: block; left: var(--x); top: -20vh; width: 1px; height: 16vh;
+        background: linear-gradient(transparent, rgb(41 230 245 / 0.65));
+        animation: cyber-rain calc(2.4s + var(--r) * 4s) linear calc(var(--r) * -6s) infinite;
+    }
+    .scene > i:nth-of-type(3n) { background: linear-gradient(transparent, rgb(255 42 109 / 0.6)); }
+    .scene > b:nth-of-type(3) {
+        display: block; inset: 0 0 auto; height: 120px;
+        background: linear-gradient(transparent, rgb(41 230 245 / 0.07) 90%, rgb(41 230 245 / 0.3));
+        animation: cyber-scan 9s linear infinite;
+    }
+    h1 { animation: cyber-glitch 7s steps(1) infinite; }
+    [data-slot='nav-pill'] { box-shadow: -6px 0 14px -4px rgb(252 238 10 / 0.6); }
+    @media (hover: hover) {
+        :is(button, a).bg-primary:not([role='switch'], :disabled):hover { filter: drop-shadow(0 0 10px rgb(252 238 10 / 0.6)); transform: translateX(2px); }
+        a:is(.rounded-card):hover { filter: drop-shadow(0 0 10px rgb(41 230 245 / 0.35)); }
+    }
+}
+
+@keyframes cyber-rain { to { transform: translateY(140vh); } }
+@keyframes cyber-scan { from { transform: translateY(-120px); } to { transform: translateY(100vh); } }
+@keyframes cyber-glitch {
+    0%, 91%, 100% { text-shadow: 2px 0 rgb(255 42 109 / 0.45), -2px 0 rgb(41 230 245 / 0.45); transform: none; }
+    92% { text-shadow: 5px 0 #ff2a6d, -4px 0 #29e6f5; transform: translateX(-2px) skewX(-6deg); }
+    94% { text-shadow: -5px 0 #ff2a6d, 4px 0 #29e6f5; transform: translateX(3px); }
+    96% { text-shadow: 3px 0 #ff2a6d, -6px 0 #29e6f5; transform: skewX(5deg); }
+    98% { text-shadow: none; transform: none; }
+}

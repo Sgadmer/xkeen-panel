@@ -60,7 +60,7 @@ export function ExitProxyDecisionDialog({ removal, affected = [], alternatives, 
         <Dialog.Portal>
             <Dialog.Backdrop className='fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]' />
             <Dialog.Popup initialFocus={cancelButton}
-                className='fixed inset-x-3 top-1/2 z-50 flex max-h-[92dvh] -translate-y-1/2 flex-col overflow-hidden rounded-[22px] border bg-popover text-popover-foreground shadow-2xl outline-none sm:inset-x-auto sm:left-1/2 sm:w-[30rem] sm:-translate-x-1/2'>
+                className='fixed inset-x-3 top-1/2 z-50 flex max-h-[92dvh] -translate-y-1/2 flex-col overflow-hidden rounded-panel border bg-popover text-popover-foreground shadow-2xl outline-none sm:inset-x-auto sm:left-1/2 sm:w-[30rem] sm:-translate-x-1/2'>
                 <header className='flex shrink-0 items-center gap-2.5 px-4 pt-3'>
                     {removal ? <IconTrash aria-hidden className='size-8 shrink-0 rounded-xl bg-destructive/10 p-1.5 text-destructive' />
                         : <IconServer aria-hidden className='size-8 shrink-0 rounded-xl bg-tint/10 p-1.5 text-tint' />}

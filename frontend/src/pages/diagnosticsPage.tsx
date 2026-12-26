@@ -310,7 +310,7 @@ export function DiagnosticsPage() {
                         {logs.map((line, i) => (
                             <div
                                 key={i}
-                                className='break-words font-mono text-[12px] leading-relaxed text-white/85'
+                                className='break-words font-mono text-[12px] leading-relaxed text-ink/85'
                             >
                                 {line}
                             </div>

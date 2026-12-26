@@ -69,7 +69,7 @@ export function TransferPage() {
     const list = (section: Section) => <div key={section.id} className='py-3'>
         <label className='flex cursor-pointer items-start gap-3'>
             <input type='checkbox' checked={chosen.includes(section.id)} disabled={apply.isPending || section.changes.length === 0} onChange={() => toggle(section.id)}
-                className='mt-1 size-5 shrink-0 accent-indigo-500' />
+                className='mt-1 size-5 shrink-0 accent-check' />
             <span className='min-w-0 flex-1'>
                 <span className={'block text-[17px] ' + (section.weakens ? 'text-warning' : '')}>{section.title}</span>
                 {section.changes.map(line => <span key={line} className='mt-1 block break-words text-[14px] text-muted-foreground'>{line}</span>)}

@@ -1,0 +1,39 @@
+[data-theme='light'] {
+    color-scheme: light;
+    --font-system: -apple-system, system-ui, 'SF Pro Text', 'Helvetica Neue', 'Segoe UI', Roboto, sans-serif;
+    --background: #f2f2f7; --foreground: #1c1c1e;
+    --card: #ffffff; --card-foreground: #1c1c1e;
+    --popover: #ffffff; --popover-foreground: #1c1c1e;
+    --primary: #4f46e5; --primary-foreground: #ffffff;
+    --secondary: #e8e8f0; --secondary-foreground: #1c1c1e;
+    --muted: #ececf2; --muted-foreground: #60606a;
+    --accent: #4f46e5; --accent-foreground: #1c1c1e;
+    --destructive: #c4261d; --border: rgb(0 0 0 / 0.1);
+    --input: rgb(0 0 0 / 0.14); --ring: #6366f1;
+    --tint: #4338ca; --success: #167a3b; --warning: #9a4d00;
+    --fill: rgb(118 118 128 / 0.12); --label-tertiary: rgb(60 60 67 / 0.72);
+    --ink: #000000; --ink-contrast: #ffffff; --sheet: #f6f6fa;
+    --selected: #4f46e5; --selected-foreground: #ffffff; --tint-foreground: #ffffff;
+    --track: rgb(120 120 128 / 0.3); --check: #4f46e5; --highlight: #6366f1; --logo: #4f46e5;
+    --series-2: #0f8f76; --series-3: #c46a12; --signal-mid: #c98a00;
+    --card-radius: 22px; --panel-radius: 22px;
+}
+
+html[data-theme='light'] {
+    header > .rounded-full { background: #fff; box-shadow: 0 1px 4px rgb(20 20 50 / 0.12); }
+    .text-ink\/85 { color: var(--foreground); }
+    .text-amber-200, .text-amber-300 { color: #8a4300; }
+    .bg-page { background: radial-gradient(110% 45% at 50% -10%, #dcdcff, transparent 70%), linear-gradient(180deg, #f7f7fc, #ececf3); }
+    :is(.rounded-card, .wide-card, [data-slot='card']) { box-shadow: 0 1px 2px rgb(20 20 50 / 0.06), 0 6px 20px rgb(20 20 50 / 0.06); }
+    .glass { background: rgb(255 255 255 / 0.78); border: 0.5px solid rgb(0 0 0 / 0.1); box-shadow: 0 8px 26px rgb(20 20 60 / 0.14); }
+    .glass-tint { background: none; box-shadow: none; }
+    [data-slot='nav-pill'] { background: rgb(79 70 229 / 0.12); }
+    :is(input:not([type='checkbox'], [type='radio'], .bare), textarea:not(.bare)) { background-color: #fff; }
+    :is([role='dialog'], [role='alertdialog'], dialog) { box-shadow: 0 20px 60px rgb(20 20 60 / 0.28); }
+}
+
+html[data-theme='light'][data-effects='on'] {
+    @media (hover: hover) {
+        a.rounded-card:hover { transform: translateY(-2px); box-shadow: 0 2px 4px rgb(20 20 50 / 0.08), 0 12px 28px rgb(20 20 50 / 0.12); }
+    }
+}

@@ -31,5 +31,5 @@ export function SignalBars({ className }: { className?: string }) {
 
 // The place of a number that is being measured again.
 export function LatencySkeleton() {
-    return <span aria-label='Проверяем задержку' className='inline-block h-2.5 w-11 rounded-full bg-white/12' />
+    return <span aria-label='Проверяем задержку' className='inline-block h-2.5 w-11 rounded-full bg-ink/12' />
 }

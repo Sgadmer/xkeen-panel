@@ -1,0 +1,89 @@
+[data-theme='steel'] {
+    color-scheme: dark;
+    --font-display: 'XKP Russo', system-ui;
+    --background: #14171a; --foreground: #f1f4f6;
+    --card: #2b3137; --card-foreground: #f1f4f6;
+    --popover: #333a41; --popover-foreground: #f1f4f6;
+    --primary: #d5dde3; --primary-foreground: #14181b;
+    --secondary: #3d454d; --secondary-foreground: #f1f4f6;
+    --muted: #3a4249; --muted-foreground: #b7c1ca;
+    --accent: #d5dde3; --accent-foreground: #f1f4f6;
+    --destructive: #ff9c91; --border: rgb(255 255 255 / 0.16);
+    --input: rgb(0 0 0 / 0.35); --ring: #ff9a3d;
+    --tint: #ffb878; --success: #6fdc9b; --warning: #ffc861;
+    --fill: rgb(0 0 0 / 0.28); --label-tertiary: rgb(183 193 202 / 0.85);
+    --ink: #ffffff; --ink-contrast: #14181b; --sheet: #262b30;
+    --selected: #d5dde3; --selected-foreground: #14181b; --tint-foreground: #14181b;
+    --track: #14181b; --check: #ff8a1f; --highlight: #ff9a3d; --logo: #d5dde3;
+    --series-2: #ffab5c; --series-3: #ff9c91; --signal-mid: #ffc861;
+    --radius: 4px; --card-radius: 6px; --panel-radius: 6px;
+}
+
+html[data-theme='steel'] {
+    h1 { text-transform: uppercase; letter-spacing: 0.03em; font-weight: 400;
+        background: linear-gradient(180deg, #ffffff, #aeb9c2 45%, #78848e 52%, #d5dde3); background-clip: text; -webkit-background-clip: text; color: transparent; }
+
+    .rounded-xl, .rounded-lg, .rounded-2xl, .rounded-\[10px\] { border-radius: 5px; }
+
+    /* Three layers: bevelled frame with bolts, brushed grain, the sheet itself. */
+    :is(.rounded-card, .wide-card, [data-slot='card']), .glass, :is([role='dialog'], [role='alertdialog'], dialog) {
+        border: 5px solid transparent;
+        border-image: url('./art/steel-frame.svg') 18 / 18px stretch;
+        background: url('./art/steel-brushed.svg') 0 0 / 400px 200px, linear-gradient(170deg, #3c444c, #2a3036 45%, #23282d);
+        background-origin: border-box;
+        border-radius: 9px;
+    }
+    :is(.rounded-card, .wide-card, [data-slot='card']) { box-shadow: 0 5px 12px rgb(0 0 0 / 0.45); }
+    .glass { backdrop-filter: none; }
+    .glass-tint { background: none; box-shadow: none; }
+    button.glass { border: 1px solid #0c0e10; border-image: none; border-radius: 8px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 3px 6px rgb(0 0 0 / 0.5); }
+
+    :is(button, a).bg-primary:not([role='switch']) {
+        background: url('./art/steel-brushed.svg') 0 0 / 400px 200px, linear-gradient(180deg, #f4f7f9, #c2ccd4 48%, #97a3ad 52%, #c9d2d9);
+        border: 1px solid #0c0e10;
+        box-shadow: inset 0 1px 0 #fff, 0 3px 6px rgb(0 0 0 / 0.5);
+        font-weight: 700;
+    }
+    :is(button, a):is(.bg-primary, .bg-fill):not([role='switch'], :disabled):active { transform: translateY(1px); box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.5); }
+    :is(button, a).bg-fill { background: linear-gradient(180deg, #4b545d, #343b42); border: 1px solid #0c0e10; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22); }
+    :is(input:not([type='checkbox'], [type='radio'], .bare), textarea:not(.bare), select) { background-color: #15181b; border: 1px solid #0a0c0e; box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.7), 0 1px 0 rgb(255 255 255 / 0.14); }
+
+    [data-slot='icon-tile'] { border-radius: 5px; background: linear-gradient(160deg, color-mix(in srgb, var(--tile) 70%, #fff), var(--tile) 45%, color-mix(in srgb, var(--tile) 60%, #000)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), 0 0 0 1px #0c0e10; }
+    /* A slider in a milled slot; the lamp behind it glows when on. */
+    [role='switch'] { border-radius: 5px; border: 1px solid #0a0c0e; box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.8), 0 1px 0 rgb(255 255 255 / 0.18); }
+    [role='switch'][aria-checked='true'] { background: linear-gradient(90deg, #ff8a1f, #a84a00); }
+    [role='switch'] > span { border-radius: 3px; background: repeating-linear-gradient(90deg, #6e7982 0 1px, transparent 1px 4px) center / 11px 13px no-repeat, linear-gradient(180deg, #f4f7f9, #97a3ad); }
+    [role='switch']:not(.h-5) > span { height: 25px; }
+    [data-slot='nav-pill'] { background: linear-gradient(180deg, #48525b, #323a41); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 1px 2px rgb(0 0 0 / 0.5); border-left: 3px solid #ff8a1f; }
+    .bg-page {
+        background:
+            radial-gradient(120% 70% at 50% 0%, rgb(160 180 195 / 0.28), transparent 65%),
+            linear-gradient(180deg, rgb(20 23 26 / 0.2), rgb(20 23 26 / 0.85)),
+            url('./art/steel-tread.svg') 0 0 / 48px 48px,
+            #23282c;
+    }
+}
+
+html[data-theme='steel'][data-effects='on'] {
+    /* Sparks from a grinder in the corner. */
+    .scene > i {
+        display: block; right: -8px; bottom: 12vh; width: 26px; height: 2px; border-radius: 2px;
+        background: linear-gradient(90deg, #fff3c4, #ff9a3d 60%, transparent);
+        transform-origin: right;
+        animation: steel-spark calc(0.7s + var(--r) * 0.5s) ease-out calc(var(--r) * 6s) infinite;
+        opacity: 0;
+    }
+    /* Light runs over the title and the main buttons. */
+    h1 { background-image: linear-gradient(105deg, transparent 42%, #fff 50%, transparent 58%), linear-gradient(180deg, #ffffff, #aeb9c2 45%, #78848e 52%, #d5dde3); background-size: 300% 100%, 100% 100%; background-repeat: no-repeat; animation: steel-gleam 8s ease-in-out infinite; }
+    @media (hover: hover) {
+        :is(button, a).bg-primary:not([role='switch'], :disabled):hover { filter: brightness(1.12); }
+        a.rounded-card:hover { filter: brightness(1.12); }
+    }
+}
+
+@keyframes steel-gleam { 0%, 60% { background-position: 140% 0, 0 0; } 90%, 100% { background-position: -60% 0, 0 0; } }
+@keyframes steel-spark {
+    0% { opacity: 0; transform: rotate(calc(10deg + var(--r) * 60deg)) translateX(0) scaleX(0.3); }
+    8% { opacity: 1; }
+    100% { opacity: 0; transform: rotate(calc(-14deg + var(--r) * 70deg)) translateX(calc(-30vw - var(--r) * 20vw)) scaleX(1.2); }
+}

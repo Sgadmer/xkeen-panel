@@ -133,7 +133,7 @@ export function HomePage() {
                 <div className='flex flex-col gap-4'>
                     <section className='flex flex-col gap-3.5 rounded-card bg-card p-[18px]'>
                         {overview?.main ? <ConnectionRows overview={overview} route={route} /> : <div className='flex items-start gap-x-3.5'>
-                            <div aria-hidden className='flex size-12 shrink-0 items-center justify-center rounded-2xl bg-white/8 text-[20px] font-bold'>
+                            <div aria-hidden className='flex size-12 shrink-0 items-center justify-center rounded-2xl bg-ink/8 text-[20px] font-bold'>
                                 {countryFlag(code) || code || <IconWorld className='size-6 text-muted-foreground' />}
                             </div>
                             <div className='min-w-0 flex-1'>
@@ -147,16 +147,16 @@ export function HomePage() {
                             </div>
                         </div>}
                         {!overview?.main && <ProbeStatus probes={probes} showError={!!probeServer} />}
-                        {(info.detail || routesDown) && <div className='grid gap-1 border-t border-white/10 pt-2.5 text-[14px]'>
+                        {(info.detail || routesDown) && <div className='grid gap-1 border-t border-ink/10 pt-2.5 text-[14px]'>
                             {info.detail && <p className={toneText[info.tone]}>{info.label}. {info.detail}</p>}
                             {routesDown && <p className='text-destructive'>{routesDown}</p>}
                         </div>}
-                        <p className='border-t border-white/10 pt-2.5 text-[13px] text-muted-foreground'>{selective
+                        <p className='border-t border-ink/10 pt-2.5 text-[13px] text-muted-foreground'>{selective
                             ? 'Через VPN идут адреса, заблокированные в России. Остальное, чего нет в карточках сервисов, открывается напрямую.'
                             : overview?.main ? <>Неопознанный трафик идёт через {proxied ? 'сервер для прокси и прокси' : 'основной сервер'}. Маршруты сервисов выбираются в <Link to='/services' className='text-tint'>карточках</Link>.</>
                             : 'Всё, чего нет в карточках сервисов и в исключениях.'}</p>
                         {isPool && (
-                            <div className='flex min-h-11 items-center gap-3 border-t border-white/10 pt-2.5'>
+                            <div className='flex min-h-11 items-center gap-3 border-t border-ink/10 pt-2.5'>
                                 <div className='min-w-0 flex-1'>
                                     <div className='text-[17px] tracking-[-0.43px]'>
                                         Автоматически выбирать сервер
@@ -266,7 +266,7 @@ export function HomePage() {
                         </h2>
                         {status?.core === 'mihomo' && <Link to='/journal' className='text-[13px] text-tint'>Журнал соединений</Link>}
                     </div>
-                    <div className='divide-y divide-white/10 rounded-card bg-card px-4'>
+                    <div className='divide-y divide-ink/10 rounded-card bg-card px-4'>
                         {events.length === 0 && (
                             <p className='py-3 text-[15px] text-muted-foreground'>
                                 Пока ничего не происходило

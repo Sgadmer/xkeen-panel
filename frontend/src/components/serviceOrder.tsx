@@ -137,7 +137,7 @@ export function ServiceOrderControl({ services, save }: { services: Item[]; save
         </Dialog.Trigger>
         <Dialog.Portal>
             <Dialog.Backdrop className='fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px]' />
-            <Dialog.Popup className='fixed inset-x-0 bottom-0 z-50 flex max-h-[90dvh] flex-col overflow-hidden rounded-t-[26px] border bg-popover text-popover-foreground shadow-2xl outline-none sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:max-h-[min(90dvh,46rem)] sm:w-[28rem] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[26px]'>
+            <Dialog.Popup className='fixed inset-x-0 bottom-0 z-50 flex max-h-[90dvh] flex-col overflow-hidden rounded-t-card border bg-popover text-popover-foreground shadow-2xl outline-none sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:max-h-[min(90dvh,46rem)] sm:w-[28rem] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-card'>
                 <header className='shrink-0 border-b px-4 py-3'>
                     <Dialog.Title className='font-semibold'>Порядок сервисов</Dialog.Title>
                     <Dialog.Description className='mt-1 text-sm text-muted-foreground'>Перетащите сервис за ручку или нажмите на стрелку. Порядок сохранится в этом браузере. Блок AI и аналитики закреплён отдельно.</Dialog.Description>

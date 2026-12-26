@@ -16,7 +16,7 @@ const channels: { value: Channel; label: string }[] = [
     { value: 'preview', label: 'Стабильные и бета' },
 ]
 const field =
-    'min-h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-fill px-3 text-[16px] outline-none focus:border-tint disabled:opacity-50'
+    'min-h-11 min-w-0 flex-1 rounded-xl border border-ink/10 bg-fill px-3 text-[16px] outline-none focus:border-tint disabled:opacity-50'
 
 // Release notes are GitHub markdown; plain text reads fine here
 const plainNotes = (md: string) =>

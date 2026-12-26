@@ -49,10 +49,10 @@ export function BlocklistRouting({ onApplied }: { onApplied?: () => void }) {
     return <div className='flex flex-col gap-5'>
         <Group title='Неопознанный трафик' footer='Исключения работают в обоих вариантах так, как вы их настроили. После переключения открытые соединения переподключатся: например, видео или звонок могут прерваться на секунду.'>
             <p className='py-3 text-[14px] text-muted-foreground'>Всё, что панель не отнесла ни к одной карточке сервиса и что не указано в исключениях: сайты, приложения, игры, звонки, фоновые обновления.</p>
-            {data ? <fieldset disabled={update.isPending} className='divide-y divide-white/10' aria-label='Неопознанный трафик'>
+            {data ? <fieldset disabled={update.isPending} className='divide-y divide-ink/10' aria-label='Неопознанный трафик'>
                 <label className='flex cursor-pointer items-start gap-3 py-3'>
                     <input type='radio' name='routing-mode' value='protected' checked={protectedMode}
-                        onClick={() => { if (protectedMode) update.mutate(false) }} onChange={() => { if (!protectedMode) update.mutate(false) }} className='mt-1 size-5 shrink-0 accent-indigo-500' />
+                        onClick={() => { if (protectedMode) update.mutate(false) }} onChange={() => { if (!protectedMode) update.mutate(false) }} className='mt-1 size-5 shrink-0 accent-check' />
                     <span className='min-w-0 flex-1'>
                         <span className='flex flex-wrap items-center gap-x-2 gap-y-1 text-[17px]'>Всё через VPN <span className='rounded-full bg-tint/10 px-2 py-0.5 text-xs font-medium text-tint'>Рекомендуется</span></span>
                         <span className='mt-1 block text-[13px] leading-relaxed text-muted-foreground'>Неопознанный трафик идёт через VPN из карточки «Неопознанный трафик». Провайдер не видит, чем вы пользуетесь, а сервисы не видят ваш домашний IP. Если какой-то российский сервис не работает через VPN (банк, Госуслуги), добавьте его в <Link to='/exclusions' className='text-tint'>исключения</Link>.</span>
@@ -60,7 +60,7 @@ export function BlocklistRouting({ onApplied }: { onApplied?: () => void }) {
                 </label>
                 <label className='flex cursor-pointer items-start gap-3 py-3'>
                     <input type='radio' name='routing-mode' value='blocklist' checked={data.mode === 'blocklist' || !data.mode && data.enabled}
-                        onChange={() => { update.reset(); setConfirming(true) }} className='mt-1 size-5 shrink-0 accent-indigo-500' />
+                        onChange={() => { update.reset(); setConfirming(true) }} className='mt-1 size-5 shrink-0 accent-check' />
                     <span className='min-w-0 flex-1'>
                         <span className='block text-[17px]'>Через VPN только заблокированное</span>
                         <span className='mt-1 block text-[13px] leading-relaxed text-muted-foreground'>Через VPN идут только сервисы, заблокированные в России. Их список обновляется автоматически. Всё остальное идёт напрямую через вашего провайдера: так быстрее, но провайдер видит, чем вы пользуетесь, а сервисы видят ваш домашний IP.</span>

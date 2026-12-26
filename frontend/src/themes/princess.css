@@ -1,0 +1,90 @@
+[data-theme='princess'] {
+    color-scheme: light;
+    --font-text: 'XKP Comfortaa', system-ui;
+    --font-display: 'XKP Pacifico', 'XKP Comfortaa', cursive;
+    --font-system: system-ui, sans-serif;
+    --background: #ffe6f4; --foreground: #541844;
+    --card: #fffafd; --card-foreground: #541844;
+    --popover: #ffffff; --popover-foreground: #541844;
+    --primary: #cf2380; --primary-foreground: #ffffff;
+    --secondary: #ffd3ea; --secondary-foreground: #541844;
+    --muted: #ffe0f0; --muted-foreground: #7a3963;
+    --accent: #cf2380; --accent-foreground: #541844;
+    --destructive: #c01542; --border: rgb(207 35 128 / 0.22);
+    --input: rgb(207 35 128 / 0.2); --ring: #a855f7;
+    --tint: #98106c; --success: #18774d; --warning: #9c4f00;
+    --fill: rgb(207 35 128 / 0.09); --label-tertiary: rgb(125 60 102 / 0.88);
+    --ink: #c0287f; --ink-contrast: #ffffff; --sheet: #fff3fa;
+    --selected: #8b46d8; --selected-foreground: #ffffff; --tint-foreground: #ffffff;
+    --track: #e6bdd6; --check: #cf2380; --highlight: #a855f7; --logo: #cf2380;
+    --series-2: #8b46d8; --series-3: #d9730d; --signal-mid: #c98a00;
+    --rainbow: linear-gradient(90deg, #ff7eb3, #ffb07c, #ffe07a, #9fe5a8, #8ccbff, #c4a2ff);
+    --radius: 18px; --card-radius: 30px; --panel-radius: 30px;
+}
+
+html[data-theme='princess'] {
+    h1 { font-weight: 400; line-height: 1.35; letter-spacing: 0; padding: 0.1em 0.12em 0.32em 0; margin-bottom: -0.3em;
+        background: linear-gradient(90deg, #e0318c, #a63fe0 45%, #3f7fe0); background-clip: text; -webkit-background-clip: text; color: transparent; }
+    header > .rounded-full.text-success { background: #fff; box-shadow: inset 0 0 0 2px #ffc4e2; }
+    h2.uppercase { text-transform: none; font-weight: 700; font-size: 14px; color: var(--tint); }
+    .text-ink\/85 { color: var(--foreground); }
+    .text-amber-200, .text-amber-300 { color: #8a4300; }
+
+    :is(.rounded-card, .wide-card, [data-slot='card']) {
+        border: 2px solid #ffc4e2;
+        box-shadow: 0 8px 22px rgb(224 80 160 / 0.16), inset 0 0 0 2px rgb(255 255 255 / 0.9);
+    }
+    .glass { border: 2px solid #ffc4e2; background: rgb(255 246 251 / 0.86); box-shadow: 0 8px 26px rgb(224 80 160 / 0.22); }
+    .glass-tint { background: none; box-shadow: none; }
+    .rounded-xl { border-radius: 18px; }
+    :is([role='dialog'], [role='alertdialog'], dialog) { border: 3px solid #ffb3da; box-shadow: 0 20px 60px rgb(150 30 100 / 0.35); }
+    :is([role='dialog'], [role='alertdialog'], dialog)::before { content: ''; display: block; flex: none; height: 6px; background: var(--rainbow); }
+
+    :is(button, a).bg-primary:not([role='switch']) {
+        border-radius: 999px;
+        background: linear-gradient(100deg, #d11f7f, #a83bd6);
+        box-shadow: 0 5px 14px rgb(207 35 128 / 0.35), inset 0 2px 0 rgb(255 255 255 / 0.35);
+        font-weight: 700;
+    }
+    :is(button, a).bg-fill { border-radius: 999px; box-shadow: inset 0 0 0 1px rgb(207 35 128 / 0.16); }
+    :is(input:not([type='checkbox'], [type='radio'], .bare), textarea:not(.bare), select) { background-color: #fff; border: 2px solid #ffc4e2; border-radius: 16px; }
+
+    [data-slot='icon-tile'] { border-radius: 50%; background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--tile) 35%, #fff), var(--tile) 62%); box-shadow: 0 2px 6px color-mix(in srgb, var(--tile) 40%, transparent); }
+    [role='switch'][aria-checked='true'] { background: linear-gradient(90deg, #ff6fae, #ff9d6b, #f2c230, #55c07a, #4aa8f0, #9d6cf0); }
+    [role='switch'] > span { background: #fff url('./art/princess-heart.svg') center / 62% no-repeat; }
+    [data-slot='nav-pill'] { background: linear-gradient(100deg, #ffd0e8, #e8d4ff); }
+    select { font-size: 15px; }
+    [data-slot='segmented'], [data-slot='segmented'] > button { border-radius: 999px; }
+    .bg-page { background: linear-gradient(180deg, #ffd9ef, #f3e0ff 38%, #dff0ff 70%, #fff3d9); }
+    .scene > b { display: block; }
+    .scene > b:nth-of-type(1) { width: min(900px, 150vw); aspect-ratio: 2; right: -12vw; bottom: 60px; background-image: url('./art/princess-rainbow.svg'); opacity: 0.55; }
+    .scene > b:nth-of-type(2) { left: 0; width: 200%; bottom: 0; height: 180px; background: url('./art/princess-clouds.svg') bottom / 900px 180px repeat-x; opacity: 0.95; }
+    .scene > b:nth-of-type(3) { width: 210px; height: 190px; right: 10px; bottom: 30px; background-image: url('./art/unicorn.svg'); }
+    .scene > b:nth-of-type(4) { display: none; }
+    .scene > i { display: block; left: var(--x); top: var(--y); width: calc(12px + var(--r) * 18px); aspect-ratio: 1; background-image: url('./art/princess-star.svg'); opacity: 0.75; }
+    .scene > i:nth-of-type(4n) { background-image: url('./art/princess-heart.svg'); }
+}
+
+@media (max-width: 1023px) {
+    html[data-theme='princess'] .scene > b:nth-of-type(3) { width: 130px; height: 118px; bottom: 90px; right: -6px; opacity: 0.85; }
+}
+
+html[data-theme='princess'][data-effects='on'] {
+    h1 { background-image: linear-gradient(90deg, #e0318c, #a63fe0, #3f7fe0, #a63fe0, #e0318c); background-size: 200% 100%; animation: princess-flow 9s linear infinite; }
+    .scene > b:nth-of-type(2) { animation: princess-drift 90s linear infinite; }
+    .scene > b:nth-of-type(3) { animation: princess-bob 5s ease-in-out infinite; }
+    .scene > i { animation: princess-twinkle calc(2.5s + var(--r) * 3s) ease-in-out calc(var(--r) * -5s) infinite; }
+    .scene > i:nth-of-type(4n) { animation: princess-float calc(14s + var(--r) * 10s) linear calc(var(--r) * -20s) infinite; }
+    :is(button, a):not(:disabled):active { transform: scale(0.96); }
+    @media (hover: hover) {
+        :is(button, a).bg-primary:not([role='switch'], :disabled):hover { transform: scale(1.03) rotate(-0.6deg); filter: saturate(1.2) brightness(1.06); }
+        a:hover [data-slot='icon-tile'] { animation: princess-wiggle 500ms ease-in-out; }
+    }
+}
+
+@keyframes princess-flow { to { background-position: -200% 0; } }
+@keyframes princess-drift { to { transform: translateX(-900px); } }
+@keyframes princess-bob { 50% { transform: translateY(-9px) rotate(-2deg); } }
+@keyframes princess-twinkle { 0%, 100% { transform: scale(0.35) rotate(0); opacity: 0.25; } 50% { transform: scale(1) rotate(45deg); opacity: 1; } }
+@keyframes princess-float { from { transform: translateY(60vh); opacity: 0; } 15%, 80% { opacity: 0.8; } to { transform: translate(40px, -90vh); opacity: 0; } }
+@keyframes princess-wiggle { 25% { transform: rotate(-14deg) scale(1.12); } 75% { transform: rotate(14deg) scale(1.12); } }

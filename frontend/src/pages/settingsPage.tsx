@@ -5,6 +5,7 @@ import {
     IconDownload,
     IconFingerprint,
     IconListSearch,
+    IconPalette,
     IconRefresh,
     IconRestore,
     IconShieldLock,
@@ -17,6 +18,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { usePanelSettings, useStatus, useUpdate } from '@/hooks/usePanelData'
 import { intervalLabel } from '@/components/settingsSheets'
 import { useSetupState } from '@/pages/welcomePage'
+import { useLook } from '@/lib/theme'
 
 const icon = (color: string, Glyph: typeof IconCpu) => (
     <IconTile color={color}>
@@ -24,13 +26,14 @@ const icon = (color: string, Glyph: typeof IconCpu) => (
     </IconTile>
 )
 
-// Six sections, each named for what the owner wants to do there.
+// The sections, each named for what the owner wants to do there.
 export function SettingsPage() {
     const { logout } = useAuth()
     const status = useStatus().data
     const update = useUpdate().data
     const settings = usePanelSettings().data
     const setup = useSetupState().data
+    const { theme } = useLook()
     const mihomo = status?.core === 'mihomo'
     const core = mihomo ? 'Mihomo' : status?.core === 'xray' ? 'Xray' : status?.core
 
@@ -48,6 +51,7 @@ export function SettingsPage() {
                             to='/settings/automation' />
                         <Row icon={icon('#0a84ff', IconListSearch)} label='Журнал' hint='Сколько соединений помнить и где хранить' to='/journal?settings=1' />
                         <Row icon={icon('#ff9500', IconBell)} label='Уведомления' hint='Какие события присылать на это устройство' to='/settings/notifications' />
+                        <Row icon={icon('#ff375f', IconPalette)} label='Оформление' hint={'Тема: ' + theme.name.toLowerCase()} to='/settings/appearance' />
                         <Row icon={icon('#5856d6', IconFingerprint)} label='Вход и безопасность' hint='Пароль, код, запасные коды, ключ доступа, адрес панели' to='/settings/security' />
                         <Row icon={icon('#6366f1', IconCpu)} label='Роутер и XKeen' hint={[core, status?.mode].filter(Boolean).join(' · ') || 'Компоненты, списки адресов, DNS'} to='/settings/components' />
                         <Row icon={icon('#64d2ff', IconArrowsExchange)} label='Перенос настроек' hint='Сохранить в файл или загрузить из файла' to='/settings/transfer' />

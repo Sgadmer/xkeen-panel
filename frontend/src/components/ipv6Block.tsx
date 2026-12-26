@@ -7,7 +7,7 @@ type View = { mode: Mode; router_active: boolean; router_error?: string }
 
 const key = ['ipv6-block']
 const path = '/api/ipv6-block'
-const field = 'w-full rounded-xl border border-white/10 bg-fill px-3 py-2 text-[16px] outline-none focus:border-tint disabled:opacity-50'
+const field = 'w-full rounded-xl border border-ink/10 bg-fill px-3 py-2 text-[16px] outline-none focus:border-tint disabled:opacity-50'
 
 const options: { value: Mode; label: string; hint: string }[] = [
     { value: 'policy', label: 'Для устройств через VPN и прокси',

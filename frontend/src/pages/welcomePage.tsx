@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -13,6 +13,7 @@ import {
 import { DeviceGroups, NewDevicesGroup } from '@/components/deviceList'
 import { Group, Row, Switch } from '@/components/ios'
 import { Logo } from '@/components/logo'
+import { PageBackdrop } from '@/components/pageBackdrop'
 import { ServerSourceForm } from '@/components/serverSourceForm'
 import { RoutingModeForm } from '@/pages/routingModePage'
 import { useDevices, useStatus } from '@/hooks/usePanelData'
@@ -86,7 +87,7 @@ export function WelcomePage() {
 
     return (
         <div className='flex min-h-dvh flex-col'>
-            <div aria-hidden className='bg-page fixed inset-0 -z-10' />
+            <PageBackdrop className='-z-10' />
 
             <header className='mx-auto flex w-full max-w-lg items-center justify-between px-5 pt-[max(16px,env(safe-area-inset-top))]'>
                 <div className='flex items-center gap-2'>
@@ -114,7 +115,7 @@ export function WelcomePage() {
                             key={id}
                             className={cn(
                                 'h-1 flex-1 rounded-full transition-colors duration-300',
-                                i <= index ? 'bg-primary' : 'bg-white/12',
+                                i <= index ? 'bg-primary' : 'bg-ink/12',
                             )}
                         />
                     ))}
@@ -179,8 +180,9 @@ function StepHeader({
     return (
         <div className='mb-6 flex flex-col items-center text-center'>
             <span
-                className='mb-4 flex size-16 items-center justify-center rounded-[18px] text-white'
-                style={{ background: color }}
+                data-slot='icon-tile'
+                className='mb-4 flex size-16 items-center justify-center rounded-[18px] bg-(--tile) text-white'
+                style={{ '--tile': color } as CSSProperties}
             >
                 {icon}
             </span>

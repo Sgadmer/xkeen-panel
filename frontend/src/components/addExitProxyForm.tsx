@@ -5,7 +5,7 @@ import { api } from '@/lib/api'
 import { importExitProxy } from '@/lib/importExitProxy'
 
 const empty = { protocol: 'socks5' as ProxyProtocol, host: '', port: '', username: '', password: '' }
-const inputStyle = 'mt-1.5 block min-h-11 w-full rounded-xl border border-white/10 bg-fill px-3 text-[16px] text-foreground focus:border-tint focus:outline-none'
+const inputStyle = 'mt-1.5 block min-h-11 w-full rounded-xl border border-ink/10 bg-fill px-3 text-[16px] text-foreground focus:border-tint focus:outline-none'
 
 export function AddExitProxyForm({ disabled, saving, onSaving, onAdded }: {
     disabled: boolean

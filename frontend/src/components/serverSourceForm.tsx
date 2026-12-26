@@ -40,12 +40,12 @@ export function ServerSourceForm({ onApplied }: { onApplied: (result: Subscripti
     return <form onSubmit={submit} className='flex flex-col gap-4 py-4'>
         <div className='grid grid-cols-3 gap-1 rounded-xl bg-fill p-1' aria-label='Источник серверов'>
             {(Object.keys(labels) as SourceKind[]).map(id => <button key={id} type='button' disabled={busy} onClick={() => changeKind(id)} aria-pressed={kind === id}
-                className={`min-h-11 cursor-pointer rounded-lg px-2 text-[14px] ${kind === id ? 'bg-white/15 text-foreground' : 'text-muted-foreground'}`}>{labels[id]}</button>)}
+                className={`min-h-11 cursor-pointer rounded-lg px-2 text-[14px] ${kind === id ? 'bg-ink/15 text-foreground' : 'text-muted-foreground'}`}>{labels[id]}</button>)}
         </div>
         <label className='flex flex-col gap-1.5 text-[15px] font-medium'>
             Название источника
             <input value={name} onChange={event => setName(event.target.value)} disabled={busy} required maxLength={80}
-                placeholder='Например, основной провайдер' className='min-h-11 w-full rounded-xl border border-white/10 bg-fill px-3 text-[16px] outline-none focus:border-tint' />
+                placeholder='Например, основной провайдер' className='min-h-11 w-full rounded-xl border border-ink/10 bg-fill px-3 text-[16px] outline-none focus:border-tint' />
         </label>
         <p className='text-[14px] leading-snug text-muted-foreground'>
             {kind === 'subscription' ? 'Ссылка https:// от VPN-провайдера или уже настроенного сервера. Список будет обновляться автоматически.'
@@ -65,7 +65,7 @@ export function ServerSourceForm({ onApplied }: { onApplied: (result: Subscripti
             <label htmlFor='server-source-value' className='text-[15px] font-medium'>{kind === 'subscription' ? 'Ссылка на подписку' : 'Ссылка подключения'}</label>
             <input id='server-source-value' type='password' autoComplete='off' autoCapitalize='none' spellCheck={false} disabled={busy} value={value} onChange={event => setValue(event.target.value)}
                 placeholder={kind === 'subscription' ? 'https://…' : 'vless://…'} maxLength={kind === 'subscription' ? 8192 : 65536}
-                className='min-h-11 w-full rounded-xl border border-white/10 bg-fill px-3 text-[16px] outline-none focus:border-tint' />
+                className='min-h-11 w-full rounded-xl border border-ink/10 bg-fill px-3 text-[16px] outline-none focus:border-tint' />
         </>}
         {error && <p role='alert' className='text-[14px] text-destructive'>{error}</p>}
         {warnings.length > 0 && <p role='status' className='text-[14px] text-muted-foreground'>{warnings.join(' ')}</p>}

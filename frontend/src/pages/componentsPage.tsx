@@ -30,7 +30,7 @@ interface Preview {
 interface SettingIntent { setting: Setting; desired: boolean; sequence: number }
 interface PendingSetting { setting: Setting; current: boolean; desired: boolean; job: Job }
 
-const field = 'min-h-11 w-full rounded-xl border border-white/10 bg-fill px-3 py-2 text-[16px] outline-none focus:border-tint disabled:opacity-50'
+const field = 'min-h-11 w-full rounded-xl border border-ink/10 bg-fill px-3 py-2 text-[16px] outline-none focus:border-tint disabled:opacity-50'
 const button = 'min-h-11 cursor-pointer rounded-xl bg-primary px-4 text-[15px] font-semibold text-primary-foreground disabled:cursor-default disabled:opacity-50'
 const phases: Record<string, string> = {
     queued: 'Операция в очереди', download: 'Загружаем и проверяем файлы', validate: 'Проверяем совместимость',
@@ -169,7 +169,7 @@ export function ComponentsPage() {
             {state.supported && geo && <Group title='Источники геобаз' footer='GeoIPSET исключает российские IP из VPN до проверки доменных правил Xray.'>
                 {state.sources.map(source => <label key={source.id} className='flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2'>
                     <span><span className='text-[15px]'>{source.kind} · {source.name}</span><span className='block text-[12px] text-muted-foreground'>{source.repository}</span></span>
-                    <input type='checkbox' checked={geo.sources.includes(source.id)} disabled={disabled} onChange={event => changeGeo({ ...geo, sources: event.target.checked ? [...geo.sources, source.id] : geo.sources.filter(id => id !== source.id) })} className='size-5 shrink-0 accent-violet-500' />
+                    <input type='checkbox' checked={geo.sources.includes(source.id)} disabled={disabled} onChange={event => changeGeo({ ...geo, sources: event.target.checked ? [...geo.sources, source.id] : geo.sources.filter(id => id !== source.id) })} className='size-5 shrink-0 accent-check' />
                 </label>)}
             </Group>}
             {state.supported && geo && <Group title='Обновление выбранных геобаз' footer={`Расписание использует время роутера: ${new Date(state.router_time).toLocaleString('ru-RU')}. При ошибке рабочие базы сохраняются.`}>

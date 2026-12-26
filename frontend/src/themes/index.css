@@ -1,0 +1,16 @@
+/* Themes. Each file sets the names from src/index.css and then draws its own
+   shapes, page scene and motion. Rules here sit outside Tailwind's layers, so
+   they win over the utility classes in the markup.
+   Motion belongs under [data-effects='on']: src/lib/theme.ts turns it off for
+   people who switched it off here or asked their system for less motion. */
+@import './base.css';
+@import './cyberpunk.css';
+@import './steampunk.css';
+@import './steel.css';
+@import './princess.css';
+@import './matte.css';
+@import './glossy.css';
+@import './light.css';
+@import './skyrim.css';
+@import './pixel.css';
+@import './preview.css';

@@ -68,7 +68,7 @@ import type { AutoScope, PoolExitStatus, PoolNode, Server } from '@/types'
 const OTHER = '—'
 
 // One list on a phone, separate cards side by side on a desktop
-const TILE = 'lg:rounded-card lg:bg-card lg:px-4'
+const TILE = 'wide-card lg:rounded-card lg:bg-card lg:px-4'
 
 type CountryGroup = { code: string; list: Server[]; bestLatency: number }
 type CountryOrder = 'name-asc' | 'name-desc' | 'latency'
@@ -290,7 +290,7 @@ export function ServersPage() {
     // Beside the pool list the column is narrow, so the blocks stack there.
     const tiles = (narrow: boolean) => (
         <div className={cn('flex flex-col gap-3 lg:gap-4', !narrow && 'lg:grid lg:grid-cols-2')}>
-        <div className='divide-y divide-white/10 rounded-card bg-card px-4 lg:contents lg:divide-y-0'>
+        <div className='divide-y divide-ink/10 rounded-card bg-card px-4 lg:contents lg:divide-y-0'>
             <div className={TILE}>
                 <Row
                     icon={
@@ -326,7 +326,7 @@ export function ServersPage() {
         </div>
             {hasSubscription && (
                 // Its own card with a brighter edge; stripes drift over it while a check runs.
-                <div className={cn('rounded-card bg-card px-4 ring-1 ring-[#30d158]/70', probing && 'probe-running')}>
+                <div className={cn('rounded-card bg-card px-4 ring-1 ring-success/70', probing && 'probe-running')}>
                     <Row
                         icon={
                             <IconTile color='#30d158'>
@@ -518,7 +518,7 @@ export function ServersPage() {
                             {mihomo && scopes.length > 0 && <div className='py-2'>
                               <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-1'>
                                 <label htmlFor='auto-pool-scope' className='text-[15px] font-medium'>Пул автовыбора</label>
-                                <select id='auto-pool-scope' aria-describedby='auto-pool-scope-hint' className='min-h-10 min-w-0 max-w-full flex-1 rounded-xl border border-white/10 bg-fill px-2 text-[15px] sm:max-w-72'
+                                <select id='auto-pool-scope' aria-describedby='auto-pool-scope-hint' className='min-h-10 min-w-0 max-w-full flex-1 rounded-xl border border-ink/10 bg-fill px-2 text-[15px] sm:max-w-72'
                                     value={setScope.isPending ? setScope.variables : isAuto ? (selectedScope?.id ?? allLocations?.id ?? '') : ''}
                                     disabled={routeBusy || !pool?.api_available}
                                     onChange={e => setScope.mutate(e.target.value)}>
@@ -550,7 +550,7 @@ export function ServersPage() {
                                         </p>
                                     </div>
                                     <input type='number' readOnly disabled aria-label='Серверов в пуле' value={wholePool.member_count}
-                                        className='min-h-10 w-[5rem] rounded-xl border border-white/10 bg-fill px-2 text-center text-[16px] text-foreground tabular-nums opacity-60' />
+                                        className='min-h-10 w-[5rem] rounded-xl border border-ink/10 bg-fill px-2 text-center text-[16px] text-foreground tabular-nums opacity-60' />
                                 </div>
                             )}
                             {mihomo && allLocations?.limit != null && allLocations.eligible_count != null
@@ -665,7 +665,7 @@ export function ServersPage() {
                                 <label className='flex flex-wrap items-center gap-x-3 gap-y-1'>
                                     <span>Порядок стран</span>
                                     <select value={order}
-                                        className='min-h-10 max-w-full rounded-xl border border-white/10 bg-fill px-2'
+                                        className='min-h-10 max-w-full rounded-xl border border-ink/10 bg-fill px-2'
                                         onChange={event => changeView({ country_order: countryOrder(event.target.value) })}>
                                         <option value='name-asc'>По названию (А–Я)</option>
                                         <option value='name-desc'>По названию (Я–А)</option>
@@ -754,7 +754,7 @@ function AllLocationsLimit({ limit, count, eligible, disabled, mutation }: {
                 </div>
                 <div className='flex items-center gap-2'>
                     <input id='all-locations-limit' type='number' inputMode='numeric' min={1} max={256} step={1}
-                        className='min-h-10 w-[5rem] rounded-xl border border-white/10 bg-fill px-2 text-center text-[16px] text-foreground tabular-nums'
+                        className='min-h-10 w-[5rem] rounded-xl border border-ink/10 bg-fill px-2 text-center text-[16px] text-foreground tabular-nums'
                         value={value} disabled={disabled} aria-invalid={!valid}
                         aria-describedby='all-locations-summary all-locations-feedback'
                         onChange={event => { setDraft(event.target.value); mutation.reset() }} />
@@ -945,7 +945,7 @@ function CountryFilter({ groups, value, onChange }: {
             {['all', ...groups.map(group => group.code)].map(code => <button key={code} type='button'
                 aria-pressed={code === value} onClick={() => onChange(code)}
                 className={cn('min-h-9 shrink-0 cursor-pointer select-none rounded-full px-4 text-[15px] tracking-[-0.24px] transition-colors',
-                    code === value ? 'bg-white font-semibold text-black' : 'border border-white/12 bg-white/6 font-medium hover:bg-white/10')}>
+                    code === value ? 'bg-ink font-semibold text-ink-contrast' : 'border border-ink/12 bg-ink/6 font-medium hover:bg-ink/10')}>
                 {code === 'all' ? 'Все' : countryLabel(code) || <span className='inline-flex items-center gap-1'>
                     <IconQuestionMark aria-hidden className='size-4 shrink-0' stroke={2.2} />Без страны
                 </span>}
@@ -1083,7 +1083,7 @@ function SearchField({
                 value={value}
                 onChange={e => onChange(e.target.value)}
                 placeholder='Поиск'
-                className='min-w-0 flex-1 bg-transparent text-[17px] tracking-[-0.43px] outline-none placeholder:text-muted-foreground'
+                className='bare min-w-0 flex-1 bg-transparent text-[17px] tracking-[-0.43px] outline-none placeholder:text-muted-foreground'
             />
         </label>
     )
@@ -1116,7 +1116,7 @@ function ServerCard({ title, titleMuted, chips, source, note, noteTitle, check, 
 
     return (
         <div className={cn('relative grid min-h-[52px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-0.5 py-2.5',
-            highlighted && '-mx-2 my-1 rounded-xl bg-white/[0.05] px-2 ring-[1.5px] ring-[#8b7cff]')}>
+            highlighted && '-mx-2 my-1 rounded-xl bg-ink/[0.05] px-2 ring-[1.5px] ring-highlight')}>
             <button type='button' aria-label={selectLabel} onClick={onSelect} disabled={selectDisabled}
                 className='absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-tint disabled:cursor-default' />
             <div className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1' style={{ gridColumn: 1, gridRow: 1 }}>

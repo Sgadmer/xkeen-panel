@@ -13,7 +13,7 @@ import { countryLabel, locationExcluded, serverCountry, timeAgo } from '@/lib/fo
 import { importWarnings, safeNotice, usageText, usageWarnings } from '@/lib/subscription'
 import type { MultiPool, PoolMember, Server, ServerSource, SubscriptionUpdateResponse } from '@/types'
 
-const field = 'min-h-11 w-full rounded-xl border border-white/10 bg-fill px-3 text-[16px] outline-none focus:border-tint'
+const field = 'min-h-11 w-full rounded-xl border border-ink/10 bg-fill px-3 text-[16px] outline-none focus:border-tint'
 const arrow = <IconChevronRight className='size-4 shrink-0 text-label-tertiary' />
 const kinds = { subscription: 'Подписка', server: 'Ссылка сервера', file: 'Файл' }
 
@@ -272,7 +272,7 @@ function MultiPoolEditor({ pool, sources, active, onBack, onDone, probes }: {
         <Group title='Состав пула'>
             <label className='flex min-h-12 flex-wrap items-center justify-between gap-2 py-2 text-sm'>
                 Способ добавления
-                <select className='min-h-10 max-w-full rounded-xl border border-white/10 bg-fill px-2' disabled={action.isPending}
+                <select className='min-h-10 max-w-full rounded-xl border border-ink/10 bg-fill px-2' disabled={action.isPending}
                     value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
                     <option value='rules'>По странам и подпискам</option>
                     <option value='manual'>Отдельные конфиги</option>
@@ -303,7 +303,7 @@ function MultiPoolEditor({ pool, sources, active, onBack, onDone, probes }: {
                     value={search} onChange={e => setSearch(e.target.value)} />
                 {sourceOptions.length > 1 && <label className='flex min-h-12 flex-wrap items-center justify-between gap-2 text-sm'>
                     Показывать подписку
-                    <select className='min-h-10 max-w-full rounded-xl border border-white/10 bg-fill px-2' value={listValue}
+                    <select className='min-h-10 max-w-full rounded-xl border border-ink/10 bg-fill px-2' value={listValue}
                         onChange={e => setListSource(e.target.value === RULE_SOURCES ? null : e.target.value)}>
                         <option value=''>Все подписки</option>
                         {ruleSources.length > 1 && <option value={RULE_SOURCES}>Выбранные в условиях</option>}
@@ -313,7 +313,7 @@ function MultiPoolEditor({ pool, sources, active, onBack, onDone, probes }: {
                 <Choice checked={selectedOnly} disabled={false} label='Показать только выбранные' onChange={() => setSelectedOnly(!selectedOnly)} />
             </div>
             <ProbeStatus probes={probes} className='py-2' />
-            <div className='max-h-72 overflow-auto overscroll-contain divide-y divide-white/10'>
+            <div className='max-h-72 overflow-auto overscroll-contain divide-y divide-ink/10'>
                 {matches.map(([key, server]) => {
                     const code = serverCountry(server)
                     const selected = selectedKeys.has(key)

@@ -422,7 +422,7 @@ export function ServiceRoutesPage() {
                             {change.isPending && change.variables === 'auto-default' ? 'Применяем…' : 'Применить'}
                         </button>
                     </div>}
-                    <section aria-labelledby='ai-group-title' className='rounded-[28px] border border-tint/30 bg-tint/5 p-3 sm:p-4'>
+                    <section aria-labelledby='ai-group-title' className='rounded-[calc(var(--card-radius)+2px)] border border-tint/30 bg-tint/5 p-3 sm:p-4'>
                         <header className='mb-4 px-1'>
                             <h2 id='ai-group-title' className='flex items-center gap-2 text-lg font-semibold'><IconShield aria-hidden className='size-5 text-tint' /> AI и аналитика</h2>
                             <p className='mt-2 max-w-5xl text-sm leading-relaxed text-foreground/90'>{aiExitCount === aiServiceIds.length
@@ -451,7 +451,7 @@ export function ServiceRoutesPage() {
                             <IconSearch aria-hidden className='size-4 shrink-0 text-muted-foreground' stroke={2.2} />
                             <span className='sr-only'>Найти сервис</span>
                             <input type='search' value={search} onChange={event => setSearch(event.target.value)} placeholder='Найти сервис'
-                                className='min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-muted-foreground' />
+                                className='bare min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-muted-foreground' />
                         </label>}
                         {mihomo && <button type='button' onClick={() => { setNotice(noNotice); setCustom({ name: '', addresses: '' }) }}
                             className='flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-fill px-3 text-[15px] text-tint'>

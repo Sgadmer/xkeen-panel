@@ -186,7 +186,7 @@ export function RouterMetrics({
                             className={
                                 'rounded-lg px-3 py-1 text-xs ' +
                                 (minutes === m
-                                    ? 'bg-tint text-white'
+                                    ? 'bg-tint text-tint-foreground'
                                     : 'text-muted-foreground')
                             }
                         >
@@ -213,7 +213,7 @@ export function RouterMetrics({
                     name='Оперативная память'
                     unit='%'
                     percent
-                    color='#39b99e'
+                    color='var(--series-2)'
                     read={ram}
                     samples={history}
                     minutes={minutes}
@@ -230,7 +230,7 @@ export function RouterMetrics({
                 <Metric
                     name='Температура'
                     unit='°C'
-                    color='#e99a47'
+                    color='var(--series-3)'
                     read={s => s.temperature_c}
                     samples={history}
                     minutes={minutes}

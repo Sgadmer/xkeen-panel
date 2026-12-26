@@ -76,9 +76,9 @@ export function SettingChangeDialog({
                 const bounds = event.currentTarget.getBoundingClientRect()
                 if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onCancel()
             }}
-            className='fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-lg flex-col overflow-hidden rounded-[26px] border border-white/10 bg-card p-0 text-foreground shadow-2xl outline-none [color-scheme:dark] backdrop:bg-black/65 backdrop:backdrop-blur-[2px] open:flex'
+            className='fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-lg flex-col overflow-hidden rounded-card border border-ink/10 bg-card p-0 text-foreground shadow-2xl outline-none backdrop:bg-black/65 backdrop:backdrop-blur-[2px] open:flex'
         >
-            <header className='flex shrink-0 items-start gap-3 border-b border-white/10 px-5 py-4'>
+            <header className='flex shrink-0 items-start gap-3 border-b border-ink/10 px-5 py-4'>
                 <div className='min-w-0 flex-1'>
                     <h2 id={titleId} className='text-[19px] font-semibold'>Изменить параметр XKeen</h2>
                     <p className='mt-1 break-words text-[15px] text-muted-foreground'>{settingName}</p>
@@ -99,7 +99,7 @@ export function SettingChangeDialog({
                 <p className='text-[13px] leading-relaxed text-muted-foreground'>Перед изменением панель сохранит резервную копию.{requiredBytes !== undefined && ` Для копии и восстановления потребуется ${Math.max(1, Math.ceil(requiredBytes / 1048576))} МБ свободного места.`}</p>
                 {error && <div role='alert' className='space-y-2 text-[14px] text-destructive'><p>{error}</p>{!applying && <button type='button' onClick={onRetry} className='min-h-11 cursor-pointer text-tint underline underline-offset-4'>Повторить проверку</button>}</div>}
             </div>
-            <footer className='flex shrink-0 flex-col gap-2 border-t border-white/10 px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-4'>
+            <footer className='flex shrink-0 flex-col gap-2 border-t border-ink/10 px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-4'>
                 <button type='button' disabled={!ready || loading || applying} onClick={onConfirm} className='min-h-11 cursor-pointer rounded-xl bg-primary px-4 py-3 text-[15px] font-semibold leading-snug text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tint disabled:cursor-default disabled:opacity-50'>{applying ? 'Применяем…' : action}</button>
                 <button ref={cancelButton} type='button' disabled={applying} onClick={onCancel} className='min-h-11 cursor-pointer rounded-xl px-4 text-[15px] text-tint focus-visible:outline-2 focus-visible:outline-tint disabled:opacity-50'>Отменить</button>
             </footer>

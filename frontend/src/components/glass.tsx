@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from 'react'
 import { useGlass } from '@/hooks/useGlass'
+import { useLook } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 const CHANNELS = [
@@ -19,7 +20,7 @@ export function Glass({
     strength?: number
 }) {
     const ref = useRef<HTMLDivElement>(null)
-    const lens = useGlass(ref)
+    const lens = useGlass(ref, !!useLook().theme.lens)
 
     return (
         <div

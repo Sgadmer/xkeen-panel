@@ -26,7 +26,7 @@ export function ProxyDevices({ card, cards, exits, devices, disabled }: Props) {
     const own = exits.filter(e => e.proxy_id === card.id)
     const moved = exits.filter(e => e.proxy_id !== card.id).length
     const nameOf = (mac: string) => devices.find(d => keyOf(d) === mac)?.name ?? mac
-    return <section aria-label='Устройства с этим прокси' className='space-y-2 rounded-xl border border-white/10 px-3 py-2.5'>
+    return <section aria-label='Устройства с этим прокси' className='space-y-2 rounded-xl border border-ink/10 px-3 py-2.5'>
         <h4 className='flex items-center gap-1.5 font-medium'><IconDevices aria-hidden className='size-4 text-muted-foreground' />Устройства</h4>
         {card.active && <p>{moved ? `Все, кроме ${moved} ${plural(moved, 'устройства', 'устройств', 'устройств')} с другим прокси` : 'Все устройства, по умолчанию'}</p>}
         {!card.active && own.length === 0 && <p className='text-[13px] text-muted-foreground'>{common ? 'Не назначены: используют выбранный прокси.' : 'Не назначены.'}</p>}
@@ -83,7 +83,7 @@ function DevicePicker({ card, cards, exits, devices, disabled, onClose }: Props 
     return <Dialog.Root open onOpenChange={next => { if (!next && !busy) onClose() }}>
         <Dialog.Portal>
             <Dialog.Backdrop className='fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]' />
-            <Dialog.Popup className='fixed inset-x-3 top-1/2 z-50 flex max-h-[90dvh] -translate-y-1/2 flex-col overflow-hidden rounded-[26px] border bg-popover text-popover-foreground shadow-2xl outline-none sm:inset-x-auto sm:left-1/2 sm:w-[min(30rem,calc(100vw-2rem))] sm:-translate-x-1/2'>
+            <Dialog.Popup className='fixed inset-x-3 top-1/2 z-50 flex max-h-[90dvh] -translate-y-1/2 flex-col overflow-hidden rounded-card border bg-popover text-popover-foreground shadow-2xl outline-none sm:inset-x-auto sm:left-1/2 sm:w-[min(30rem,calc(100vw-2rem))] sm:-translate-x-1/2'>
                 <header className='flex shrink-0 items-start gap-3 border-b px-4 py-3'>
                     <div className='min-w-0 flex-1'>
                         <Dialog.Title className='font-semibold'>Устройства с этим прокси</Dialog.Title>
@@ -99,7 +99,7 @@ function DevicePicker({ card, cards, exits, devices, disabled, onClose }: Props 
                         const off = !device.vpn && !picked.has(mac) || fixed
                         const note = hint(device)
                         return <label key={mac} className={'flex min-h-11 items-center gap-3 rounded-xl px-2 py-1.5 ' + (off ? 'opacity-50' : 'cursor-pointer hover:bg-fill')}>
-                            <input type='checkbox' checked={picked.has(mac)} disabled={off} onChange={() => toggle(mac)} className='size-5 shrink-0 accent-indigo-500' />
+                            <input type='checkbox' checked={picked.has(mac)} disabled={off} onChange={() => toggle(mac)} className='size-5 shrink-0 accent-check' />
                             <span className='min-w-0 flex-1'>
                                 <span className='block [overflow-wrap:anywhere]'>{device.name}</span>
                                 {(note || !device.active) && <span className='block text-xs text-muted-foreground'>{[note, !device.active && 'не в сети'].filter(Boolean).join(' · ')}</span>}

@@ -10,7 +10,7 @@ export type CustomDraft = { id?: string; name: string; addresses: string }
 
 type Saved = { services: { id: string; name: string; addresses: string[] }[]; limit: number }
 
-const field = 'mt-1.5 w-full rounded-xl border border-white/10 bg-fill px-3 py-2 text-[16px] outline-none focus:border-tint disabled:opacity-50'
+const field = 'mt-1.5 w-full rounded-xl border border-ink/10 bg-fill px-3 py-2 text-[16px] outline-none focus:border-tint disabled:opacity-50'
 
 // What the card shows as its domains, turned back into lines for editing.
 export function customDraft(service: { id: string; name: string; domains?: string[]; networks?: string[] }): CustomDraft {

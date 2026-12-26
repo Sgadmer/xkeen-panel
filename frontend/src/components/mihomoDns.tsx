@@ -24,7 +24,7 @@ type Wanted = { mode: 'router' | 'secure'; preset?: string; servers?: string[] }
 const key = ['mihomo-dns']
 const path = '/api/dns'
 const CUSTOM = 'custom'
-const field = 'w-full rounded-xl border border-white/10 bg-fill px-3 py-2 text-[16px] outline-none focus:border-tint disabled:opacity-50'
+const field = 'w-full rounded-xl border border-ink/10 bg-fill px-3 py-2 text-[16px] outline-none focus:border-tint disabled:opacity-50'
 
 // Whom the core itself asks for addresses. The devices of the home network
 // keep asking the router either way.
@@ -112,16 +112,16 @@ export function MihomoDns() {
     }
 
     return <>{lan}{fast}{journal}<Group title='DNS ядра Mihomo' footer='Эта настройка определяет, как само ядро находит серверы профиля и сайты. DNS устройств домашней сети настраивается отдельно.'>
-        <fieldset disabled={save.isPending} className='divide-y divide-white/10' aria-label='DNS ядра'>
+        <fieldset disabled={save.isPending} className='divide-y divide-ink/10' aria-label='DNS ядра'>
             <label className='flex min-h-16 cursor-pointer items-center gap-3 py-3'>
-                <input type='radio' name='core-dns' checked={!secure} onChange={() => setSecure(false)} className='size-5 shrink-0 accent-indigo-500' />
+                <input type='radio' name='core-dns' checked={!secure} onChange={() => setSecure(false)} className='size-5 shrink-0 accent-check' />
                 <span className='min-w-0 flex-1'>
                     <span className='flex flex-wrap items-center gap-x-2 gap-y-1 text-[17px]'>Как у роутера <span className='rounded-full bg-tint/10 px-2 py-0.5 text-xs font-medium text-tint'>Рекомендуется</span></span>
                     <span className='mt-1 block text-[13px] text-muted-foreground'>Ядро спрашивает адреса у роутера, как любая программа на нём.</span>
                 </span>
             </label>
             <label className='flex min-h-16 cursor-pointer items-center gap-3 py-3'>
-                <input type='radio' name='core-dns' checked={secure} onChange={() => setSecure(true)} className='size-5 shrink-0 accent-indigo-500' />
+                <input type='radio' name='core-dns' checked={secure} onChange={() => setSecure(true)} className='size-5 shrink-0 accent-check' />
                 <span className='min-w-0 flex-1'>
                     <span className='block text-[17px]'>Зашифрованный DNS</span>
                     <span className='mt-1 block text-[13px] text-muted-foreground'>Ядро спрашивает выбранную службу по зашифрованному каналу, минуя DNS провайдера.</span>

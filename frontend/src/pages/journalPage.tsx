@@ -243,7 +243,7 @@ export function JournalPage() {
                 onClick={() => { setCapture(null); update({ ...defaultFilters, ...preset, device: preset.device ?? '', service: preset.service ?? '', kind: preset.kind ?? '', search: preset.search ?? '' }) }}
                 className={'min-h-10 shrink-0 cursor-pointer rounded-full px-4 text-[15px] ' + (preset.id === activePreset?.id ? 'bg-primary font-semibold text-primary-foreground' : 'bg-card')}>{preset.name}</button>)}
             {!activePreset && (filtered || filters.view === 'sites' || filters.source !== defaultFilters.source) && <button type='button' onClick={() => { savePresets.reset(); setPresetSheet('save') }}
-                className='flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-dashed border-white/20 px-4 text-[15px] text-tint'><IconBookmark aria-hidden className='size-4' />Сохранить как шаблон</button>}
+                className='flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-dashed border-ink/20 px-4 text-[15px] text-tint'><IconBookmark aria-hidden className='size-4' />Сохранить как шаблон</button>}
             {(presets.data?.length ?? 0) > 0 && <button type='button' onClick={() => { savePresets.reset(); setPresetSheet('manage') }} className='min-h-10 shrink-0 cursor-pointer px-2 text-[15px] text-muted-foreground'>Изменить</button>}
         </div>
 
@@ -350,7 +350,7 @@ export function JournalPage() {
                         onBlur={event => { const name = event.target.value.trim(); if (name && name !== preset.name) savePresets.mutate((presets.data ?? []).map(item => item.id === preset.id ? { ...item, name } : item)) }} />
                     <button type='button' aria-label={'Удалить шаблон ' + preset.name} disabled={savePresets.isPending}
                         onClick={() => savePresets.mutate((presets.data ?? []).filter(item => item.id !== preset.id))}
-                        className='flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-destructive hover:bg-white/6 disabled:opacity-50'><IconTrash aria-hidden className='size-5' /></button>
+                        className='flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-destructive hover:bg-ink/6 disabled:opacity-50'><IconTrash aria-hidden className='size-5' /></button>
                 </div>)}
                 {(presets.data?.length ?? 0) === 0 && <Row label='Шаблонов пока нет' />}
             </Group>
@@ -366,7 +366,7 @@ function SiteRow({ site, service, onOpen }: { site: JournalSite; service?: strin
         site.blocked > 0 && { label: 'Блокировка ' + count.format(site.blocked), className: 'bg-warning/10 text-warning' },
         site.errors > 0 && { label: 'Ошибки ' + count.format(site.errors), className: 'bg-destructive/10 text-destructive' },
     ].filter(Boolean) as { label: string; className: string }[]
-    return <button type='button' onClick={onOpen} title='Показать записи этого адреса' className='flex w-full min-w-0 cursor-pointer items-center gap-3 border-b border-white/10 py-2 text-left last:border-b-0'>
+    return <button type='button' onClick={onOpen} title='Показать записи этого адреса' className='flex w-full min-w-0 cursor-pointer items-center gap-3 border-b border-ink/10 py-2 text-left last:border-b-0'>
         {site.service_id ? <ServiceLogo id={site.service_id} className='size-5 shrink-0' /> : <IconWorld aria-hidden className='size-5 shrink-0 text-muted-foreground' />}
         <span className='min-w-0 flex-1'>
             <span className='block truncate text-[14px] font-semibold'>{site.host}</span>

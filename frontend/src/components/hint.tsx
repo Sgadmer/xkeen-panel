@@ -59,7 +59,7 @@ export function Hint({ label, content, children, round = true, className }: {
             </button>
             {open && (
                 <span role='tooltip'
-                    className={cn('absolute bottom-full z-30 mb-1.5 w-max max-w-[15rem] rounded-lg border border-white/10 bg-popover px-2.5 py-1.5 text-left text-[13px] font-normal leading-snug tracking-normal text-popover-foreground shadow-lg',
+                    className={cn('absolute bottom-full z-30 mb-1.5 w-max max-w-[15rem] rounded-lg border border-ink/10 bg-popover px-2.5 py-1.5 text-left text-[13px] font-normal leading-snug tracking-normal text-popover-foreground shadow-lg',
                         align === 'center' && 'left-1/2 -translate-x-1/2',
                         align === 'left' && 'left-0',
                         align === 'right' && 'right-0')}>

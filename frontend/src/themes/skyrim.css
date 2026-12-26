@@ -1,0 +1,86 @@
+[data-theme='skyrim'] {
+    color-scheme: dark;
+    --font-text: 'XKP Forum', Georgia, serif;
+    --background: #0b0e12; --foreground: #ece8dc;
+    --card: #0e1217; --card-foreground: #ece8dc;
+    --popover: #131920; --popover-foreground: #ece8dc;
+    --primary: #d9d3c1; --primary-foreground: #12161b;
+    --secondary: #252d36; --secondary-foreground: #ece8dc;
+    --muted: #20272f; --muted-foreground: #b0b1a8;
+    --accent: #d9d3c1; --accent-foreground: #ece8dc;
+    --destructive: #ea8571; --border: rgb(217 211 193 / 0.26);
+    --input: rgb(217 211 193 / 0.18); --ring: #a9cfe3;
+    --tint: #a9cfe3; --success: #98cd93; --warning: #e0b468;
+    --fill: rgb(217 211 193 / 0.09); --label-tertiary: rgb(176 177 168 / 0.82);
+    --ink: #dcd6c4; --ink-contrast: #12161b; --sheet: #0f1419;
+    --selected: #d9d3c1; --selected-foreground: #12161b; --tint-foreground: #0b0e12;
+    --track: #1b222a; --check: #a9cfe3; --highlight: #a9cfe3; --logo: #d9d3c1;
+    --series-2: #98cd93; --series-3: #ea8571; --signal-mid: #e0b468;
+    --radius: 0px; --card-radius: 0px; --panel-radius: 0px;
+}
+
+html[data-theme='skyrim'] {
+    body { font-size: 1.04em; }
+    h1 { text-transform: uppercase; letter-spacing: 0.12em; font-weight: 400; text-shadow: 0 0 18px rgb(169 207 227 / 0.35); }
+    h1::after { content: ''; display: block; height: 16px; margin-top: 4px; background: url('./art/nord-line.svg') left / 240px 16px no-repeat; }
+    .flex > h1::after { display: none; }
+    :is(h2, h3, strong, .font-semibold, .font-bold) { font-weight: 400; letter-spacing: 0.03em; }
+    h2.uppercase { letter-spacing: 0.14em; }
+    .rounded-full:not(.size-1\.5, .size-2, .size-2\.5), .rounded-xl, .rounded-lg, .rounded-2xl, .rounded-\[10px\] { border-radius: 0; }
+
+    :is(.rounded-card, .wide-card, [data-slot='card']) {
+        border: 6px solid transparent;
+        border-image: url('./art/nord-card.svg') 24 fill / 24px stretch;
+        background: none;
+        box-shadow: none;
+    }
+    .glass { border: 6px solid transparent; border-image: url('./art/nord-card.svg') 24 fill / 24px stretch; backdrop-filter: none; }
+    .glass-tint { background: none; box-shadow: none; }
+    button.glass { border: 1px solid var(--ink); border-image: none; background: #0e1217; }
+    :is([role='dialog'], [role='alertdialog'], dialog) { border: 7px solid transparent; border-image: url('./art/nord-dialog.svg') 24 fill / 24px stretch; background: none; box-shadow: 0 0 80px #000; }
+
+    /* Buttons are lines of light rather than filled slabs. */
+    :is(button, a).bg-primary:not([role='switch']) {
+        border: 1px solid #d9d3c1;
+        background: linear-gradient(90deg, transparent, rgb(217 211 193 / 0.2) 30% 70%, transparent), #141a21;
+        color: #f4f0e4;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        box-shadow: inset 0 0 0 3px #141a21, inset 0 0 0 4px rgb(217 211 193 / 0.35);
+    }
+    :is(button, a).bg-fill { border: 1px solid rgb(217 211 193 / 0.3); }
+    :is(input:not([type='checkbox'], [type='radio'], .bare), textarea:not(.bare), select) { background-color: #0a0d11; border: 1px solid rgb(217 211 193 / 0.4); }
+
+    [data-slot='icon-tile'] { border-radius: 0; background: #151b22; color: color-mix(in srgb, var(--tile) 45%, #ece8dc); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tile) 45%, #6b6f6c); clip-path: polygon(25% 0, 75% 0, 100% 25%, 100% 75%, 75% 100%, 25% 100%, 0 75%, 0 25%); }
+    /* A bar with a diamond that slides along it. */
+    [role='switch'] { height: 14px; border-radius: 0; border: 1px solid rgb(217 211 193 / 0.55); background: #0a0d11; margin-block: 8px; overflow: visible; }
+    [role='switch'][aria-checked='true'] { background: linear-gradient(90deg, #1f3f52, #7db8d6); }
+    [role='switch'] > span { width: 18px; height: 18px; border-radius: 0; transform: rotate(45deg); background: #d9d3c1; box-shadow: 0 0 0 2px #0e1217, 0 0 0 3px #d9d3c1; margin-inline: 4px; }
+    [role='switch'].h-5 > span { width: 12px; height: 12px; }
+    [data-slot='nav-pill'] { background: linear-gradient(90deg, transparent, rgb(169 207 227 / 0.2) 25% 75%, transparent); border-block: 1px solid rgb(217 211 193 / 0.4); }
+    .bg-page { background: linear-gradient(180deg, #0a1118, #111c26 55%, #1a2833); }
+    .scene > b { display: block; }
+    .scene > b:nth-of-type(1), .scene > b:nth-of-type(2) { inset: -10vh -20vw auto; height: 60vh; opacity: 0.5; background: radial-gradient(60% 46% at 30% 30%, rgb(80 220 170 / 0.42), transparent 70%), radial-gradient(50% 36% at 72% 22%, rgb(90 160 230 / 0.4), transparent 70%); }
+    .scene > b:nth-of-type(2) { background: radial-gradient(46% 40% at 55% 40%, rgb(150 110 220 / 0.32), transparent 70%); }
+    .scene > b:nth-of-type(3) { inset: auto 0 0; height: 44vh; background: url('./art/nord-mountains.svg') bottom / max(100%, 1200px) auto no-repeat; }
+    .scene > b:nth-of-type(4) { width: 270px; height: 24px; left: 50%; margin-left: -135px; bottom: 16px; background-image: url('./art/nord-runes.svg'); opacity: 0.35; }
+}
+
+html[data-theme='skyrim'][data-effects='on'] {
+    .scene > b:nth-of-type(1) { animation: nord-aurora 18s ease-in-out infinite alternate; }
+    .scene > b:nth-of-type(2) { animation: nord-aurora 25s ease-in-out infinite alternate-reverse; }
+    .scene > b:nth-of-type(4) { animation: nord-runes 7s ease-in-out infinite; }
+    .scene > i {
+        display: block; left: var(--x); top: -3vh; width: calc(2px + var(--r) * 3px); aspect-ratio: 1; border-radius: 50%;
+        background: rgb(235 243 250 / 0.8);
+        animation: nord-snow calc(11s + var(--r) * 12s) linear calc(var(--r) * -23s) infinite;
+    }
+    @media (hover: hover) {
+        :is(button, a).bg-primary:not([role='switch'], :disabled):hover { box-shadow: inset 0 0 0 3px #141a21, inset 0 0 0 4px #a9cfe3, 0 0 22px rgb(169 207 227 / 0.45); }
+        a.rounded-card:hover { filter: brightness(1.25) drop-shadow(0 0 12px rgb(169 207 227 / 0.3)); }
+    }
+}
+
+@keyframes nord-aurora { from { transform: translateX(-6vw) skewX(-8deg) scaleY(0.9); opacity: 0.35; } to { transform: translateX(8vw) skewX(10deg) scaleY(1.2); opacity: 0.85; } }
+@keyframes nord-snow { to { transform: translate(calc(6vw - var(--r) * 14vw), 108vh); } }
+@keyframes nord-runes { 50% { opacity: 0.9; } }

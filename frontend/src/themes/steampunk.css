@@ -1,0 +1,104 @@
+[data-theme='steampunk'] {
+    color-scheme: dark;
+    --font-text: Georgia, 'Noto Serif', 'Times New Roman', serif;
+    --font-display: 'XKP Playfair', Georgia, serif;
+    --background: #17100a; --foreground: #f3e3c3;
+    --card: #2a1c11; --card-foreground: #f3e3c3;
+    --popover: #342416; --popover-foreground: #f3e3c3;
+    --primary: #cf9440; --primary-foreground: #1b1006;
+    --secondary: #45301c; --secondary-foreground: #f3e3c3;
+    --muted: #3a2817; --muted-foreground: #c8ad86;
+    --accent: #cf9440; --accent-foreground: #f3e3c3;
+    --destructive: #f0785a; --border: rgb(230 179 92 / 0.3);
+    --input: rgb(230 179 92 / 0.2); --ring: #e6b35c;
+    --tint: #eab765; --success: #8fcfa5; --warning: #f5b04a;
+    --fill: rgb(230 179 92 / 0.13); --label-tertiary: rgb(200 173 134 / 0.8);
+    --ink: #f0cf95; --ink-contrast: #1b1006; --sheet: #20150c;
+    --selected: #cf9440; --selected-foreground: #1b1006; --tint-foreground: #1b1006;
+    --track: #120b05; --check: #cf9440; --highlight: #e6b35c; --logo: #e6b35c;
+    --series-2: #8fcfa5; --series-3: #f0785a; --signal-mid: #f5b04a;
+    --brass: linear-gradient(180deg, #f3d596, #d3a35a 38%, #b98743 62%, #d6a453);
+    --radius: 6px; --card-radius: 10px; --panel-radius: 10px;
+}
+
+html[data-theme='steampunk'] {
+    body { font-feature-settings: 'lnum'; }
+    h1 { letter-spacing: 0.02em; color: #f0cd8a; text-shadow: 0 1px 0 #5a3a15, 0 2px 6px rgb(0 0 0 / 0.6); }
+    h2.uppercase { letter-spacing: 0.08em; }
+    header > .rounded-full { background: #2a1c11; box-shadow: inset 0 0 0 1px #b8863b; }
+
+    :is(.rounded-card, .wide-card, [data-slot='card']) {
+        border: 5px solid transparent;
+        border-image: url('./art/steam-card.svg') 18 fill / 18px stretch;
+        background: none;
+        border-radius: 10px;
+        box-shadow: 0 4px 10px rgb(0 0 0 / 0.45);
+    }
+    .glass {
+        border: 5px solid transparent;
+        border-image: url('./art/steam-dialog.svg') 18 fill / 18px stretch;
+        border-radius: 10px;
+        backdrop-filter: none;
+    }
+    .glass-tint { background: none; box-shadow: none; }
+    button.glass { border: 3px solid #b8863b; border-image: none; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #5a4126, #20150c); color: var(--tint); }
+    :is([role='dialog'], [role='alertdialog'], dialog) {
+        border: 6px solid transparent;
+        border-image: url('./art/steam-dialog.svg') 18 fill / 18px stretch;
+        background: none;
+    }
+
+    :is(button, a).bg-primary:not([role='switch']) {
+        background: var(--brass);
+        border: 1px solid #5a3a15;
+        box-shadow: inset 0 1px 0 rgb(255 240 200 / 0.8), inset 0 -2px 3px rgb(60 35 10 / 0.6), 0 3px 6px rgb(0 0 0 / 0.5);
+        text-shadow: 0 1px 0 rgb(255 235 190 / 0.6);
+        font-weight: 700;
+    }
+    :is(button, a).bg-primary:not([role='switch'], :disabled):active { transform: translateY(1px); box-shadow: inset 0 2px 5px rgb(60 35 10 / 0.8); }
+    :is(button, a).bg-fill { background: linear-gradient(#4a331e, #2f1f12); border: 1px solid #8a5f2a; box-shadow: inset 0 1px 0 rgb(240 205 138 / 0.25); }
+    :is(input:not([type='checkbox'], [type='radio'], .bare), textarea:not(.bare), select) { background-color: #150d06; border: 1px solid #8a5f2a; box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.7); }
+
+    [data-slot='icon-tile'] {
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 28%, color-mix(in srgb, var(--tile) 55%, #fff1d0), color-mix(in srgb, var(--tile) 55%, #2a1c11) 60%, #1a1008);
+        box-shadow: 0 0 0 2px #b8863b, 0 0 0 3px #3d2711;
+    }
+    /* A lever in a slot, with a glass indicator lamp that lights up. */
+    [role='switch'] { background: linear-gradient(#0d0804, #2c1d10); border: 2px solid #8a5f2a; border-radius: 999px; }
+    [role='switch'][aria-checked='true'] { background: linear-gradient(90deg, #ffb84d, #8a4a10); box-shadow: 0 0 12px rgb(255 160 60 / 0.45); }
+    [role='switch'] > span { background: radial-gradient(circle at 35% 28%, #fff0c8, #d9a85a 40%, #7a5420 80%); width: 23px; height: 23px; box-shadow: 0 1px 4px rgb(0 0 0 / 0.7); }
+    [role='switch'].h-5 > span { width: 16px; height: 16px; }
+    [data-slot='nav-pill'] { background: linear-gradient(#5a3f22, #38260f); box-shadow: inset 0 0 0 1px #b8863b; }
+    .bg-page {
+        background:
+            radial-gradient(90% 60% at 50% 0%, rgb(207 148 64 / 0.24), transparent 70%),
+            radial-gradient(100% 80% at 50% 50%, transparent 55%, rgb(0 0 0 / 0.55)),
+            url('./art/grain.svg'),
+            var(--background);
+    }
+    .scene > b { display: block; }
+    .scene > b:nth-of-type(1) { width: 300px; height: 300px; right: -90px; top: -80px; background-image: url('./art/gear-large.svg'); opacity: 0.75; }
+    .scene > b:nth-of-type(2) { width: 200px; height: 200px; right: 172px; top: -118px; background-image: url('./art/gear-medium.svg'); opacity: 0.65; }
+    .scene > b:nth-of-type(3) { width: 300px; height: 300px; left: -120px; bottom: -110px; background-image: url('./art/gear-large.svg'); opacity: 0.6; }
+    .scene > b:nth-of-type(4) { width: 120px; height: 120px; left: 166px; bottom: -26px; background-image: url('./art/gear-small.svg'); opacity: 0.75; }
+}
+
+html[data-theme='steampunk'][data-effects='on'] {
+    .scene > b { animation: steam-turn 60s linear infinite; }
+    .scene > b:nth-of-type(2) { animation: steam-turn 42s linear infinite reverse; }
+    .scene > b:nth-of-type(4) { animation: steam-turn 30s linear infinite reverse; }
+    .scene > i {
+        display: block; left: var(--x); bottom: -160px; width: 160px; height: 160px; border-radius: 50%;
+        background: radial-gradient(circle, rgb(240 225 200 / 0.13), transparent 65%);
+        animation: steam-puff calc(14s + var(--r) * 10s) ease-out calc(var(--r) * -22s) infinite;
+    }
+    .animate-spin { animation-timing-function: steps(12); }
+    @media (hover: hover) {
+        :is(button, a).bg-primary:not([role='switch'], :disabled):hover { filter: brightness(1.12); }
+        a:hover [data-slot='icon-tile'] { transform: rotate(60deg); transition: transform 500ms cubic-bezier(0.3, 1.6, 0.6, 1); }
+    }
+}
+
+@keyframes steam-turn { to { transform: rotate(360deg); } }
+@keyframes steam-puff { 0% { transform: translateY(0) scale(0.5); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(60px, -110vh) scale(2.4); opacity: 0; } }

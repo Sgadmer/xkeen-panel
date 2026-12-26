@@ -41,7 +41,7 @@ export function ProbeButton({ label, disabled, measuring, onClick }: {
 }) {
     return <button type='button' aria-label={label} title={label} aria-busy={measuring}
         disabled={disabled} onClick={onClick}
-        className={cn('pointer-events-auto relative z-10 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-tint hover:bg-white/8 focus-visible:outline-2 focus-visible:outline-tint disabled:cursor-default',
+        className={cn('pointer-events-auto relative z-10 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-tint hover:bg-ink/8 focus-visible:outline-2 focus-visible:outline-tint disabled:cursor-default',
             !measuring && 'disabled:opacity-45')}>
         {measuring ? <SignalBars /> : <IconGauge aria-hidden className='size-[23px]' />}
     </button>

@@ -52,7 +52,7 @@ const bad = (check: Check) => check.state === 'bad' ? check.reason : undefined
 // route, the server in front of the proxy, and the proxy itself.
 export function ConnectionRows({ overview, route }: { overview: Overview; route: string }) {
     const { main, proxy_server: server, proxy } = overview
-    return <div className='divide-y divide-white/10'>
+    return <div className='divide-y divide-ink/10'>
         {main && <Line title='Основной сервер' to='/servers' name={nameOf(main)}
             hint={[route, main.source && 'подписка ' + main.source].filter(Boolean).join(' · ')}
             side={<Result check={main.check} />} problem={bad(main.check)} />}

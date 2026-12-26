@@ -35,7 +35,7 @@ export function DnsJournal() {
             <div className='py-3'>
                 <input aria-label='Фильтр по имени' value={filter} onChange={event => setFilter(event.target.value)} placeholder='Фильтр по имени, например claude'
                     autoCapitalize='none' spellCheck={false}
-                    className='w-full rounded-xl border border-white/10 bg-fill px-3 py-2 text-[16px] outline-none focus:border-tint' />
+                    className='w-full rounded-xl border border-ink/10 bg-fill px-3 py-2 text-[16px] outline-none focus:border-tint' />
             </div>
             <Row label='Только ошибки' hint='Последние 200 неудачных вопросов хранятся отдельно и не вытесняются обычными.'
                 trailing={<Switch label='Показать только ошибки DNS' checked={failed} onChange={setFailed} />} />
@@ -43,7 +43,7 @@ export function DnsJournal() {
             {query.error && <Row label='Не удалось прочитать журнал' hint={query.error.message} />}
             {query.data && !query.data.listening && <Row label='Служба DNS домашней сети не запущена' />}
             {query.data && entries.length === 0 && <Row label={needle ? 'Нет совпадений' : failed ? 'Ошибок не было' : 'Пока пусто'} />}
-            {entries.length > 0 && <ul className='divide-y divide-white/10'>
+            {entries.length > 0 && <ul className='divide-y divide-ink/10'>
                 {entries.map((e, i) => <li key={i} className='py-2 text-[13px]'>
                     <div className='flex items-baseline justify-between gap-2'>
                         <span className='min-w-0 break-all font-mono text-[14px]'>{e.name} <span className='text-muted-foreground'>{e.type}</span></span>

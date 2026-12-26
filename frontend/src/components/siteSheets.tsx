@@ -85,7 +85,7 @@ export function AddSiteSheet({
                     autoCapitalize='none'
                     autoCorrect='off'
                     spellCheck={false}
-                    className='block w-full resize-none bg-transparent py-3 text-[17px] tracking-[-0.43px] outline-none placeholder:text-label-tertiary'
+                    className='bare block w-full resize-none bg-transparent py-3 text-[17px] tracking-[-0.43px] outline-none placeholder:text-label-tertiary'
                 />
             </Group>
 
@@ -105,7 +105,7 @@ export function AddSiteSheet({
                     value={checkURL}
                     onChange={e => setCheckURL(e.target.value)}
                     placeholder={`https://${firstDomain(domains) || 'example.com'}/`}
-                    className='min-h-[52px] w-full bg-transparent text-[17px] tracking-[-0.43px] outline-none placeholder:text-label-tertiary'
+                    className='bare min-h-[52px] w-full bg-transparent text-[17px] tracking-[-0.43px] outline-none placeholder:text-label-tertiary'
                 />
             </Group>
         </Sheet>

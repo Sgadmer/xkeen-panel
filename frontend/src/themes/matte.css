@@ -1,0 +1,36 @@
+[data-theme='matte'] {
+    color-scheme: dark;
+    --background: #141414; --foreground: #e8e6e1;
+    --card: #1e1e1e; --card-foreground: #e8e6e1;
+    --popover: #252525; --popover-foreground: #e8e6e1;
+    --primary: #93a99a; --primary-foreground: #141414;
+    --secondary: #2c2c2c; --secondary-foreground: #e8e6e1;
+    --muted: #2a2a2a; --muted-foreground: #a5a29b;
+    --accent: #93a99a; --accent-foreground: #e8e6e1;
+    --destructive: #e08a7d; --border: rgb(255 255 255 / 0.08);
+    --input: rgb(255 255 255 / 0.1); --ring: #93a99a;
+    --tint: #b0c4b6; --success: #97c39f; --warning: #d9b072;
+    --fill: #292929; --label-tertiary: rgb(165 162 155 / 0.82);
+    --ink: #ffffff; --ink-contrast: #141414; --sheet: #1a1a1a;
+    --selected: #3d3d3d; --selected-foreground: #f2f0eb; --tint-foreground: #141414;
+    --track: #383838; --check: #93a99a; --highlight: #93a99a; --logo: #b0c4b6;
+    --series-2: #c9a983; --series-3: #c08f8f; --signal-mid: #d9b072;
+    --radius: 10px; --card-radius: 14px; --panel-radius: 14px;
+}
+
+/* No gloss anywhere: flat fills, no shadows, no blur, paper grain on the page. */
+html[data-theme='matte'] {
+    h1 { font-weight: 600; letter-spacing: -0.02em; }
+    .bg-page { background: url('./art/grain.svg'), var(--background); }
+    :is(.rounded-card, .wide-card, [data-slot='card']) { border: 1px solid #292929; }
+    .glass { background: #1b1b1b; border: 1px solid #2b2b2b; border-radius: 14px; backdrop-filter: none; box-shadow: none; }
+    .glass-tint { background: none; box-shadow: none; }
+    button.glass { background: #242424; }
+    [data-slot='nav-pill'] { background: #2b2b2b; border-radius: 10px; }
+    nav [data-tab] { border-radius: 10px; }
+    [data-slot='icon-tile'] { border-radius: 8px; background: color-mix(in srgb, var(--tile) 26%, #2a2a2a); color: color-mix(in srgb, var(--tile) 45%, #f2f0eb); }
+    [role='switch'] > span { background: #f2f0eb; box-shadow: none; }
+    [role='switch'][aria-checked='true'] > span { background: #1c211e; }
+    :is([role='dialog'], [role='alertdialog'], dialog) { border: 1px solid #333; box-shadow: none; }
+    :is(input:not([type='checkbox'], [type='radio'], .bare), textarea:not(.bare), select) { border-color: #383838; }
+}

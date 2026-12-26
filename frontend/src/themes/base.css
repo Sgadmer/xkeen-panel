@@ -1,0 +1,77 @@
+/* Fonts are fetched only by a theme that uses them. Licences: public/fonts/LICENSE.md
+   XKP Pixel is drawn for this panel: digits and Cyrillic stay readable in addresses. */
+@font-face { font-family: 'XKP Pixel'; src: url('./fonts/xkp-pixel.woff') format('woff'); font-display: swap; }
+@font-face { font-family: 'XKP Tektur'; src: url('./fonts/tektur-latin.woff2') format('woff2'); font-weight: 400 900; font-display: swap; unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212; }
+@font-face { font-family: 'XKP Tektur'; src: url('./fonts/tektur-cyrillic.woff2') format('woff2'); font-weight: 400 900; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
+@font-face { font-family: 'XKP Playfair'; src: url('./fonts/playfair-sc-latin.woff2') format('woff2'); font-weight: 700; font-display: swap; unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2212; }
+@font-face { font-family: 'XKP Playfair'; src: url('./fonts/playfair-sc-cyrillic.woff2') format('woff2'); font-weight: 700; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
+@font-face { font-family: 'XKP Russo'; src: url('./fonts/russo-one-latin.woff2') format('woff2'); font-weight: 400 900; font-display: swap; unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2212; }
+@font-face { font-family: 'XKP Russo'; src: url('./fonts/russo-one-cyrillic.woff2') format('woff2'); font-weight: 400 900; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
+@font-face { font-family: 'XKP Comfortaa'; src: url('./fonts/comfortaa-latin.woff2') format('woff2'); font-weight: 300 700; ascent-override: 100%; descent-override: 20%; font-display: swap; unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2212; }
+@font-face { font-family: 'XKP Comfortaa'; src: url('./fonts/comfortaa-cyrillic.woff2') format('woff2'); font-weight: 300 700; ascent-override: 100%; descent-override: 20%; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
+@font-face { font-family: 'XKP Pacifico'; src: url('./fonts/pacifico-latin.woff2') format('woff2'); font-display: swap; unicode-range: U+0000-00FF, U+2000-206F; }
+@font-face { font-family: 'XKP Pacifico'; src: url('./fonts/pacifico-cyrillic.woff2') format('woff2'); font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
+@font-face { font-family: 'XKP Forum'; src: url('./fonts/forum-latin.woff2') format('woff2'); font-display: swap; unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2212; }
+@font-face { font-family: 'XKP Forum'; src: url('./fonts/forum-cyrillic.woff2') format('woff2'); font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116; }
+
+.dark,
+[data-theme='classic'] {
+    --font-system: -apple-system, system-ui, 'SF Pro Text', 'Helvetica Neue', 'Segoe UI', Roboto, sans-serif;
+}
+
+/* ---- What every theme except the usual one shares ---- */
+html:not([data-theme='classic']) body {
+    font-family: 'Twemoji Country Flags', var(--font-text, var(--font-system)), sans-serif;
+}
+
+html:not([data-theme='classic']) :is(h1, [data-slot='card-title']) {
+    font-family: 'Twemoji Country Flags', var(--font-display, var(--font-text, var(--font-system))), sans-serif;
+}
+
+html:not([data-theme='classic']) :is(button, a).bg-primary:not([role='switch']) {
+    color: var(--primary-foreground);
+}
+
+/* A card only on a wide screen; on a phone it is a row inside another card. */
+@media (width < 64rem) {
+    html:not([data-theme='classic']) .wide-card {
+        border: 0 !important;
+        border-image: none !important;
+        background: none !important;
+        box-shadow: none !important;
+        filter: none !important;
+    }
+}
+
+/* The page scene: four fixed props (b) and any number of small pieces (i). */
+.scene,
+.scene > b,
+.scene > i {
+    position: absolute;
+    pointer-events: none;
+}
+
+.scene {
+    inset: 0;
+    overflow: hidden;
+    contain: strict;
+}
+
+.scene > b,
+.scene > i {
+    display: none;
+    background-repeat: no-repeat;
+    background-size: contain;
+}
+
+html[data-effects='on'] .scene > i {
+    will-change: transform;
+}
+
+/* Animation still makes sense without a mouse, hover does not. */
+@media (hover: hover) {
+    html[data-effects='on']:not([data-theme='classic']) :is(button, a, [role='switch']) {
+        transition-property: color, background-color, border-color, box-shadow, transform, filter, opacity;
+        transition-duration: 160ms;
+    }
+}
