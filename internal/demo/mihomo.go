@@ -226,7 +226,7 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 				{"id": "source-south", "name": "Южный мост", "kind": "source", "member_count": 5, "server_ids": []int{5, 6, 7, 8, 9}},
 				{"id": "pool-video", "name": "Видео", "kind": "custom", "member_count": 2, "server_ids": []int{0, 2}}}}, true
 	case "/api/account":
-		return object{"username": "admin", "recovery_codes_left": 8, "passkeys": 0, "remember": true}, true
+		return object{"username": "admin", "recovery_codes_left": 8, "passkeys": 2, "remember": true}, true
 	case "/api/overview":
 		check := func(ms int) object { return object{"state": "ok", "ms": ms, "checked_at": now.Format(time.RFC3339)} }
 		return object{"main": object{"name": "Стокгольм", "country": "SE", "source": "Северный ветер", "pool": "Все локации", "check": check(41)},
