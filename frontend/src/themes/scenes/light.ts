@@ -157,6 +157,6 @@ export default function light(): Scene {
                 ctx.strokeStyle = 'rgb(255 255 255 / 0.9)'; ctx.lineWidth = 0.9; for (const s of [-1, 1]) for (const dy of [-1.6, 1.4]) { ctx.beginPath(); ctx.moveTo(x - 6 + s * 9, sill - 22 + dy); ctx.lineTo(x - 6 + s * 27, sill - 23 + dy * 2.6); ctx.stroke() }
             },
         },
-        dial: fox(figure),
+        dial: fox(),
     }
 }

@@ -1,16 +1,16 @@
-import { clamp, css, drawStop, ease, glow, hash, lerp, linear, ramp, sign, SIGNS, type Ctx } from '../scenes/kit'
-import { arm, broken, cross, dot, flame, hero, label, line, shape, slab, travel, wave } from '../scenes/hero'
+import { clamp, css, drawStop, ease, glow, hash, lerp, linear, ramp, sign, type Ctx } from '../scenes/kit'
+import { broken, cross, crowd, dot, flame, gauges, hand, hero, label, limb, line, rate, shape, slab, travel, wave } from '../scenes/hero'
 
 const FONT = "'XKP Russo', sans-serif"
 const heat = (k: number, alpha = 1) => css(ramp([[0, '#5b666e'], [0.35, '#a8321a'], [0.65, '#ff7a24'], [1, '#fff0b0']], k), alpha)
 const steel = (ctx: Ctx, y0: number, y1: number) => linear(ctx, 0, y0, 0, y1, [[0, '#dfe6eb'], [0.45, '#8b979f'], [0.55, '#626d75'], [1, '#39424a']])
 
 /** A smith at the anvil: the flag, the chain of the way out and the signs come from under his hammer. */
-export const smith = () => hero(play => {
+export const smith = () => { let work = 0; return hero(play => {
     const { ctx, info, t, act, w, lost, hot, force, blink } = play
     const { name, on, s } = act, ax = 122, top = 126
     // A blow every 1.1 seconds while there is something to forge.
-    const busy = on > 0.05 && (name === 'road' ? play.far < info.road.length - 1 || lost : name === 'speed' ? false : s < 2.2)
+    const busy = on > 0.05 && (name === 'road' ? play.far < info.road.length - 1 || lost : name === 'flag' ? s < 2.2 : false)
     const beat = (s % 1.1) / 1.1, strike = busy ? (beat < 0.62 ? ease(beat / 0.62) : 1 - clamp((beat - 0.62) / 0.12)) : 0, hit = busy && beat > 0.74 ? (beat - 0.74) / 0.26 : -1
 
     // The hearth behind: its fire is as strong as the line.
@@ -21,13 +21,13 @@ export const smith = () => hero(play => {
         glow(ctx, x, 132, 86, [255, 110, 30], 0.5 * fire)
         flame(ctx, x, 142, 62, tall, t, fire)
         for (let i = 0; i < 6; i++) { ctx.fillStyle = i % 2 ? '#ff7a24' : '#3a1a10'; ctx.beginPath(); ctx.arc(x - 28 + i * 11, 142, 6, 0, 7); ctx.fill() }
-        ctx.globalAlpha = fire; label(ctx, '↓ ' + Math.round(info.down), x, 18, `400 21px ${FONT}`, '#ffd9a0', '#1a1412'); ctx.globalAlpha = 1
+        ctx.globalAlpha = fire; rate(play, x, 4, 21, FONT, '#ffd9a0', '#1a1412'); ctx.globalAlpha = 1
     }
     // The anvil.
     shape(ctx, `M${ax - 34} ${top}H${ax + 30}V${top + 8}C${ax + 22} ${top + 12} ${ax + 13} ${top + 14} ${ax + 12} ${top + 22}L${ax + 18} ${top + 38}H${ax - 18}L${ax - 12} ${top + 22}C${ax - 14} ${top + 14} ${ax - 32} ${top + 12} ${ax - 34} ${top}Z`, linear(ctx, 0, top, 0, 166, [[0, '#aab5bc'], [0.14, '#616c74'], [1, '#1d2226']]))
     line(ctx, `M${ax - 32} ${top + 1}H${ax + 29}`, '#e8eef2', 1.6)
 
-    if ((name === 'flag' || name === 'trick') && on > 0) {
+    if (name === 'flag' && on > 0) {
         // First a hot bar under the hammer, then the plate goes up on its chains and cools.
         const rise = ease((s - 1.9) / 1), flat = clamp(s / 2)
         if (rise < 1 && s < 4) { glow(ctx, ax, top - 3, 30, [255, 120, 40], 0.7 * (1 - rise)); slab(ctx, ax - lerp(13, 24, flat), top - lerp(11, 5, flat), lerp(26, 48, flat), lerp(11, 5, flat), 2, heat(1, 1 - rise)) }
@@ -39,13 +39,24 @@ export const smith = () => hero(play => {
             ctx.translate(middle, y); ctx.rotate(swing); ctx.scale(lerp(0.5, 1, k), lerp(0.3, 1, k)); ctx.translate(-middle, -y)
             slab(ctx, x - 5, y - 5, wide + 10, tall + 10, 4, steel(ctx, y - 5, y + tall + 5))
             const cool = clamp((s - 2.6) / 2.6)
-            if (name === 'flag') wave(ctx, info.flag, x, y, wide, tall, 0, 0)
-            else { slab(ctx, x, y, wide, tall, 2, '#22282d'); ctx.strokeStyle = heat(1 - cool); sign(ctx, SIGNS[info.page] ?? SIGNS[0], middle, y + tall / 2, 46, 4); if (cool > 0.9) { ctx.strokeStyle = `rgb(240 246 250 / ${(cool - 0.9) * 8})`; sign(ctx, SIGNS[info.page] ?? SIGNS[0], middle, y + tall / 2, 46, 3) } }
-            if (name === 'flag' && cool < 1) { ctx.fillStyle = css(ramp([[0, '#a8321a'], [1, '#ffd070']], 1 - cool), 0.95 * (1 - cool)); ctx.fillRect(x - 5, y - 5, wide + 10, tall + 10) }
+            wave(ctx, info.flag, x, y, wide, tall, 0, 0)
+            if (cool < 1) { ctx.fillStyle = css(ramp([[0, '#a8321a'], [1, '#ffd070']], 1 - cool), 0.95 * (1 - cool)); ctx.fillRect(x - 5, y - 5, wide + 10, tall + 10) }
             for (const [dx, dy] of [[-1, -1], [wide + 1, -1], [-1, tall + 1], [wide + 1, tall + 1]]) dot(ctx, x + dx, y + dy, 2, '#eef3f6')
             ctx.restore()
-            if (name === 'flag' && info.ping && rise >= 1) { ctx.globalAlpha = on * cool; label(ctx, info.ping + ' мс', middle, 107, `400 16px ${FONT}`, '#eaf0f3', '#1c2024'); ctx.globalAlpha = 1 }
+            if (info.ping && rise >= 1) { ctx.globalAlpha = on * cool; label(ctx, info.ping + ' мс', middle, 107, `400 16px ${FONT}`, '#eaf0f3', '#1c2024'); ctx.globalAlpha = 1 }
         }
+    } else if (name === 'load' && on > 0) {
+        // Bars of iron: the greater the load, the higher they are heated.
+        gauges(play, { ink: '#eaf0f3', font: `400 14px ${FONT}`, edge: '#1c2024', icon: '#ffbf84' }, (x, level, _i, top, foot) => {
+            slab(ctx, x - 9, top - 2, 18, foot - top + 4, 3, steel(ctx, top, foot)); slab(ctx, x - 6.500, top, 13, foot - top, 2, '#15191c')
+            const y = lerp(foot, top, level); glow(ctx, x, (y + foot) / 2, 24, [255, 120, 40], 0.4 * level); slab(ctx, x - 5, y, 10, foot - y, 1.500, linear(ctx, 0, top, 0, foot, [[0, '#fff0b0'], [0.4, '#ff9a2c'], [1, '#c23a16']]))
+        })
+    } else if (name === 'devices' && on > 0) {
+        crowd(play, { ink: '#eaf0f3', font: `400 14px ${FONT}`, edge: '#1c2024' }, (x, y, size, path, k) => {
+            const r = size * 0.44 * k
+            slab(ctx, x - r, y - r, r * 2, r * 2, 3, steel(ctx, y - r, y + r)); slab(ctx, x - r + 2, y - r + 2, r * 2 - 4, r * 2 - 4, 2, '#1c2126')
+            ctx.strokeStyle = heat(clamp(1.1 - (s - 1) / 2.5) * 0.6 + 0.4); sign(ctx, path, x, y, r * 1.35, 1.9)
+        })
     } else if (name === 'road' && on > 0) {
         const y = play.air, first = play.stop(0), step = play.stop(1) - first, end = first + play.far * step
         ctx.globalAlpha = on
@@ -87,18 +98,24 @@ export const smith = () => hero(play => {
     if (hot || busy) { const drop = (t * 0.8) % 1; dot(ctx, 30, 70 + drop * 13, 1.700, `rgb(150 215 245 / ${(1 - drop) * (hot ? 1 : 0.6)})`, 2.600) }
     ctx.restore()
 
-    // Tongs in the left hand hold the bar; the right hand lifts the hammer.
-    if (busy) { line(ctx, `M70 140L${ax - 14} ${top - 4}M72 143L${ax - 14} ${top - 1}`, '#9aa6ae', 2.6) }
-    arm(ctx, 18, 122, busy ? 68 : 26, busy ? 142 : 150, busy ? 30 : 17, busy ? -1 : 1, 13, '#46586a'); dot(ctx, busy ? 70 : 26, busy ? 142 : 153, 6.4, '#c48662')
-    const hx = lerp(88, 84, strike), hy = lerp(118, 74, strike), tilt = lerp(0.02, -1.15, strike), gx = busy ? hx : 88, gy = busy ? hy : 132
-    arm(ctx, 73, 121, gx, gy, 21, strike > 0.3 ? 1 : -1, 13, '#5d7382')
-    ctx.save(); ctx.translate(gx, gy); ctx.rotate(busy ? tilt : 1.35)
-    slab(ctx, -7, -2.400, 42, 4.800, 2, '#9a6a3c'); slab(ctx, 27, -9, 13, 20, 2, linear(ctx, 27, 0, 40, 0, [[0, '#dfe6eb'], [0.5, '#8b979f'], [1, '#4a545c']]))
-    dot(ctx, 0, 0, 6.800, '#e0a07a'); ctx.restore()
+    // The left hand holds the bar with tongs, the right one swings the hammer from the elbow.
+    const SLEEVE = '#4c6172', DARK = '#35454f', skin = '#e0a07a'
+    work += (Number(busy) - work) * (info.still ? 1 : 0.16)
+    const lx = lerp(23, 62, work), ly = lerp(152, 141, work)
+    if (work > 0.6) { line(ctx, `M${lx + 4} ${ly - 1}L${ax - 13} ${top - 4}`, '#8b979f', 2.6); line(ctx, `M${lx + 4} ${ly + 2}L${ax - 13} ${top - 1}`, '#5d6a72', 2.6) }
+    const left = limb(ctx, 20, 120 + breath, lx, ly, { upper: 21, fore: 25, side: -1, wide: [8.6, 7, 5.6], colour: DARK, fold: 'rgb(0 0 0 / 0.3)', cuff: ['#6a3c22', 6] })
+    hand(ctx, left.x, left.y, left.angle, 6, '#c88a66', work > 0.6 ? 'fist' : 'palm')
+    // Up over the shoulder, down on the bar: the forearm and the hammer turn together.
+    const swing = lerp(0, strike, work), gx = lerp(82, lerp(97, 85, swing), work), gy = lerp(150, lerp(117, 92, swing), work), tilt = lerp(1.45, lerp(0.04, -1.5, swing), work)
+    const right = limb(ctx, 73, 119 + breath, gx, gy, { upper: 21, fore: 24, side: 1, wide: [9, 7.400, 6], colour: SLEEVE, fold: 'rgb(0 0 0 / 0.25)', cuff: ['#6a3c22', 6] })
+    ctx.save(); ctx.translate(right.x, right.y); ctx.rotate(tilt)
+    slab(ctx, -9, -2.300, 40, 4.600, 2, linear(ctx, 0, -2, 0, 3, [[0, '#c08a52'], [1, '#7a4e28']])); slab(ctx, 23, -9.500, 13, 20, 2.500, linear(ctx, 23, 0, 36, 0, [[0, '#dfe6eb'], [0.5, '#8b979f'], [1, '#4a545c']])); slab(ctx, 23, 8, 13, 2.500, 1, '#2c3338')
+    ctx.restore()
+    hand(ctx, right.x, right.y, work > 0.5 ? tilt + Math.PI / 2 - 1.2 : right.angle, 6.4, skin, 'fist')
     if (hit >= 0) {
         glow(ctx, ax, top - 5, 34, [255, 200, 110], 1 - hit)
         for (let i = 0; i < 16; i++) { const a = -Math.PI * hash(i, act.turn, 5), v = lerp(20, 62, hash(i, 6)), x = ax + Math.cos(a) * v * hit, y = top - 5 + Math.sin(a) * v * hit + 34 * hit * hit; line2(ctx, x, y, x - Math.cos(a) * 5, y - Math.sin(a) * 5, `rgb(255 ${190 - hit * 90} 80 / ${1 - hit})`) }
     }
     void w
-})
+}) }
 const line2 = (ctx: Ctx, x0: number, y0: number, x1: number, y1: number, colour: string) => { ctx.strokeStyle = colour; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke() }

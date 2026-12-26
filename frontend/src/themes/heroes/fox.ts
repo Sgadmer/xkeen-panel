@@ -1,5 +1,5 @@
-import { clamp, css, drawStop, ease, lerp, mix, rgb, type Ctx } from '../scenes/kit'
-import { broken, cross, dot, flagImage, hero, label, line, slab, travel } from '../scenes/hero'
+import { clamp, css, drawStop, ease, lerp, mix, rgb, sign, type Ctx } from '../scenes/kit'
+import { broken, cross, crowd, dot, flagImage, follower, gauges, hero, label, line, rate, slab, travel } from '../scenes/hero'
 
 const FONT = "'Helvetica Neue', Helvetica, 'Segoe UI', sans-serif"
 type Facet = [string, number, ('fur' | 'white' | 'dark')?]
@@ -31,8 +31,8 @@ function plane(ctx: Ctx, x: number, y: number, s: number, angle: number) {
     ctx.restore()
 }
 
-/** A paper fox. It folds and unfolds paper: the flag, the garland of the way out, a windmill, a figure. */
-export const fox = (figure: (ctx: Ctx, index: number, x: number, y: number, size: number) => void) => hero(play => {
+/** A paper fox. It folds and unfolds paper: the flag, the garland of the way out, a windmill. */
+export const fox = () => { const paw = follower(7), head = follower(5); return hero(play => {
     const { ctx, info, t, act, w, lost, hot, force, blink } = play
     const { name, on, s } = act, px = 160
     let lookX = 0, lookY = 0
@@ -58,7 +58,7 @@ export const fox = (figure: (ctx: Ctx, index: number, x: number, y: number, size
         ctx.restore(); lookX = 3; lookY = -3
     } else if (name === 'speed' && on > 0) {
         // A windmill on a stick: the line blows on it.
-        const y = 74, r = 40 * on, turn = (spin += clamp(t - before, 0, 0.1) * lerp(0.6, 13, force))
+        const y = 78, r = 38 * on, turn = (spin += clamp(t - before, 0, 0.1) * lerp(0.6, 13, force))
         shadow(px, 163, 22); line(ctx, `M${px} ${y}L${px + 3} 162`, '#c9a06a', 4.4)
         for (let i = 0; i < 4; i++) {
             ctx.save(); ctx.translate(px, y); ctx.rotate(turn + (i * Math.PI) / 2)
@@ -69,14 +69,22 @@ export const fox = (figure: (ctx: Ctx, index: number, x: number, y: number, size
         }
         dot(ctx, px, y, 4, '#ffffff'); dot(ctx, px, y, 2.2, '#8a7a66')
         for (let i = 0; i < 5; i++) { const k = (t * lerp(0.2, 1.1, force) + i / 5) % 1, yy = 34 + i * 19; ctx.strokeStyle = `rgb(120 150 140 / ${0.5 * Math.sin(k * Math.PI) * on})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(lerp(92, w, k), yy); ctx.lineTo(lerp(92, w, k) - lerp(6, 26, force), yy); ctx.stroke() }
-        ctx.globalAlpha = on; label(ctx, '↓ ' + Math.round(info.down), px, 17, `600 20px ${FONT}`, '#1d6643'); ctx.globalAlpha = 1
+        ctx.globalAlpha = on; rate(play, px, 0, 20, FONT, '#1d6643'); ctx.globalAlpha = 1
         lookX = 3; lookY = -1
-    } else if (name === 'trick' && on > 0) {
-        // The figure of the section folds itself out of a square.
-        const y = 88, k = ease((s - 0.9) / 1.1) * (s > 4 ? on : 1), flat = clamp(s / 0.8) * (1 - k)
-        shadow(px, 152, 40 * on)
-        if (flat > 0.02) { ctx.save(); ctx.translate(px, y); ctx.rotate(Math.PI / 4 + k * 2); const r = 34 * flat; ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#d8cfc0'; ctx.lineWidth = 1; ctx.fillRect(-r, -r, r * 2, r * 2); ctx.strokeRect(-r, -r, r * 2, r * 2); ctx.beginPath(); ctx.moveTo(-r, -r); ctx.lineTo(r, r); ctx.moveTo(r, -r); ctx.lineTo(-r, r); ctx.stroke(); ctx.restore() }
-        if (k > 0) { ctx.save(); ctx.translate(px, y + Math.sin(t * 1.4) * 2.4); ctx.rotate((1 - k) * -1.6 + Math.sin(t * 0.9) * 0.03); ctx.scale(k, lerp(0.3, 1, k)); figure(ctx, info.page, 0, 0, 72); ctx.restore() }
+    } else if (name === 'load' && on > 0) {
+        // Paper folded into a concertina: it stretches with the load.
+        gauges(play, { ink: '#1d6643', font: `600 14px ${FONT}` }, (x, level, i, top, foot) => {
+            const hue = rgb(['#3a7fc0', '#3f8f63', '#e2702a'][i]), n = 8, step = ((foot - top) * Math.max(0.1, level)) / n
+            slab(ctx, x - 12, top, 24, foot - top, 2, 'rgb(80 66 54 / 0.08)'); shadow(x, foot + 1, 14)
+            for (let j = 0; j < n; j++) { const y0 = foot - j * step, slant = j % 2 ? 3 : -3; ctx.fillStyle = css(mix(hue, j % 2 ? [255, 255, 255] : [40, 30, 50], j % 2 ? 0.34 : 0.06)); ctx.beginPath(); ctx.moveTo(x - 10 + slant, y0); ctx.lineTo(x + 10 + slant, y0); ctx.lineTo(x + 10 - slant, y0 - step - 0.3); ctx.lineTo(x - 10 - slant, y0 - step - 0.3); ctx.closePath(); ctx.fill() }
+        })
+        lookX = 3
+    } else if (name === 'devices' && on > 0) {
+        crowd(play, { ink: '#1d6643', font: `600 14px ${FONT}` }, (x, y, size, path, k, i) => {
+            const r = size * 0.42; ctx.save(); ctx.translate(x, y); ctx.rotate((1 - k) * 0.8 + Math.sin(t + i * 2) * 0.03); ctx.scale(k, 1)
+            ctx.fillStyle = 'rgb(80 66 54 / 0.14)'; ctx.fillRect(-r + 3, -r + 4, r * 2, r * 2); ctx.fillStyle = '#ffffff'; ctx.fillRect(-r, -r, r * 2, r * 2); ctx.strokeStyle = '#e0d8ca'; ctx.lineWidth = 1; ctx.strokeRect(-r, -r, r * 2, r * 2)
+            ctx.fillStyle = '#eee6d6'; ctx.beginPath(); ctx.moveTo(r, -r); ctx.lineTo(r, -r + 8); ctx.lineTo(r - 8, -r); ctx.fill(); ctx.strokeStyle = ['#3a7fc0', '#3f8f63', '#e2702a'][i % 3]; sign(ctx, path, 0, 1, r * 1.3, 1.9); ctx.restore()
+        })
         lookX = 3
     } else if (name === 'road' && on > 0) {
         // Cards on a string from one wall to the other; a paper plane carries the end of it.
@@ -104,9 +112,18 @@ export const fox = (figure: (ctx: Ctx, index: number, x: number, y: number, size
     const wag = lost ? 0.3 : Math.sin(t * (on > 0 ? 3 : 1.4)) * (on > 0 ? 0.2 : 0.1), pale = lost ? 0.35 : 0
     ctx.save(); ctx.translate(26, 164); ctx.rotate(-0.42 + wag); ctx.scale(1.05, 1.05); fold(ctx, TAIL, pale); ctx.restore()
     fold(ctx, BODY, pale)
-    // A paw goes up while it shows something.
-    ctx.save(); ctx.translate(64, 126); ctx.rotate(lerp(0.5, -0.85, on) + Math.sin(t * 4) * 0.06 * on); fold(ctx, [['-5,-6 7,-5 5,24', 0.72], ['-5,-6 5,24 -3,22', 0.9], ['-3,22 5,24 7,33 -3,32', 0.2, 'dark']], pale); ctx.restore()
-    lx = info.still ? lookX : lerp(lx, lookX, 0.12); ly = info.still ? lookY : lerp(ly, lookY, 0.12)
+    // The foreleg stands on the floor and goes up, bent at the wrist, to what the fox is showing.
+    const up = on > 0 && !lost ? on : 0, [fx, fy] = paw(lerp(66, name === 'road' ? 82 : 96, up), lerp(160, name === 'road' ? 104 : 122, up) + Math.sin(t * 2.2) * 1.4 * up, t, info.still)
+    const sx = 62, sy = 122, far = Math.min(43, Math.hypot(fx - sx, fy - sy)), a0 = Math.atan2(fy - sy, fx - sx), px2 = sx + Math.cos(a0) * far, py2 = sy + Math.sin(a0) * far, out = Math.sqrt(Math.max(0, 484 - (far * far) / 4))
+    // The joint hangs below the line from the shoulder to the paw.
+    const jx = (sx + px2) / 2 - Math.sin(a0) * out * (Math.cos(a0) > 0 ? 1 : -1) * 0.85, jy = (sy + py2) / 2 + Math.abs(Math.cos(a0)) * out * 0.85
+    const quad = (x0: number, y0: number, r0: number, x1: number, y1: number, r1: number, shades: [number, number], hue?: 'dark'): Facet[] => {
+        const a = Math.atan2(y1 - y0, x1 - x0), n = (x: number, y: number, r: number) => `${(x - Math.sin(a) * r).toFixed(1)},${(y + Math.cos(a) * r).toFixed(1)}`
+        return [[`${n(x0, y0, -r0)} ${n(x1, y1, -r1)} ${n(x1, y1, 0)} ${n(x0, y0, 0)}`, shades[0], hue], [`${n(x0, y0, 0)} ${n(x1, y1, 0)} ${n(x1, y1, r1)} ${n(x0, y0, r0)}`, shades[1], hue]]
+    }
+    const wrist = 0.62, wx = lerp(jx, px2, wrist), wy = lerp(jy, py2, wrist)
+    fold(ctx, [...quad(sx, sy, 8.4, jx, jy, 5.6, [0.8, 0.5]), ...quad(jx, jy, 5.6, wx, wy, 4.6, [0.88, 0.58]), ...quad(wx, wy, 4.8, px2, py2, 5, [0.3, 0.1], 'dark')], pale)
+    const [lx, ly] = head(lookX, lookY, t, info.still)
     ctx.save(); ctx.translate(47 + lx, 94 + ly + Math.sin(t * 1.5) * 0.7 + (lost ? 6 : 0)); ctx.rotate(lx * 0.03 + (lost ? 0.12 : 0)); ctx.scale(1.12, 1.12); fold(ctx, HEAD, pale)
     for (const side of [-1, 1]) {
         if (blink || lost) line(ctx, side < 0 ? 'M-16 1C-14 3 -11 3 -9 1' : 'M16 1C14 3 11 3 9 1', '#2c2024', 1.8)
@@ -115,5 +132,5 @@ export const fox = (figure: (ctx: Ctx, index: number, x: number, y: number, size
     ctx.fillStyle = '#2c2024'; ctx.beginPath(); ctx.moveTo(-4, 20.5); ctx.lineTo(4, 20.5); ctx.lineTo(0, 26); ctx.closePath(); ctx.fill()
     if (hot) { const k = (t * 0.7) % 1; dot(ctx, 24, -8 + k * 12, 1.8, `rgb(80 160 210 / ${1 - k})`, 2.8) }
     ctx.restore()
-})
-let spin = 0, before = 0, lx = 0, ly = 0
+}) }
+let spin = 0, before = 0

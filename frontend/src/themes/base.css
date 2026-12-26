@@ -73,6 +73,9 @@ html[data-world] {
     [data-slot='instrument'] i { grid-column: 1 / -1; display: block; height: 5px; margin-top: 3px; border-radius: 3px; background: linear-gradient(var(--tint), var(--tint)) 0 / calc(var(--v) * 100%) 100% no-repeat, var(--track); transition: background-size 600ms ease-out; }
 }
 
+/* The switch for the side menu: nothing in it moves by itself. */
+html[data-menu='off'] .side-menu :is(*, *::before, *::after) { animation: none !important; }
+
 /* A low window keeps the figures; the character first gets smaller, then leaves. */
 @media (height < 57rem) {
     [data-slot='instrument'] i { display: none !important; }

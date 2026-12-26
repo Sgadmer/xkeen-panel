@@ -349,6 +349,6 @@ export default function skyrim(): Scene {
                 for (let i = 0; i < 4; i++) { const x = ((hash(i, 61) * w * 1.6 + t * (4 + i * 2)) % (w * 1.6)) - w * 0.3; ctx.save(); ctx.translate(x, h - nav - 58 - i * 14); ctx.scale(6, 1); glow(ctx, 0, 0, 34, [150, 170, 190], 0.1); ctx.restore() }
             },
         },
-        dial: nord(SIGNS),
+        dial: nord(),
     }
 }

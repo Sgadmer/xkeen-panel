@@ -1,6 +1,6 @@
-import { clamp, ease, hash, lerp, linear, sign, SIGNS, TAU, type Ctx } from '../scenes/kit'
+import { clamp, ease, hash, lerp, linear, sign, TAU, type Ctx } from '../scenes/kit'
 import { drawStop } from '../scenes/kit'
-import { arm, broken, dot, grow, hero, label, line, pale, shape, travel, wave } from '../scenes/hero'
+import { broken, crowd, dot, follower, gauges, grow, hand, hero, label, limb, line, pale, rate, shape, slab, travel, wave } from '../scenes/hero'
 
 const BOW = ['#ff7eb0', '#ffae7e', '#ffe07e', '#98e2a4', '#86c8ff', '#bf9bff']
 const FONT = "'XKP Comfortaa', system-ui, sans-serif"
@@ -12,12 +12,12 @@ export type Toys = {
 }
 
 /** A princess with a wand: she waves it, and things come out of the stardust. */
-export const princess = ({ cloud, star, heart, unicorn }: Toys) => hero(play => {
+export const princess = ({ cloud, star, heart, unicorn }: Toys) => { const lead = follower(9); return hero(play => {
     const { ctx, info, t, act, w, lost, hot, force, blink } = play
     const { name, on, s } = act, px = 158
     // The wand writes a circle while the spell begins, then points at the thing.
     const swing = s < 2 && on > 0 ? Math.sin(s * 6) * 9 * (1 - s / 2) : Math.sin(t * 1.4) * 1.2
-    const hx = lerp(80, 90, on) + swing * 0.6, hy = lerp(140, 108, on) + swing, tipX = hx + lerp(10, 15, on), tipY = hy - lerp(18, 23, on)
+    const [hx, hy] = lead(lerp(74, 87, on) + swing * 0.7, lerp(150, 106, on) + swing, t, info.still), lean = lerp(0.35, 0.62, on) + swing * 0.02, tipX = hx + Math.sin(lean) * 25, tipY = hy - Math.cos(lean) * 25
 
     if (name === 'flag' && on > 0) grow(ctx, px, 70, on, () => {
         // The flag rides on a cloud, on a pole of candy.
@@ -39,17 +39,20 @@ export const princess = ({ cloud, star, heart, unicorn }: Toys) => hero(play => 
         for (let i = 0; i < 9; i++) { const k = (t * lerp(0.25, 1.4, force) * lerp(0.7, 1.2, hash(i, 1)) + hash(i, 2)) % 1; ctx.fillStyle = BOW[i % 6]; star(ctx, lerp(w + 6, 92, k), 34 + hash(i, 3) * 92, 3 + hash(i, 4) * 4, t + i) }
         for (let i = 0; i < 3; i++) { const k = (t * lerp(0.1, 0.6, force) + i / 3) % 1; cloud(ctx, lerp(w + 30, 60, k), 128, 11) }
         unicorn(ctx, x - 5, y, 52, t * lerp(3, 15, force), 0)
-        label(ctx, '↓ ' + Math.round(info.down), px, 153, `700 19px ${FONT}`, '#98106c', '#fffafd')
+        rate(play, px, 142, 19, FONT, '#98106c', '#fffafd')
         ctx.restore()
     }
-    if (name === 'trick' && on > 0) grow(ctx, px, 80, on, () => {
-        // A soap bubble with a picture; stars go round it.
-        const y = 80 + Math.sin(t * 1.2) * 3, r = 43, soap = ctx.createRadialGradient(px - 12, y - 14, 4, px, y, r)
-        soap.addColorStop(0, 'rgb(255 255 255 / 0.95)'); soap.addColorStop(0.75, 'rgb(255 214 236 / 0.75)'); soap.addColorStop(1, 'rgb(191 155 255 / 0.85)')
-        dot(ctx, px, y, r, soap); ctx.strokeStyle = '#ff9fcb'; ctx.lineWidth = 2; ctx.stroke()
-        ctx.strokeStyle = linear(ctx, px - 24, y - 24, px + 24, y + 24, [[0, '#ff4f96'], [1, '#8a4dff']]); sign(ctx, SIGNS[info.page] ?? SIGNS[0], px, y + 1, 44, 4)
-        dot(ctx, px - 20, y - 26, 9, 'rgb(255 255 255 / 0.95)', 4.4, -0.7)
-        for (let i = 0; i < 6; i++) { const a = t * 0.9 + (i / 6) * TAU; ctx.fillStyle = BOW[i]; star(ctx, px + Math.cos(a) * 53, y + Math.sin(a) * 50, 7.5, t + i) }
+    if (name === 'load' && on > 0) gauges(play, { ink: '#98106c', font: `700 14px ${FONT}` }, (x, level, i, top, foot) => {
+        // Jars of rainbow juice with hearts for lids.
+        slab(ctx, x - 9, top, 18, foot - top, 9, '#ffffff'); const y = lerp(foot - 8, top + 4, level)
+        slab(ctx, x - 7, y, 14, foot - 2 - y, 7, linear(ctx, 0, top, 0, foot, [[0, ['#ff4f96', '#8a4dff', '#ff7a4a'][i]], [1, ['#ffb3d6', '#d6c2ff', '#ffe07e'][i]]]))
+        ctx.strokeStyle = '#f7a8cf'; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x - 9, top, 18, foot - top, 9); ctx.stroke(); slab(ctx, x - 5, top + 8, 2.6, foot - top - 26, 1.3, 'rgb(255 255 255 / 0.8)')
+        ctx.fillStyle = '#ff4f96'; heart(ctx, x, foot - 1, 5)
+    })
+    if (name === 'devices' && on > 0) crowd(play, { ink: '#98106c', font: `700 14px ${FONT}` }, (x, y, size, path, k, i) => {
+        const lift = Math.sin(t * 1.6 + i) * 1.6
+        ctx.fillStyle = '#ffffff'; heart(ctx, x, y + lift, size * 0.5 * k); ctx.fillStyle = ['#ff8ebc', '#b48cff', '#7cc4ff', '#ffb46a'][i % 4]; heart(ctx, x, y + lift, size * 0.44 * k)
+        ctx.strokeStyle = '#ffffff'; sign(ctx, path, x, y + lift - size * 0.03, size * 0.4 * k, 1.8)
     })
     if (name === 'road' && on > 0) {
         // A rainbow from cloud to cloud.
@@ -99,15 +102,18 @@ export const princess = ({ cloud, star, heart, unicorn }: Toys) => hero(play => 
     ctx.fillStyle = '#ff4f96'; heart(ctx, 46, 54, 4.6)
     ctx.restore()
 
-    // The left hand rests on the dress, the right one holds the wand.
-    arm(ctx, 36, 122, 24, 142, 12, 1, 7, '#ffd6c0'); dot(ctx, 35, 122, 6.6, '#ff8fc0')
-    arm(ctx, 57, 122, hx, hy, 21, -1, 7, '#ffd6c0'); dot(ctx, 57, 122, 6.6, '#ff8fc0'); dot(ctx, hx, hy, 4.4, '#ffd6c0')
-    line(ctx, `M${hx - 3} ${hy + 5}L${tipX} ${tipY}`, '#c78bff', 3)
+    // The left hand holds the dress, the right one leads the wand; puffed sleeves over both shoulders.
+    const SKIN = '#ffd6c0', slim = { upper: 17, fore: 19, wide: [3.8, 3.2, 2.7] as [number, number, number], colour: SKIN }
+    const rest = limb(ctx, 34, 123 + bob * 0.5, 24, 147 + bob * 0.5, { ...slim, side: -1 }); hand(ctx, rest.x, rest.y, rest.angle, 3.4, SKIN, 'palm', undefined, -1)
+    const lead2 = limb(ctx, 58, 123 + bob * 0.5, hx, hy, { ...slim, side: 1 })
+    line(ctx, `M${lead2.x - Math.sin(lean) * 5} ${lead2.y + Math.cos(lean) * 5}L${tipX} ${tipY}`, '#c78bff', 3)
+    hand(ctx, lead2.x, lead2.y, lead2.angle, 3.7, SKIN, 'fist')
+    for (const x of [33, 59]) { dot(ctx, x, 121.500 + bob * 0.5, 7.600, '#ff8fc0'); line(ctx, `M${x - 4} ${126 + bob * 0.5}C${x - 1} ${128 + bob * 0.5} ${x + 2} ${128 + bob * 0.5} ${x + 4} ${126 + bob * 0.5}`, '#ffffff', 1.600) }
     ctx.fillStyle = '#ffffff'; star5(ctx, tipX, tipY, 11 + on, t * 0.6); ctx.fillStyle = '#ffc020'; star5(ctx, tipX, tipY, 8.6 + on, t * 0.6)
     if (on > 0 && s < 4.5) for (let i = 0; i < 14; i++) {
         const k = (s * 0.55 + i / 14) % 1, x = lerp(tipX, name === 'road' ? lerp(20, 190, hash(i, 5)) : px + (hash(i, 6) - 0.5) * 70, ease(k)), y = lerp(tipY, name === 'road' ? 30 : 70 + (hash(i, 7) - 0.5) * 70, k) - Math.sin(k * Math.PI) * 16
         ctx.globalAlpha = 1 - k; ctx.fillStyle = BOW[i % 6]; star(ctx, x, y, 6 * (1 - k) + 1.5, t * 3 + i)
     }
     ctx.globalAlpha = 1
-})
+}) }
 function star5(ctx: Ctx, x: number, y: number, r: number, turn: number) { ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = turn - Math.PI / 2 + (i / 10) * TAU, d = i % 2 ? r * 0.5 : r; ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d) } ctx.closePath(); ctx.lineJoin = 'round'; ctx.fill() }

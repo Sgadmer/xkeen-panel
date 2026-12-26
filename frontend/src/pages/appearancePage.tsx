@@ -1,6 +1,6 @@
 import { IconCheck } from '@tabler/icons-react'
 import { Group, PageTitle, Row, Switch } from '@/components/ios'
-import { SECTIONS, setEffects, setTheme, useLook, type Theme } from '@/lib/theme'
+import { SECTIONS, setEffects, setMenuEffects, setTheme, useLook, type Theme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 // Photographs of the themes, taken from the demo.
@@ -24,7 +24,7 @@ function Choice({ theme, chosen }: { theme: Theme; chosen: boolean }) {
 }
 
 export function AppearancePage() {
-    const { theme: current, effects } = useLook()
+    const { theme: current, effects, menu } = useLook()
 
     return (
         <>
@@ -43,6 +43,8 @@ export function AppearancePage() {
             <Group footer='Если в системе включено уменьшение движения, анимации не показываются при любом положении переключателя.'>
                 <Row label='Эффекты и анимации' hint='Живые картины, блики и мерцание. Выключите, если устройство греется или тормозит.'
                     trailing={<Switch checked={effects} onChange={setEffects} label='Эффекты и анимации' />} />
+                <Row label='Анимации в боковом меню' hint='На широком экране. Если выключить, персонаж замрёт и будет показывать только путь до интернета.'
+                    trailing={<Switch checked={effects && menu} disabled={!effects} onChange={setMenuEffects} label='Анимации в боковом меню' />} />
             </Group>
         </>
     )

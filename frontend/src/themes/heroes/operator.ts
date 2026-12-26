@@ -1,24 +1,30 @@
-import { clamp, drawStop, ease, hash, lerp, linear, sheet, sign, SIGNS, type Ctx } from '../scenes/kit'
-import { arm, broken, dot, flagImage, hero, label, line, slab, travel } from '../scenes/hero'
+import { clamp, drawStop, ease, hash, lerp, linear, sign, type Ctx } from '../scenes/kit'
+import { broken, crowd, dot, flagImage, follower, gauges, hero, label, line, rate, slab, travel } from '../scenes/hero'
 
 const ORANGE = '#ff6226', CREAM = '#e8e4da', RED = '#ff3a24'
 const FONT = 'ui-monospace, Consolas, monospace'
 const lamp = (ctx: Ctx, x: number, y: number, r: number, colour?: string) => { if (colour) dot(ctx, x, y, r * 2.4, colour + '30'); dot(ctx, x, y, r, colour ?? '#3a3936') }
 
-/** Pictures of the sections as lamps, 17 by 17. */
-const rasters = new Map<number, boolean[]>()
-function raster(page: number) {
-    let lamps = rasters.get(page)
-    if (!lamps) {
-        const n = 17, image = sheet(n * 4, n * 4, ctx => { ctx.strokeStyle = '#000'; sign(ctx, SIGNS[page] ?? SIGNS[0], n * 2, n * 2, n * 4.4, 4.2) }).getContext('2d')?.getImageData(0, 0, n * 4, n * 4)
-        lamps = Array.from({ length: n * n }, (_, i) => { let sum = 0; for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) sum += image?.data[(((Math.floor(i / n) * 4 + y) * n * 4) + (i % n) * 4 + x) * 4 + 3] ?? 0; return sum > 16 * 255 * 0.42 })
-        rasters.set(page, lamps)
-    }
-    return lamps
+/** An arm that is a hose: it bends anywhere and never breaks. A clamp of two fingers at the end. */
+function hose(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, out: number, grip: number) {
+    // It leaves the shoulder sideways, hangs a little and comes to the hand from below.
+    const far = Math.hypot(x1 - x0, y1 - y0), ax = x0 + out * Math.max(12, far * 0.42), ay = y0 + 9, bx = x1 - out * far * 0.12, by = y1 + Math.max(9, far * 0.3)
+    const path = () => { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.bezierCurveTo(ax, ay, bx, by, x1, y1) }
+    ctx.lineCap = 'butt'
+    path(); ctx.strokeStyle = '#0f0f0e'; ctx.lineWidth = 9; ctx.stroke()
+    path(); ctx.strokeStyle = '#6f6c65'; ctx.lineWidth = 6.6; ctx.stroke()
+    ctx.setLineDash([1.4, 2.6]); path(); ctx.strokeStyle = '#35332f'; ctx.stroke(); ctx.setLineDash([])
+    ctx.save(); ctx.translate(-1, -1); path(); ctx.strokeStyle = 'rgb(255 255 255 / 0.22)'; ctx.lineWidth = 1.4; ctx.stroke(); ctx.restore()
+    ctx.lineCap = 'round'
+    dot(ctx, x0, y0, 6, '#8f8a7c'); dot(ctx, x0, y0, 3, '#4a4844')
+    ctx.save(); ctx.translate(x1, y1); ctx.rotate(Math.atan2(y1 - by, x1 - bx))
+    slab(ctx, -5, -5, 6, 10, 2, '#e8e4da'); slab(ctx, -5, 1.6, 6, 3.4, 1.6, '#b4ae9f')
+    for (const side of [-1, 1]) { ctx.strokeStyle = ORANGE; ctx.lineWidth = 3.6; ctx.beginPath(); ctx.moveTo(1, side * 2.6); ctx.quadraticCurveTo(5, side * (4.4 + grip * 2), 9, side * (0.9 + grip * 2.6)); ctx.stroke() }
+    ctx.restore()
 }
 
 /** A small desk robot at a switchboard: plugs the cords of the way out, prints the flag, lights the lamps. */
-export const operator = () => hero(play => {
+export const operator = () => { const lead = follower(8); return hero(play => {
     const { ctx, info, t, act, w, lost, hot, force, blink } = play
     const { name, on, s } = act, x0 = 100, wide = w - x0 - 2
     let hx = 92, hy = 142, lookX = 0, lookY = 0
@@ -50,16 +56,16 @@ export const operator = () => hero(play => {
         // Two columns of lamps, as in a mixing desk.
         ctx.globalAlpha = on
         const rows = 15, level = force * ease((s - 0.5) / 1.2)
-        for (let i = 0; i < rows; i++) for (let col = 0; col < 5; col++) { const jump = level * rows - Math.abs(col - 2) * 0.9 + Math.sin(t * lerp(3, 9, force) + col * 1.7) * 0.9, lit = rows - i <= jump; slab(ctx, mid - 38 + col * 16, 60 + i * 6.2, 12, 4, 1.4, lit ? (lost ? RED : i < 3 ? ORANGE : CREAM) : '#33322f') }
-        label(ctx, '↓ ' + Math.round(info.down), mid, 41, `700 21px ${FONT}`, CREAM)
+        for (let i = 0; i < rows; i++) for (let col = 0; col < 5; col++) { const jump = level * rows - Math.abs(col - 2) * 0.9 + Math.sin(t * lerp(3, 9, force) + col * 1.7) * 0.9, lit = rows - i <= jump; slab(ctx, mid - 38 + col * 16, 64 + i * 5.9, 12, 3.8, 1.4, lit ? (lost ? RED : i < 3 ? ORANGE : CREAM) : '#33322f') }
+        rate(play, mid, 33, 20, FONT, CREAM)
         ctx.globalAlpha = 1
         hx = 97; hy = lerp(140, 70, level); lookX = 3; lookY = lerp(2, -2, level)
-    } else if (name === 'trick' && on > 0) {
-        const n = 17, lamps = raster(info.page), sweep = clamp((s - 0.3) / 1.3) * n * 2 * (s > 4 ? on : 1)
-        ctx.globalAlpha = clamp(on * 2)
-        for (let i = 0; i < n * n; i++) { const x = i % n, y = Math.floor(i / n), edge = sweep - x - y, on2 = lamps[i] && edge > 0; dot(ctx, mid - 48 + x * 6, 40 + y * 6, on2 ? 2.5 : 1.7, on2 ? (edge < 3 ? '#ffffff' : (x + y + Math.floor(t * 5)) % 34 < 2 ? ORANGE : CREAM) : '#33322f') }
-        ctx.globalAlpha = 1
-        hx = 96; hy = 108 + Math.sin(Math.min(s, 1.6) * 8) * 3; lookX = 3
+    } else if (name === 'load' && on > 0) {
+        gauges(play, { ink: CREAM, font: `700 13px ${FONT}` }, (x, level, _i, top, foot) => { const rows = 14; for (let i = 0; i < rows; i++) { const lit = i < Math.max(1, Math.round(level * rows)); slab(ctx, x - 8, foot - 4 - i * ((foot - top) / rows), 16, 3.8, 1.4, lit ? (i > rows * 0.72 ? ORANGE : CREAM) : '#33322f') } })
+        hx = 97; hy = 112; lookX = 3
+    } else if (name === 'devices' && on > 0) {
+        crowd(play, { ink: CREAM, font: `700 13px ${FONT}` }, (x, y, size, path, k) => { const r = size * 0.43 * k; slab(ctx, x - r, y - r, r * 2, r * 2, 4, '#f2eee4'); ctx.strokeStyle = '#1c1b19'; sign(ctx, path, x, y, r * 1.4, 2); lamp(ctx, x + r - 3.4, y - r + 3.4, 1.8, '#7fe08a') })
+        hx = 97; hy = 104; lookX = 3
     } else if (name === 'road' && on > 0) {
         // Every stop is a socket under its card; the cord goes from one to the next.
         const y = 4, jack = 35, first = play.stop(0), step = play.stop(1) - first
@@ -113,10 +119,7 @@ export const operator = () => hero(play => {
     line(ctx, 'M22 66C30 63.500 44 63.500 52 64.500', 'rgb(255 255 255 / 0.13)', 2)
     if (hot) for (let i = 0; i < 3; i++) { const k = (t * 0.6 + i / 3) % 1; dot(ctx, 30 + i * 16 + Math.sin(k * 7) * 2, 54 - k * 20, 2 + k * 3, `rgb(230 226 216 / ${0.4 * (1 - k)})`) }
     ctx.restore()
-    // Ribbed arms with orange hands.
-    const limb = (ax: number, ay: number, bx: number, by: number, bone: number, bend: number) => { arm(ctx, ax, ay, bx, by, bone, bend, 8.6, '#141413'); arm(ctx, ax, ay, bx, by, bone, bend, 6, '#6a6760'); dot(ctx, bx, by, 6.6, '#141413'); dot(ctx, bx, by, 5.400, ORANGE); dot(ctx, bx - 1.6, by - 1.8, 1.7, 'rgb(255 255 255 / 0.5)') }
-    limb(17, 116 + bob, 11, 142 + bob, 15, 1)
-    reachX = info.still ? hx : lerp(reachX, hx, 0.24); reachY = info.still ? hy : lerp(reachY, hy, 0.24)
-    limb(77, 116 + bob, reachX, reachY, Math.max(20, Math.hypot(reachX - 77, reachY - 116) / 2 + 3), -1)
-})
-let reachX = 92, reachY = 142
+    hose(ctx, 18, 116 + bob, 8 + Math.sin(t * 1.2), 143 + bob, -1, 0.5)
+    const [rx, ry] = lead(on > 0 ? hx : 92, on > 0 ? hy : 141, t, info.still)
+    hose(ctx, 76, 116 + bob, rx, ry, 1, name === 'road' && on > 0 && !lost ? 0 : 0.7)
+}) }

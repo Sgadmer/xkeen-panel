@@ -1,10 +1,12 @@
-import { clamp, css, drawStop, ease, glow, hash, lerp, linear, mix, sign, SIGNS, TAU, type Ctx, type Info, type RGB } from '../scenes/kit'
-import { broken, cross, dot, grow, hero, label, line, pale as faint, travel, wave } from '../scenes/hero'
+import { clamp, css, drawStop, ease, glow, hash, lerp, linear, mix, sign, TAU, type Ctx, type Info, type RGB } from '../scenes/kit'
+import { broken, cross, crowd, dot, follower, gauges, grow, hero, label, line, pale as faint, rate, travel, wave } from '../scenes/hero'
 
 const FONT = "system-ui, 'Segoe UI', sans-serif"
 const WHITE: RGB = [255, 255, 255], BLACK: RGB = [0, 0, 0]
 
 function bubble(ctx: Ctx, x: number, y: number, r: number, colour: RGB, draw?: () => void) {
+    // Too small to be seen, and a circle cannot have a radius below zero.
+    if (r < 2) return
     const inside = ctx.createRadialGradient(x, y + r * 0.4, r * 0.1, x, y, r)
     inside.addColorStop(0, css(mix(colour, WHITE, 0.2), 0.36)); inside.addColorStop(0.72, css(colour, 0.22)); inside.addColorStop(0.94, css(mix(colour, WHITE, 0.4), 0.55)); inside.addColorStop(1, css(WHITE, 0.75))
     dot(ctx, x, y, r, '#05070c'); dot(ctx, x, y, r, inside)
@@ -14,23 +16,20 @@ function bubble(ctx: Ctx, x: number, y: number, r: number, colour: RGB, draw?: (
 }
 
 /** An octopus of glass: blows bubbles, and in each there is something to see. */
-export const octopus = (hue: (info: Info) => RGB) => hero(play => {
+export const octopus = (hue: (info: Info) => RGB) => { const lead = follower(6); return hero(play => {
     const { ctx, info, t, act, w, lost, hot, force, blink } = play
     const { name, on, s } = act, px = 160, colour = hue(info)
     const skin: RGB = lost ? [214, 40, 52] : hot ? [255, 110, 60] : colour, pale = mix(skin, WHITE, 0.55), deep = mix(skin, BLACK, 0.55)
     let tx = 92, ty = 118
 
-    if ((name === 'flag' || name === 'trick') && on > 0) {
+    if (name === 'flag' && on > 0) {
         const y = 72 + Math.sin(t * 1.2) * 3, r = 48
         grow(ctx, lerp(84, px, ease(s / 1.2)), lerp(112, y, ease(s / 1.2)), on, () => {
             const x = lerp(84, px, ease(s / 1.2)), yy = lerp(112, y, ease(s / 1.2))
             glow(ctx, x, yy, r * 1.5, colour, 0.35)
-            bubble(ctx, x, yy, r, colour, () => {
-                if (name === 'flag') wave(ctx, info.flag, x - 36, yy - 22, 72, 48, t, 0.6)
-                else { ctx.shadowColor = css(mix(colour, WHITE, 0.4)); ctx.shadowBlur = 12 * play.k; ctx.strokeStyle = '#ffffff'; sign(ctx, SIGNS[info.page] ?? SIGNS[0], x, yy + 3, 48, 3.4) }
-            })
+            bubble(ctx, x, yy, r, colour, () => wave(ctx, info.flag, x - 36, yy - 22, 72, 48, t, 0.6))
         })
-        if (name === 'flag' && info.ping) { ctx.globalAlpha = on * ease(s - 1); label(ctx, info.ping + ' мс', px, 143, `600 17px ${FONT}`, '#ffffff', '#0b0d12'); ctx.globalAlpha = 1 }
+        if (info.ping) { ctx.globalAlpha = on * ease(s - 1); label(ctx, info.ping + ' мс', px, 143, `600 17px ${FONT}`, '#ffffff', '#0b0d12'); ctx.globalAlpha = 1 }
         tx = lerp(92, 112, on); ty = lerp(118, 98, on)
     } else if (name === 'speed' && on > 0) {
         // A flask that fills up; bubbles rush through it as fast as the line.
@@ -45,9 +44,20 @@ export const octopus = (hue: (info: Info) => RGB) => hero(play => {
         ctx.restore()
         ctx.strokeStyle = 'rgb(255 255 255 / 0.55)'; ctx.lineWidth = 1.6; ctx.stroke(glass)
         ctx.fillStyle = linear(ctx, x, 0, x + wide, 0, [[0, 'rgb(255 255 255 / 0)'], [0.14, 'rgb(255 255 255 / 0.55)'], [0.3, 'rgb(255 255 255 / 0.06)'], [1, 'rgb(255 255 255 / 0.12)']]); ctx.fill(glass)
-        label(ctx, '↓ ' + Math.round(info.down), px, 22, `600 21px ${FONT}`, '#ffffff')
+        rate(play, px, 8, 21, FONT, '#ffffff')
         ctx.restore()
         tx = 122; ty = 120 + Math.sin(t * 3) * 3
+    } else if (name === 'load' && on > 0) {
+        gauges(play, { ink: '#ffffff', font: `600 14px ${FONT}` }, (x, level, _i, top, foot) => {
+            const glass = new Path2D(); glass.roundRect(x - 10, top, 20, foot - top, 10); ctx.fillStyle = '#05070c'; ctx.fill(glass)
+            const y = lerp(foot - 6, top + 6, level), heat = mix(colour, [255, 70, 50], clamp((level - 0.6) / 0.3))
+            ctx.save(); ctx.clip(glass); ctx.fillStyle = linear(ctx, 0, y, 0, foot, [[0, css(mix(heat, WHITE, 0.45))], [1, css(heat)]]); ctx.beginPath(); ctx.moveTo(x - 10, foot); for (let i = -10; i <= 10; i += 2) ctx.lineTo(x + i, y + Math.sin(i * 0.4 + t * 3) * 1.6); ctx.lineTo(x + 10, foot); ctx.fill(); ctx.restore()
+            ctx.strokeStyle = 'rgb(255 255 255 / 0.55)'; ctx.lineWidth = 1.3; ctx.stroke(glass); ctx.fillStyle = 'rgb(255 255 255 / 0.4)'; ctx.beginPath(); ctx.roundRect(x - 7, top + 7, 3, foot - top - 16, 1.5); ctx.fill()
+        })
+        tx = 106; ty = 122
+    } else if (name === 'devices' && on > 0) {
+        crowd(play, { ink: '#ffffff', font: `600 14px ${FONT}` }, (x, y, size, path, k, i) => { const yy = y + Math.sin(t * 1.5 + i * 1.3) * 1.8; bubble(ctx, x, yy, size * 0.46 * k, colour, () => { ctx.strokeStyle = '#ffffff'; sign(ctx, path, x, yy + 0.6, size * 0.48 * k, 1.9) }) })
+        tx = 106; ty = 108
     } else if (name === 'road' && on > 0) {
         const y = (at: number) => play.air + 1 + Math.sin(at * 2 + t * 0.9) * 2.4, first = play.stop(0), step = play.stop(1) - first
         ctx.globalAlpha = on
@@ -62,20 +72,27 @@ export const octopus = (hue: (info: Info) => RGB) => hero(play => {
     }
 
     // Tentacles, the back ones first; one of them reaches for what he shows.
-    tipX = info.still ? tx : lerp(tipX, tx, 0.14); tipY = info.still ? ty : lerp(tipY, ty, 0.14)
+    const [tipX, tipY] = lead(tx, ty, t, info.still)
     dot(ctx, 48, 162, 46, css(skin, 0.2), 6)
-    const tentacle = (x0: number, y0: number, x1: number, y1: number, bend: number, phase: number, back: boolean) => {
-        const sway = Math.sin(t * 1.5 + phase) * 4, mx = (x0 + x1) / 2 + bend + sway, my = (y0 + y1) / 2 + 13, n = 16
+    // A tentacle is one shape that gets thinner and curls at the end, with suckers on the inner side.
+    const tentacle = (x0: number, y0: number, x1: number, y1: number, bend: number, curl: number, phase: number, back: boolean) => {
+        const n = 22, far = Math.hypot(x1 - x0, y1 - y0), sway = Math.sin(t * 1.4 + phase) * 3, points: [number, number, number][] = []
+        const mx = (x0 + x1) / 2 + bend + sway, my = Math.max(y0, y1) + Math.min(14, far * 0.16)
         for (let i = 0; i <= n; i++) {
-            const k = i / n, x = (1 - k) * (1 - k) * x0 + 2 * k * (1 - k) * mx + k * k * x1, y = (1 - k) * (1 - k) * y0 + 2 * k * (1 - k) * my + k * k * y1, r = lerp(8.4, 2.8, k)
-            dot(ctx, x, y, r, css(mix(back ? mix(skin, BLACK, 0.42) : skin, BLACK, 0.12)))
+            const k = i / n, q = Math.max(0, k - 0.82) / 0.18, x = (1 - k) * (1 - k) * x0 + 2 * k * (1 - k) * mx + k * k * x1, y = (1 - k) * (1 - k) * y0 + 2 * k * (1 - k) * my + k * k * y1
+            points.push([x + curl * q * q * 5, y - q * q * 3.4, lerp(8.6, 2.1, Math.pow(k, 0.8))])
         }
-        for (let i = 1; i <= n; i++) { const k = i / n, x = (1 - k) * (1 - k) * x0 + 2 * k * (1 - k) * mx + k * k * x1, y = (1 - k) * (1 - k) * y0 + 2 * k * (1 - k) * my + k * k * y1, r = lerp(8.4, 2.8, k); if (!back) dot(ctx, x - r * 0.25, y - r * 0.42, r * 0.42, css(pale, 0.75), r * 0.26) }
+        const side = (way: number) => points.map(([x, y, r], i) => { const [xa, ya] = points[Math.max(0, i - 1)], [xb, yb] = points[Math.min(n, i + 1)], long = Math.hypot(xb - xa, yb - ya) || 1; return [x - ((yb - ya) / long) * r * way, y + ((xb - xa) / long) * r * way] })
+        const base = back ? mix(skin, BLACK, 0.45) : mix(skin, BLACK, 0.08), one = side(1), two = side(-1)
+        ctx.fillStyle = css(base); ctx.beginPath(); one.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x, y)); const [ex, ey, er] = points[n]; ctx.arc(ex, ey, er, 0, TAU); two.reverse().forEach(([x, y]) => ctx.lineTo(x, y)); ctx.closePath(); ctx.fill()
+        if (back) return
+        ctx.strokeStyle = css(pale, 0.7); ctx.lineWidth = 2; ctx.beginPath(); points.slice(1, n - 2).forEach(([x, y, r], i) => ctx[i ? 'lineTo' : 'moveTo'](x - r * 0.1, y - r * 0.5)); ctx.stroke()
+        for (let i = 5; i < n; i += 2) { const [x, y, r] = points[i]; dot(ctx, x + r * 0.1, y + r * 0.5, r * 0.26, css(mix(pale, WHITE, 0.4), 0.85)) }
     }
-    tentacle(34, 124, 8, 156, -9, 0.4, true); tentacle(60, 126, 84, 158, 8, 1.7, true)
-    tentacle(40, 128, 27, 161, -7, 2.6, false); tentacle(54, 129, 63, 161, 6, 3.8, false)
-    tentacle(28, 116, 6 + Math.sin(t * 1.1) * 3, 122 + Math.sin(t * 1.4) * 5, -6, 5, false)
-    tentacle(66, 118, tipX, tipY, 6, 4.4, false)
+    tentacle(34, 124, 8, 157, -9, -1, 0.4, true); tentacle(60, 126, 84, 158, 8, 1, 1.7, true)
+    tentacle(40, 128, 25, 161, -7, -1, 2.6, false); tentacle(54, 129, 66, 161, 6, 1, 3.8, false)
+    tentacle(30, 121, 5 + Math.sin(t * 1.1) * 2, 134 + Math.sin(t * 1.4) * 4, -8, -0.6, 5, false)
+    tentacle(65, 122, tipX, tipY, 10, name === 'road' ? 0.3 : 0.8, 4.4, false)
     const squash = 1 + Math.sin(t * 1.5) * 0.018, puff = name !== 'speed' && s < 1.1 && on > 0 ? Math.sin(s / 1.1 * Math.PI) : 0
     ctx.save(); ctx.translate(48, 128); ctx.scale(1 / squash + puff * 0.05, squash); ctx.translate(-48, -128)
     const body = ctx.createRadialGradient(38, 74, 4, 48, 92, 46); body.addColorStop(0, css(pale)); body.addColorStop(0.35, css(skin)); body.addColorStop(1, css(deep))
@@ -95,5 +112,4 @@ export const octopus = (hue: (info: Info) => RGB) => hero(play => {
     // Small bubbles go up from him: one for every device in the network.
     for (let i = 0; i < Math.min(Math.max(info.online, 0), 14); i++) { const k = (t * lerp(0.08, 0.16, hash(i, 1)) + hash(i, 2)) % 1; ctx.strokeStyle = `rgb(255 255 255 / ${0.6 * (1 - k)})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(10 + hash(i, 3) * 84 + Math.sin(t + i) * 3, lerp(118, 4, k), 1.6 + hash(i, 4) * 2.6, 0, TAU); ctx.stroke() }
     void w
-})
-let tipX = 92, tipY = 118
+}) }

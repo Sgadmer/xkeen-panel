@@ -38,6 +38,7 @@ export const THEMES: Theme[] = [
     { id: 'light', name: 'Светлая', hint: 'Утреннее солнце и тени листьев', dark: false, bar: '#f7f5f0', scene: () => import('@/themes/scenes/light') },
     { id: 'skyrim', name: 'Skyrim', hint: 'Ночное небо и созвездия', dark: true, bar: '#05080c', scene: () => import('@/themes/scenes/skyrim') },
     { id: 'pixel', name: 'Пиксельная', hint: 'Подземный мир в духе старых игр', dark: true, bar: '#000000', scene: () => import('@/themes/scenes/pixel') },
+    { id: 'coast', name: 'Тихий берег', hint: 'Дождь, маяки и почта, пиксельная', dark: true, bar: '#1c2a30', scene: () => import('@/themes/scenes/coast') },
 ]
 
 export const SECTIONS = [
@@ -47,12 +48,15 @@ export const SECTIONS = [
 
 const THEME_KEY = 'xkeen-theme'
 const EFFECTS_KEY = 'xkeen-theme-effects'
+const MENU_KEY = 'xkeen-theme-menu'
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
 type Look = {
     theme: Theme
     /** The switch on the settings page. */
     effects: boolean
+    /** The switch for the side menu alone. */
+    menu: boolean
     /** Whether anything moves: the switch, unless the system asks for less motion. */
     moves: boolean
 }
@@ -64,14 +68,15 @@ let look = read()
 // looks the same, and a phone can differ from a computer.
 function read(): Look {
     let id: string | null = null
-    let effects = true
+    let effects = true, menu = true
     try {
         id = localStorage.getItem(THEME_KEY)
         effects = localStorage.getItem(EFFECTS_KEY) !== 'off'
+        menu = localStorage.getItem(MENU_KEY) !== 'off'
     } catch {
         // Storage is closed in some private windows: the usual look stays.
     }
-    return { theme: THEMES.find(theme => theme.id === id) ?? THEMES[0], effects, moves: effects && !reducedMotion.matches }
+    return { theme: THEMES.find(theme => theme.id === id) ?? THEMES[0], effects, menu, moves: effects && !reducedMotion.matches }
 }
 
 function paint() {
@@ -79,6 +84,7 @@ function paint() {
     root.dataset.theme = look.theme.id
     root.toggleAttribute('data-world', !!look.theme.scene)
     root.dataset.effects = look.moves ? 'on' : 'off'
+    root.dataset.menu = look.moves && look.menu ? 'on' : 'off'
     root.classList.toggle('dark', look.theme.dark)
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', look.theme.bar)
 }
@@ -100,6 +106,7 @@ function change(next: Look, key: string, value: string) {
 
 export const setTheme = (theme: Theme) => change({ ...look, theme }, THEME_KEY, theme.id)
 export const setEffects = (effects: boolean) => change({ ...look, effects, moves: effects && !reducedMotion.matches }, EFFECTS_KEY, effects ? 'on' : 'off')
+export const setMenuEffects = (menu: boolean) => change({ ...look, menu }, MENU_KEY, menu ? 'on' : 'off')
 
 /** Called once, before the first render. */
 export function startTheme() {
@@ -111,7 +118,7 @@ export function startTheme() {
     paint()
     reducedMotion.addEventListener('change', refresh)
     window.addEventListener('storage', event => {
-        if (event.key === null || event.key === THEME_KEY || event.key === EFFECTS_KEY) refresh()
+        if (event.key === null || event.key === THEME_KEY || event.key === EFFECTS_KEY || event.key === MENU_KEY) refresh()
     })
 }
 

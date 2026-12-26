@@ -1,5 +1,5 @@
-import { clamp, css, drawStop, ease, fbm, glow, hash, lerp, linear, sign, SIGNS, TAU, type Ctx, type RGB } from '../scenes/kit'
-import { arm, broken, cross, dot, hero, label, line, shape, slab, travel, wave } from '../scenes/hero'
+import { clamp, css, drawStop, ease, fbm, glow, hash, lerp, linear, sign, TAU, type Ctx, type RGB } from '../scenes/kit'
+import { broken, cross, crowd, dot, gauges, hero, label, limb, line, shape, slab, travel, wave } from '../scenes/hero'
 
 const FONT = "'XKP Playfair', Georgia, serif"
 const metal = (ctx: Ctx, x0: number, y0: number, x1: number, y1: number, copper = false) => linear(ctx, x0, y0, x1, y1, copper
@@ -39,19 +39,25 @@ export const automaton = () => hero(play => {
         const angle = (v: number) => -Math.PI / 2 + lerp(-2.1, 2.1, v)
         ctx.strokeStyle = '#b8401c'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, r * 0.72, angle(0.82), angle(1)); ctx.stroke()
         for (let i = 0; i <= 12; i++) { const a = angle(i / 12), long = i % 4 ? 4 : 8; ctx.strokeStyle = '#3c1f0c'; ctx.lineWidth = i % 4 ? 1 : 2; ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r * 0.78, y + Math.sin(a) * r * 0.78); ctx.lineTo(x + Math.cos(a) * (r * 0.78 - long), y + Math.sin(a) * (r * 0.78 - long)); ctx.stroke() }
-        label(ctx, String(Math.round(info.down)), x, y + 23, `700 17px ${FONT}`, '#3c1f0c')
+        label(ctx, String(Math.round(info.down)), x, y + 17, `700 17px ${FONT}`, '#3c1f0c'); label(ctx, 'Мбит/с', x, y + 30, `700 10.5px ${FONT}`, '#3c1f0c')
         const a = angle(force * ease((s - 0.8) / 1.4)) + shake
         ctx.strokeStyle = '#8a1c10'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - Math.cos(a) * 8, y - Math.sin(a) * 8); ctx.lineTo(x + Math.cos(a) * r * 0.66, y + Math.sin(a) * r * 0.66); ctx.stroke(); dot(ctx, x, y, 5, metal(ctx, x - 5, y - 5, x + 5, y + 5))
         rivets(ctx, Array.from({ length: 8 }, (_, i): [number, number] => [x + Math.cos((i / 8) * TAU + 0.4) * r * 0.92, y + Math.sin((i / 8) * TAU + 0.4) * r * 0.92]))
         dot(ctx, x - 14, y - 22, 17, 'rgb(255 255 255 / 0.35)', 8, -0.5)
-    } else if (name === 'trick' && on > 0) {
-        // The section is cut on the hub of a wheel; a small one drives it.
-        const x = 160, y = 88 + (1 - on) * 110, r = 50
-        cog(ctx, 118, y + 52, 17, 10, -t * 1.5, metal(ctx, 102, y + 36, 134, y + 68, true)); dot(ctx, 118, y + 52, 5, '#3a1c08')
-        cog(ctx, x, y, r, 22, t * 0.68, metal(ctx, x - r, y - r, x + r, y + r))
-        dot(ctx, x, y, r * 0.7, metal(ctx, x + r, y + r, x - r, y - r, true)); dot(ctx, x, y, r * 0.62, '#4a200c')
-        ctx.strokeStyle = 'rgb(20 6 0 / 0.9)'; sign(ctx, SIGNS[info.page] ?? SIGNS[0], x, y + 1.6, 40, 4.4)
-        ctx.strokeStyle = '#ffdc94'; sign(ctx, SIGNS[info.page] ?? SIGNS[0], x, y, 40, 3)
+    } else if (name === 'load' && on > 0) {
+        // Glass tubes in brass caps: the hotter the redder.
+        gauges(play, { ink: '#ffdc94', font: `700 14px ${FONT}` }, (x, level, _i, top, foot) => {
+            slab(ctx, x - 8, top, 16, foot - top, 8, '#1a0c05')
+            const y = lerp(foot - 6, top + 6, level); slab(ctx, x - 6, y, 12, foot - 2 - y, 6, linear(ctx, 0, top, 0, foot, [[0, '#ff4a1c'], [0.4, '#ff9a3c'], [1, '#ffd27a']])); slab(ctx, x - 5, top + 5, 2.6, foot - top - 12, 1.3, 'rgb(255 255 255 / 0.4)')
+            for (let i = 1; i < 6; i++) { ctx.fillStyle = 'rgb(255 220 148 / 0.6)'; ctx.fillRect(x + 9, lerp(foot, top, i / 6), i % 3 ? 3 : 5, 1.2) }
+            for (const y0 of [top - 3, foot - 5]) slab(ctx, x - 10, y0, 20, 8, 2.5, metal(ctx, x - 10, y0, x + 10, y0 + 8))
+        })
+    } else if (name === 'devices' && on > 0) {
+        crowd(play, { ink: '#ffdc94', font: `700 14px ${FONT}` }, (x, y, size, path, k, i) => {
+            const r = size * 0.45 * k
+            cog(ctx, x, y, r, 12, (i % 2 ? -1 : 1) * t * 0.3, metal(ctx, x - r, y - r, x + r, y + r)); dot(ctx, x, y, r * 0.72, '#2a1206')
+            ctx.strokeStyle = '#ffdc94'; sign(ctx, path, x, y, r * 1.02, 1.7)
+        })
     } else if (name === 'road' && on > 0) {
         // Pneumatic mail: a glass pipe grows from one porthole to another.
         const y = play.air, first = play.stop(0), step = play.stop(1) - first, end = first + play.far * step
@@ -109,9 +115,18 @@ export const automaton = () => hero(play => {
     cog(ctx, 58, 45, 7, 8, turned * 0.6, metal(ctx, 51, 38, 65, 52)); dot(ctx, 58, 45, 2, '#2a1206')
     if (hot) for (let i = 0; i < 3; i++) { const k = (t * 0.9 + i / 3) % 1; dot(ctx, 70 + k * 14, 62 - k * 12, 2 + k * 4, `rgb(255 255 255 / ${0.7 * (1 - k)})`) }
     ctx.restore()
-    // Arms: one behind the back of the gearbox, the other turns the crank.
-    arm(ctx, 22, 108, 18, 138, 17, 1, 7.6, '#6a3a14'); arm(ctx, 22, 108, 18, 138, 17, 1, 5, '#d9a656'); dot(ctx, 18, 140, 5, metal(ctx, 13, 135, 23, 145, true))
-    arm(ctx, 70, 108, hx, hy, 21, -1, 8, '#6a3a14'); const [ex, ey] = arm(ctx, 70, 108, hx, hy, 21, -1, 5.2, '#e8b868')
-    for (const [x, y, r] of [[70, 108, 6], [ex, ey, 4.4], [hx, hy, 5]]) dot(ctx, x, y, r, metal(ctx, x - r, y - r, x + r, y + r, true))
+    // Arms of brass: one rests at his side, the other turns the crank.
+    const steelArm = (x: number, y: number, tx: number, ty: number, side: 1 | -1) => {
+        const joint = limb(ctx, x, y, tx, ty, { upper: 20, fore: 22, side, wide: [4.6, 3.6, 3], colour: '#5a3010' })
+        limb(ctx, x, y, tx, ty, { upper: 20, fore: 22, side, wide: [3.4, 2.5, 2], colour: '#e8b868' })
+        for (const [cx2, cy2, r] of [[x, y, 6.4], [joint.ex, joint.ey, 4.8]]) { dot(ctx, cx2, cy2, r, metal(ctx, cx2 - r, cy2 - r, cx2 + r, cy2 + r, true)); dot(ctx, cx2, cy2, r * 0.34, '#4a2010') }
+        // A mitten of two plates holds the handle.
+        ctx.save(); ctx.translate(joint.x, joint.y); ctx.rotate(joint.angle)
+        slab(ctx, -5, -4, 5, 8, 1.6, metal(ctx, 0, -4, 0, 4)); shape(ctx, 'M0 -4.500C7 -6 10 -3 9 -0.500L2 0Z', '#c06a3a'); shape(ctx, 'M0 4.500C7 6 10 3 9 0.500L2 0Z', '#9a4e26')
+        ctx.restore()
+    }
+    steelArm(20, 109, 15 + Math.sin(t * 1.3), 147, -1)
+    steelArm(71, 108, hx - 4, hy, 1)
+    dot(ctx, hx, hy, 3, '#4a2010'); dot(ctx, hx - 0.8, hy - 0.8, 1.2, '#ffe4a4')
 })
 let turned = 0, before = 0

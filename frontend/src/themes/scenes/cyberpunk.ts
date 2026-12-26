@@ -312,6 +312,6 @@ export default function cyberpunk(): Scene {
                 if (Math.sin(t * 0.9) > -0.93) { ctx.fillStyle = '#d8ff5a'; ctx.fillRect(cx + 2.4, floor - 22, 1.8, 1.8); ctx.fillRect(cx + 7, floor - 22, 1.8, 1.8) }
             },
         },
-        dial: runner(HOLOGRAMS),
+        dial: runner(),
     }
 }

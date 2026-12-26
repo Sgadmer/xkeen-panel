@@ -1,0 +1,108 @@
+/* The Quiet Coast (scenes/coast.ts): rain, beacons, a messenger with letters.
+   Points as in old games, but plates of wet slate with mustard corners. */
+[data-theme='coast'] {
+    color-scheme: dark;
+    --font-display: 'XKP Pixel', ui-monospace, monospace;
+    --background: #26343a; --foreground: #eef4f2;
+    --card: #0e181d; --card-foreground: #eef4f2;
+    --popover: #0e181d; --popover-foreground: #eef4f2;
+    --primary: #f2b632; --primary-foreground: #14140c;
+    --secondary: #1f3037; --secondary-foreground: #eef4f2;
+    --muted: #1b2a30; --muted-foreground: #b4c6c8;
+    --accent: #7fe3e0; --accent-foreground: #eef4f2;
+    --destructive: #ff8a70; --border: #4f7f86;
+    --input: #6f949a; --ring: #7fe3e0;
+    --tint: #7fe3e0; --success: #8df0b0; --warning: #ffb84a;
+    --fill: #15232a; --label-tertiary: #93a8ac;
+    --ink: #eef4f2; --ink-contrast: #0e181d; --sheet: #0e181d;
+    --selected: #0e181d; --selected-foreground: #f2b632; --tint-foreground: #0e181d;
+    --track: #22343b; --check: #f2b632; --highlight: #f2b632; --logo: #f2b632;
+    --series-2: #8df0b0; --series-3: #f2b632; --signal-mid: #f2b632;
+    --radius: 0px; --card-radius: 0px; --panel-radius: 0px;
+}
+
+html[data-theme='coast'] {
+    --stage: 224px;
+    --rest: 100px;
+    &, *, *::before, *::after { border-radius: 0; }
+    canvas { image-rendering: pixelated; }
+    [data-slot='world-tile'] { image-rendering: pixelated; background-position: 0 0; }
+    .bg-page { background: var(--background); }
+
+    /* Letters over the sky and the ground carry their own black outline. */
+    .page-head, main h2.uppercase, main section > p, main p.px-1 {
+        text-shadow: 2px 0 #0a1216, -2px 0 #0a1216, 0 2px #0a1216, 0 -2px #0a1216, 2px 2px #0a1216, -2px -2px #0a1216, 2px -2px #0a1216, -2px 2px #0a1216;
+    }
+    .page-head :is(p, a), main section > p.px-4, main h2.uppercase, main p.px-1 { color: #fff; }
+    /* The font is drawn on a grid of 11 points: at 22 and 33 pixels every point is whole. */
+    h1 { font-size: 33px; font-weight: 400; letter-spacing: 0; }
+    nav.flex-col > [data-tab] { font-family: var(--font-display); font-size: 22px; font-weight: 400; letter-spacing: 0; }
+    :is(.tracking-\[-0\.43px\], .tracking-\[-0\.24px\], .tracking-\[-0\.08px\]) { letter-spacing: 0; }
+
+
+    :is(.rounded-card, .wide-card, [data-slot='card']), .glass, :is([role='dialog'], [role='alertdialog'], dialog) {
+        border: 4px solid transparent;
+        border-image: url('./art/coast-card.svg') 12 fill / 12px stretch;
+        background: none;
+        box-shadow: none;
+        backdrop-filter: none;
+    }
+    .glass-tint { background: none; box-shadow: none; }
+
+    :is(button, a):is(.bg-primary, .bg-fill):not([role='switch']) {
+        border: 3px solid transparent;
+        border-image: url('./art/coast-button.svg') 9 fill / 9px stretch;
+        background: none;
+        color: var(--primary);
+        font-weight: 600;
+    }
+    :is(button, a).bg-fill:not([role='switch']) { border-image-source: url('./art/coast-field.svg'); color: var(--foreground); }
+    main > div > :is(button, a, div > button) { background-color: #0e181d; }
+    :is(input:not([type='checkbox'], [type='radio'], .bare), textarea:not(.bare), select) { border: 3px solid transparent; border-image: url('./art/coast-field.svg') 9 fill / 9px stretch; background: none; }
+    .bg-fill:has(> .bare) { background: #111d22; box-shadow: 0 0 0 3px #6f949a; }
+    select, select option { background-color: #111d22; }
+
+    [data-slot='icon-tile'] { background: #0e181d; color: color-mix(in srgb, var(--tile) 80%, #fff); box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--tile) 80%, #fff); }
+    [data-slot='icon-tile'] svg { shape-rendering: crispEdges; }
+    [role='switch'] { border: 3px solid #6f949a; background: #0e181d; padding: 2px; }
+    [role='switch'] > span { background: #6f949a; width: 18px; height: 21px; box-shadow: none; }
+    [role='switch'].h-5 > span { width: 12px; height: 12px; }
+    [role='switch'][aria-checked='true'] { background: #1c4a48; }
+    [role='switch'][aria-checked='true'] > span { background: url('./art/coast-like.svg') center / 18px 18px no-repeat; }
+    [data-slot='segmented'] { background: #0e181d; border: 3px solid #6f949a; }
+    [data-slot='segmented'] > [aria-checked='true'] { box-shadow: inset 0 0 0 3px var(--tint); }
+
+    /* A thumb up points at the open section. */
+    [data-slot='nav-pill'] { background: url('./art/coast-like.svg') 6px center / 18px 18px no-repeat; }
+    nav [aria-current='page'] { color: var(--tint); }
+    nav.flex-col > [aria-current='page'] { padding-left: 32px; }
+    nav.flex-col > [aria-current='page'] > svg { display: none; }
+
+    /* On a phone the sections are a row of plates. */
+    nav.grid { gap: 4px; padding: 4px; }
+    nav.grid > [data-tab] { border: 2px solid #f2b632; color: #f2b632; background: #0e181d; }
+    nav.grid > [aria-current='page'] { border-color: #7fe3e0; color: #7fe3e0; }
+    nav.grid > [aria-current='page'] > svg { opacity: 0; }
+    nav.grid > [data-slot='nav-pill'] { z-index: 1; pointer-events: none; background-position: center 8px; background-size: 18px 18px; }
+
+    [data-slot='instrument'] { border-top: 3px solid #4f7f86; margin-inline: -12px; padding: 0 12px; }
+    [data-slot='instrument'] dl { font-size: 13px; gap: 6px; }
+    [data-slot='instrument'] dt { color: #fff; }
+    [data-slot='instrument'] i { height: 9px; border-radius: 0; background: linear-gradient(#7fe3e0, #7fe3e0) 0 / calc(var(--v) * 100%) 100% no-repeat, #22343b; transition: none; }
+}
+
+@media (width < 64rem) {
+    html[data-theme='coast'] { --stage: 180px; --rest: 60px; }
+}
+
+html[data-theme='coast'][data-effects='on'] {
+    [data-slot='nav-pill'] { animation: coast-beat 1s steps(1) infinite; }
+    h1 { animation: coast-type 0.2s steps(6); }
+    @media (hover: hover) {
+        :is(button, a):is(.bg-primary, .bg-fill):not([role='switch'], :disabled):hover { border-image-source: url('./art/coast-button-on.svg'); color: var(--tint); }
+        a.rounded-card:hover { transform: translateY(-4px); transition: transform 120ms steps(2); }
+    }
+}
+
+@keyframes coast-beat { 50% { opacity: 0.55; } }
+@keyframes coast-type { from { clip-path: inset(-6px 100% -6px 0); } to { clip-path: inset(-6px 0 -6px 0); } }

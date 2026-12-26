@@ -65,8 +65,8 @@ export type Scene = {
     tile?: (info: Info) => { image: HTMLCanvasElement; size: number }
     /** The character at the foot of the side menu. */
     dial?: Layer & { height: number }
-    /** What follows the pointer: light on polished plates, or dust behind a wand. */
-    pointer?: 'shine' | 'dust'
+    /** What answers the pointer: light on polished plates, dust behind a wand, a thumb up for a pressed button. */
+    pointer?: 'shine' | 'dust' | 'likes'
 }
 
 export const TAU = Math.PI * 2
@@ -209,10 +209,10 @@ export const tripTime = (info: Info, slow: number, fast: number) => (info.ping >
 
 // ---- What the character in the side menu does. ----
 
-/** flag: takes out the flag of the server. road: lays the way out, stop by stop.
-    speed: shows how fast the line is. trick: does something for the open section. */
+/** flag: takes out the flag of the server with its answer time. road: lays the way out, stop by stop.
+    speed: how fast the line is. load: the processor, the memory, the temperature. devices: who is in the network. */
 export type Act = {
-    name: 'flag' | 'road' | 'speed' | 'trick'
+    name: 'flag' | 'road' | 'speed' | 'load' | 'devices'
     /** Seconds since the act began. */
     s: number
     /** How far the thing is out: grows from 0 to 1, holds, and goes back at the end. */
@@ -221,30 +221,33 @@ export type Act = {
     turn: number
 }
 
-const LENGTH = { flag: 9, road: 13, speed: 8, trick: 8 }
+const LENGTH = { flag: 9, road: 13, speed: 8, load: 8, devices: 8 }
 const REST = 1.6
+/** Sections that have something of their own to show, in the order of the menu. */
+const ANSWER: Record<number, Act['name']> = { 0: 'road', 2: 'flag', 4: 'devices', 6: 'load' }
 
-/** Keeps the order of acts. A new section or a new server interrupts it: the character
-    answers at once and then goes on. Without the VPN it only tries the road again. */
+/** Keeps the order of acts. A new server, or a section with figures of its own, interrupts it:
+    the character answers at once and then goes on. Without the VPN it only tries the road again. */
 export function director() {
-    const order = ['flag', 'road', 'speed', 'trick'] as const
+    const order = ['flag', 'road', 'speed', 'load', 'devices'] as const
     let at = 0, began = 0, last = -1, turn = 0
     let page = -1, flag = '', gap = -1
     return (info: Info, t: number): Act => {
         if (info.still) return { name: 'road', s: 8, on: 1, turn: 0 }
+        const known = (name: Act['name']) => (name === 'flag' ? !!info.flag : name === 'speed' ? info.down >= 0 : name === 'load' ? info.cpu >= 0 : name === 'devices' ? info.online > 0 : true)
         const play = (name: Act['name']) => { at = order.indexOf(name); began = t; turn++ }
         // A canvas that was put back on the page counts its time anew.
         if (t < last) began = t
         last = t
-        if (page >= 0 && page !== info.page) play('trick')
-        else if (gap !== info.gap) play('road')
+        const asked = page >= 0 && page !== info.page && info.gap < 0 ? ANSWER[info.page] : undefined
+        if (gap !== info.gap) play('road')
+        else if (asked && known(asked)) play(asked)
         else if (info.gap < 0 && info.flag && flag !== info.flag) play('flag')
         page = info.page; flag = info.flag; gap = info.gap
         if (t - began > LENGTH[order[at]] + REST) {
-            let next: Act['name'] = info.gap >= 0 ? 'road' : order[(at + 1) % order.length]
-            if (next === 'flag' && !info.flag) next = 'road'
-            if (next === 'speed' && info.down < 0) next = 'trick'
-            play(next)
+            let next = at
+            do next = (next + 1) % order.length; while (!known(order[next]))
+            play(info.gap >= 0 ? 'road' : order[next])
         }
         const name = order[at], s = t - began
         return { name, s, on: ease(s / 0.9) * ease((LENGTH[name] - s) / 0.9), turn }
@@ -259,17 +262,14 @@ export const HOME = 'M4 11 12 4 20 11M6 10V20H18V10M10 20V14H14V20'
 export const GLOBE = 'M12 3A9 9 0 1 0 12 21A9 9 0 1 0 12 3M3.500 9H20.500M3.500 15H20.500M12 3C8 8 8 16 12 21M12 3C16 8 16 16 12 21'
 export const SHIELD = 'M12 3 20 6V11C20 16 16.500 19.500 12 21C7.500 19.500 4 16 4 11V6Z'
 export const GATE = 'M5 21V11A7 7 0 0 1 19 11V21M9 21V12A3 3 0 0 1 15 12V21M3 21H21'
-/** Pictures of the sections in a square of 24, in the order of the menu. */
-export const SIGNS = [
-    SHIELD + 'M8.500 12 11 14.500 15.500 9.500',
-    'M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4ZM14 14H20V20H14Z',
-    GLOBE,
-    'M5 3H16L19 6V21H5ZM8 9H16M8 13H16M8 17H13',
-    'M3 5H21V16H3ZM8 20H16M12 16V20',
-    'M12 21V4M12 5H19L21 7.500 19 10H12M12 12H5L3 14.500 5 17H12',
-    'M2 12H7L10 5 14 19 17 12H22',
-    'M' + Array.from({ length: 32 }, (_, i) => { const a = ((i - 1.5) / 32) * TAU, r = i % 4 === 1 || i % 4 === 2 ? 10 : 7.4; return `${(12 + Math.cos(a) * r).toFixed(1)} ${(12 + Math.sin(a) * r).toFixed(1)}` }).join('L') + 'ZM12 9A3 3 0 1 0 12 15A3 3 0 1 0 12 9',
+/** The processor, the memory, the temperature. */
+export const CHIPS = [
+    'M7 7H17V17H7ZM10 3V7M14 3V7M10 17V21M14 17V21M3 10H7M3 14H7M17 10H21M17 14H21',
+    'M3 7H21V17H3ZM7 10V14M12 10V14M17 10V14M6 17V20M18 17V20',
+    'M10 5A2 2 0 0 1 14 5V13A4.500 4.500 0 1 1 10 13ZM12 9V16',
 ]
+export const SCREEN = 'M3 5H21V16H3ZM8 20H16M12 16V20'
+export const PHONE = 'M7 3H17V21H7ZM11 18H13'
 const lines = new Map<string, Path2D>()
 /** Strokes a picture from a square of 24 around a point. */
 export function sign(ctx: Ctx, path: string, x: number, y: number, size: number, width = 2) {

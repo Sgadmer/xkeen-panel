@@ -140,7 +140,7 @@ export function AppShell() {
                 </div>
             )}
 
-            <Glass className='sticky top-3 hidden h-[calc(100dvh-1.5rem)] w-60 shrink-0 flex-col gap-1 rounded-panel px-3 py-5 lg:flex'>
+            <Glass className='side-menu sticky top-3 hidden h-[calc(100dvh-1.5rem)] w-60 shrink-0 flex-col gap-1 rounded-panel px-3 py-5 lg:flex'>
                 <div className='flex items-center gap-2.5 px-2 pb-4'>
                     <Logo size={34} />
                     <div>

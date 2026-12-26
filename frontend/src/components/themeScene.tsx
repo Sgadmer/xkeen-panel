@@ -319,6 +319,46 @@ function Dust() {
     return <canvas ref={canvas} aria-hidden className='pointer-events-none fixed inset-0 z-[60]' />
 }
 
+const LIKE = ['....aa...', '...aaa...', '...aa....', 'bbaaaaaa.', 'bbaaaaaaa', 'bbaaaaaa.', 'bbaaaaaaa', 'bbaaaaaa.', '..aaaaa..']
+
+// Three thumbs go up from a button that has been pressed.
+function Likes() {
+    const canvas = useRef<HTMLCanvasElement>(null)
+    useEffect(() => {
+        const element = canvas.current, ctx = element?.getContext('2d')
+        if (!element || !ctx) return
+        let flying: { x: number; y: number; born: number; lean: number }[] = [], frame = 0
+        const size = () => { element.width = innerWidth; element.height = innerHeight }
+        const paint = (now: number) => {
+            ctx.clearRect(0, 0, element.width, element.height)
+            flying = flying.filter(like => now - like.born < 1000)
+            for (const like of flying) {
+                const age = (now - like.born) / 1000
+                if (age < 0) continue
+                const x = Math.round((like.x + like.lean * age * 26) / 3) * 3, y = Math.round((like.y - 18 - age * 58) / 3) * 3
+                ctx.globalAlpha = Math.min(1, (1 - age) * 2.4)
+                LIKE.forEach((row, dy) => [...row].forEach((mark, dx) => { if (mark === '.') return; ctx.fillStyle = mark === 'a' ? '#f2b632' : '#7fe3e0'; ctx.fillRect(x - 13 + dx * 3, y + dy * 3, 3, 3) }))
+            }
+            frame = flying.length ? requestAnimationFrame(paint) : 0
+        }
+        const press = (event: PointerEvent) => {
+            if (!(event.target instanceof Element) || !event.target.closest('button, a, [role=switch]')) return
+            for (let i = 0; i < 3; i++) flying.push({ x: event.clientX, y: event.clientY, born: performance.now() + i * 110, lean: i - 1 })
+            flying = flying.slice(-12)
+            if (!frame) frame = requestAnimationFrame(paint)
+        }
+        size()
+        window.addEventListener('resize', size)
+        window.addEventListener('pointerdown', press, { passive: true })
+        return () => {
+            cancelAnimationFrame(frame)
+            window.removeEventListener('resize', size)
+            window.removeEventListener('pointerdown', press)
+        }
+    }, [])
+    return <canvas ref={canvas} aria-hidden className='pointer-events-none fixed inset-0 z-[60]' />
+}
+
 /** The world behind the pages. */
 export function SceneBackdrop() {
     const { scene, info } = useStage()
@@ -342,6 +382,7 @@ export function SceneBackdrop() {
         </div>
         {!info.still && scene.pointer === 'shine' && <Shine />}
         {!info.still && scene.pointer === 'dust' && createPortal(<Dust />, document.body)}
+        {!info.still && scene.pointer === 'likes' && createPortal(<Likes />, document.body)}
     </>
 }
 
@@ -351,7 +392,9 @@ const figure = { format: (value: number) => tenths.format(value < 10 ? value : M
 /** Fills the empty foot of the side menu: a character of the theme shows the server,
     the way out and the speed one after another, and answers when a section opens. */
 export function SceneInstrument() {
-    const { scene, info } = useStage()
+    const { scene, info: stage } = useStage()
+    const { menu } = useLook()
+    const info = useMemo(() => stage && { ...stage, still: stage.still || !menu }, [stage, menu])
     if (!scene || !info) return <div className='flex-1' />
     const load: [string, number, string][] = [['Процессор', info.cpu, '%'], ['Память', info.ram, '%'], ['Температура', info.temp, '°']]
     const speeds = info.down < 0 ? '—' : `↓ ${figure.format(info.down)} ↑ ${figure.format(info.up)} Мбит/с`
