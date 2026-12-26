@@ -29,6 +29,8 @@ export const THEMES: Theme[] = [
     { id: 'catppuccin', name: 'Catppuccin', hint: 'Тёмная с мягкой пастелью', dark: true, bar: '#11111b', lens: true },
     { id: 'nord', name: 'Nord', hint: 'Холодная северная синева', dark: true, bar: '#242933', lens: true },
     { id: 'gruvbox', name: 'Gruvbox', hint: 'Тёплая ретро, охра и оранжевый', dark: true, bar: '#1a1c1d', lens: true },
+    // The mood of some comes from games: cyberpunk from Cyberpunk 2077, skyrim from the night menus of Skyrim,
+    // pixel from Undertale, pass from Death Stranding. Every picture and character is drawn for this panel.
     { id: 'cyberpunk', name: 'Киберпанк', hint: 'Дождливая улица и голограммы', dark: true, bar: '#07060f', scene: () => import('@/themes/scenes/cyberpunk') },
     { id: 'steampunk', name: 'Стимпанк', hint: 'Мастерская, приборы и шестерни', dark: true, bar: '#2c1710', scene: () => import('@/themes/scenes/steampunk') },
     { id: 'steel', name: 'Сталь', hint: 'Литейный цех и расплавленный металл', dark: true, bar: '#0a0d10', scene: () => import('@/themes/scenes/steel') },
@@ -36,8 +38,8 @@ export const THEMES: Theme[] = [
     { id: 'matte', name: 'Тёмная матовая', hint: 'Прибор с ручкой, лампами и гнёздами', dark: true, bar: '#1c1c1b', scene: () => import('@/themes/scenes/matte') },
     { id: 'glossy', name: 'Тёмная глянцевая', hint: 'Чёрное зеркало с лентой света', dark: true, bar: '#000000', scene: () => import('@/themes/scenes/glossy') },
     { id: 'light', name: 'Светлая', hint: 'Утреннее солнце и тени листьев', dark: false, bar: '#f7f5f0', scene: () => import('@/themes/scenes/light') },
-    { id: 'skyrim', name: 'Skyrim', hint: 'Ночное небо и созвездия', dark: true, bar: '#05080c', scene: () => import('@/themes/scenes/skyrim') },
-    { id: 'pixel', name: 'Пиксельная', hint: 'Подземный мир в духе старых игр', dark: true, bar: '#000000', scene: () => import('@/themes/scenes/pixel') },
+    { id: 'skyrim', name: 'Север', hint: 'Ночное небо и созвездия', dark: true, bar: '#05080c', scene: () => import('@/themes/scenes/skyrim') },
+    { id: 'pixel', name: 'Магическая', hint: 'Волшебник и подземный мир из пикселей', dark: true, bar: '#000000', scene: () => import('@/themes/scenes/pixel') },
     { id: 'pass', name: 'Дальний перевал', hint: 'Горы, дождь и дорога, которую строят', dark: true, bar: '#1a1830', scene: () => import('@/themes/scenes/pass') },
 ]
 
