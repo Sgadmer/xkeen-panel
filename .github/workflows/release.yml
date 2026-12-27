@@ -11,7 +11,7 @@ on:
       version:
         description: 'Точный тег выпуска'
         required: true
-        default: 'v4.0.1'
+        default: 'v4.1.0'
         type: string
 permissions:
   contents: write
