@@ -1,6 +1,6 @@
 import { clamp, css, director, ease, hash, lerp, pace, rgb, sheet, TAU, type Layer } from '../scenes/kit'
 import { bend, FIRE, glow, look, set } from '../scenes/hole'
-import { flagOf, letters, print, sprite, way } from '../scenes/points'
+import { flagOf, letters, plate, print, sprite, way } from '../scenes/points'
 import { halo } from '../scenes/sprites'
 import { follower } from '../scenes/hero'
 
@@ -55,13 +55,13 @@ export const hole = (): Layer & { height: number } => {
             }
             if (name === 'load' && on > 0) [info.cpu, info.ram, info.temp].forEach((value, i) => {
                 // Three worlds filled as high as the router is busy; it drinks from them.
-                const k = ease((s - 0.2 - i * 0.25) / 0.7) * on, R = 10, x = lerp(hx, 70, k), y = lerp(hy, [16, 45, 74][i], k), level = clamp(value / 100) * ease((s - 0.6 - i * 0.25) / 1.3), tones = [['#123c5c', '#2c94d8', '#a8e8ff'], ['#4a1c50', '#c850a8', '#ffc0ec'], hot ? ['#5c1410', '#f03a20', '#ffc0a0'] : ['#5c2c10', '#f09030', '#ffe49a']][i]; if (k <= 0) return
+                const k = ease((s - 0.2 - i * 0.25) / 0.7) * on, R = 11, x = lerp(hx, Math.min(69, W - 37), k), y = lerp(hy, [16, 45, 74][i], k), level = clamp(value / 100) * ease((s - 0.6 - i * 0.25) / 1.3), tones = [['#123c5c', '#2c94d8', '#a8e8ff'], ['#4a1c50', '#c850a8', '#ffc0ec'], hot ? ['#5c1410', '#f03a20', '#ffc0a0'] : ['#5c2c10', '#f09030', '#ffe49a']][i]; if (k <= 0) return
                 for (let q = 0; q < 12; q++) { const f = (t * 0.5 + q / 12 + i * 0.3) % 1, px = lerp(x - R + 1, hx + 9, f), py = lerp(y, hy, f * f) + Math.sin(f * 3) * (1 - i) * 3; if (k > 0.95) r(px, py, f < 0.5 ? 2 : 1, 1, css(rgb(tones[1]), 0.75 * (1 - f * 0.6))) }
                 for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) {
                     const q = Math.hypot(a, b); if (q > (R + 0.3) * k) continue
                     const wet = b > R - level * R * 2 + Math.sin(a * 0.6 + t * 2.4 + i) * 0.9, top = b < R - level * R * 2 + 2; ctx.fillStyle = q > R - 0.8 ? (a - b > 0 ? '#c8d4f4' : '#5a6698') : wet ? (top ? tones[2] : a + b > 4 ? tones[0] : tones[1]) : a - b > 6 && q < R - 2 ? 'rgb(200 214 255 / 0.26)' : 'rgb(120 140 210 / 0.1)'; ctx.fillRect(Math.round(x) + a, Math.round(y) + b, 1, 1)
                 }
-                r(x + 3, y - 6, 2, 2, '#ffffff'); if (k > 0.95 && value >= 0) print(ctx, Math.round(value) + (i < 2 ? '%' : '°'), 94, Math.round(y) - 3, tones[2])
+                r(x + 3, y - 7, 2, 2, '#ffffff'); if (k > 0.95) plate(ctx, i, Math.round(x), Math.round(y) - 3, '#ffffff', 'rgb(8 10 26 / 0.74)'); if (k > 0.95 && value >= 0) print(ctx, Math.round(value) + (i < 2 ? '%' : '°'), Math.min(94, W - 11), Math.round(y) - 3, tones[2])
             })
 
             // The hole itself.

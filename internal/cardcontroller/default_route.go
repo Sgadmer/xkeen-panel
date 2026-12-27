@@ -20,10 +20,13 @@ type DefaultRoute struct {
 	Group, Auto, Name, Protocol, Current, Pinned      string
 	ScopeID, SelectionKind, SelectionName, SourceName string
 	CurrentSource                                     string
-	Selective                                         bool
-	Nodes                                             []xkeen.PoolNodeView
-	PoolExit                                          *PoolExitView
-	probeTarget                                       string
+	// MainServer is the pool's own choice while the default route takes the
+	// pool's twin for the exit proxy: the cards without the proxy use it.
+	MainServer  string
+	Selective   bool
+	Nodes       []xkeen.PoolNodeView
+	PoolExit    *PoolExitView
+	probeTarget string
 }
 
 func nativeDefault(p profile, live map[string]selector) (group, auto string) {
@@ -208,6 +211,9 @@ func (c *Controller) currentDefault(ctx context.Context) (profile, DefaultRoute,
 		// With the exit proxy the route takes the pool's twin, whose servers
 		// need not be among the pool's own members.
 		twin := endpoint == nodePrefix+compatPoolID(state.ScopeID)
+		if id, ok := strings.CutPrefix(live[nodePrefix+state.ScopeID].Now, nodePrefix); ok && twin && validHash(id) {
+			state.MainServer = id
+		}
 		if twin || endpoint == nodePrefix+state.ScopeID {
 			// The pool group's live choice is the server new connections use.
 			id, _ := strings.CutPrefix(live[endpoint].Now, nodePrefix)

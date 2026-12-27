@@ -401,7 +401,7 @@ func TestNamedPoolThroughMihomoAndXray(t *testing.T) {
 	// The pool is the selection; the server it uses now is the current one.
 	initial, err := c.Default(ctx)
 	if err != nil || initial.SelectionKind != "auto" || initial.ScopeID != pool.ID || initial.SelectionName != spec.Name ||
-		initial.Current != xkeen.ServiceTargetID(member) || initial.Name != member.Name {
+		initial.Current != xkeen.ServiceTargetID(member) || initial.Name != member.Name || initial.MainServer != "" {
 		t.Fatal("default pool", initial, err)
 	}
 	live, err := p.api.selectors(ctx)

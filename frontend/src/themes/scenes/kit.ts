@@ -20,7 +20,7 @@ export type Info = {
     road: Stop[]
     /** The stop that does not answer; -1 while the way is whole. */
     gap: number
-    /** The main server: flag, country code and answer time; empty or 0 when unknown. */
+    /** The server ordinary traffic goes through: flag, country code and answer time; empty or 0 when unknown. */
     flag: string
     code: string
     ping: number
@@ -277,11 +277,8 @@ export const GLOBE = 'M12 3A9 9 0 1 0 12 21A9 9 0 1 0 12 3M3.500 9H20.500M3.500 
 export const SHIELD = 'M12 3 20 6V11C20 16 16.500 19.500 12 21C7.500 19.500 4 16 4 11V6Z'
 export const GATE = 'M5 21V11A7 7 0 0 1 19 11V21M9 21V12A3 3 0 0 1 15 12V21M3 21H21'
 /** The processor, the memory, the temperature. */
-export const CHIPS = [
-    'M7 7H17V17H7ZM10 3V7M14 3V7M10 17V21M14 17V21M3 10H7M3 14H7M17 10H21M17 14H21',
-    'M3 7H21V17H3ZM7 10V14M12 10V14M17 10V14M6 17V20M18 17V20',
-    'M10 5A2 2 0 0 1 14 5V13A4.500 4.500 0 1 1 10 13ZM12 9V16',
-]
+/** What the three gauges of the load are about. */
+export const LOAD = ['CPU', 'MEM', 'TEMP']
 export const SCREEN = 'M3 5H21V16H3ZM8 20H16M12 16V20'
 export const PHONE = 'M7 3H17V21H7ZM11 18H13'
 const lines = new Map<string, Path2D>()

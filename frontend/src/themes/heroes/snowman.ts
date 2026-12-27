@@ -1,5 +1,5 @@
 import { clamp, director, ease, lerp, pace, TAU, type Layer } from '../scenes/kit'
-import { blow, letters, print, sprite, way } from '../scenes/points'
+import { blow, letters, places, plate, print, sprite, way } from '../scenes/points'
 import { figure, type Vec } from '../scenes/solid'
 import { halo, painter, pen, twinkle, type Sprites } from '../scenes/sprites'
 import { BULBS, fir } from '../scenes/village'
@@ -59,9 +59,9 @@ export const snowman = (): Layer & { height: number } => {
                 // Three candles as tall as the router is busy.
                 const wax = [['#1f7a54', '#40b87c', '#a4f4c4'], ['#8c2438', '#e84c50', '#ffa898'], hot ? ['#8c1c14', '#ff4a24', '#ffc0a0'] : ['#a86c1c', '#ffc040', '#fff0a8']]
                 ;[info.cpu, info.ram, info.temp].forEach((value, i) => {
-                    const show = ease((s - 0.2 - i * 0.2) / 0.5) * on, x = 63 + i * 17, tall = Math.round(6 + clamp(value / 100) * 44 * ease((s - 0.5 - i * 0.25) / 1.2) * on), foot = H - 5, c = wax[i]; if (show <= 0) return
+                    const show = ease((s - 0.2 - i * 0.2) / 0.5) * on, x = places(W)[i], tall = Math.round(6 + clamp(value / 100) * 40 * ease((s - 0.5 - i * 0.25) / 1.2) * on), foot = H - 9, c = wax[i]; if (show <= 0) return
                     for (let y = 0; y < tall; y++) { const stripe = (y + i) % 6 < 2; r(x - 3, foot - 3 - y, 7, 1, stripe ? c[2] : c[1]); r(x + 2, foot - 3 - y, 2, 1, stripe ? c[1] : c[0]) } r(x - 4, foot - tall - 2, 2, 4, c[2]); r(x + 3, foot - tall - 2, 1, 6, c[1]); r(x - 3, foot - tall - 3, 7, 1, '#ffffff')
-                    r(x - 6, foot - 3, 13, 3, '#a8742c'); r(x - 6, foot - 3, 13, 1, '#ffd860'); r(x - 4, foot, 9, 2, '#7c4c1c'); halo(ctx, x, foot - tall - 8, 9, 'rgb(255 214 110 / 0.35)', 1.2 * on); if (show > 0.9) { const y = foot - tall - 4, lick = Math.sin(t * 9 + i * 2) > 0.2 ? 1 : 0, lean = Math.round(Math.sin(t * 5 + i * 3) * 0.7); r(x, y, 1, 1, '#4c3024'); r(x - 1, y - 4, 3, 4, '#ff9a30'); r(x + lean, y - 7 - lick, 1, 3 + lick, '#ff9a30'); r(x - 1, y - 3, 3, 2, '#ffd860'); r(x, y - 5, 1, 4, '#fff8d8') }
+                    r(x - 6, foot - 3, 13, 1, '#ffd860'); plate(ctx, i, x, foot - 2, '#ffe9a0', '#5c3a14'); halo(ctx, x, foot - tall - 8, 9, 'rgb(255 214 110 / 0.35)', 1.2 * on); if (show > 0.9) { const y = foot - tall - 4, lick = Math.sin(t * 9 + i * 2) > 0.2 ? 1 : 0, lean = Math.round(Math.sin(t * 5 + i * 3) * 0.7); r(x, y, 1, 1, '#4c3024'); r(x - 1, y - 4, 3, 4, '#ff9a30'); r(x + lean, y - 7 - lick, 1, 3 + lick, '#ff9a30'); r(x - 1, y - 3, 3, 2, '#ffd860'); r(x, y - 5, 1, 4, '#fff8d8') }
                     if (on > 0.95 && value >= 0) print(ctx, Math.round(value) + (i < 2 ? '%' : '°'), x + 1, 19 - (i % 2) * 11, c[2])
                 })
                 const at = clamp((s - 0.5) / 2.4); hx = 44 + at * 5; hy = 48 + Math.sin(t * 2) * 1.5

@@ -149,6 +149,10 @@ func TestMainRouteThroughTwinNamesItsServer(t *testing.T) {
 		if err != nil || state.SelectionKind != "auto" || state.ScopeID != allPoolID || state.Current != id || state.Name != s.Name || state.SourceName != s.SourceName {
 			t.Fatalf("server %s is shown as %+v %v", s.Name, state, err)
 		}
+		// The cards without the proxy keep the ordinary pool's own choice.
+		if nodePrefix+state.MainServer != live[nodePrefix+allPoolID].Now {
+			t.Fatalf("main server %q, the pool uses %q", state.MainServer, live[nodePrefix+allPoolID].Now)
+		}
 	}
 	if !outside {
 		t.Fatal("no server outside the ordinary pool was tried")

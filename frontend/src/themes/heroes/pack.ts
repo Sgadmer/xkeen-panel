@@ -1,5 +1,5 @@
 import { clamp, director, ease, lerp, pace, type Layer } from '../scenes/kit'
-import { blow, flagOf, guests, letters, print, seats, sprite, way } from '../scenes/points'
+import { blow, flagOf, guests, letters, places, plate, print, seats, sprite, way } from '../scenes/points'
 import { figure, type Vec } from '../scenes/solid'
 import { follower } from '../scenes/hero'
 import model from './models/pack.bin?url'
@@ -70,16 +70,16 @@ export const pack = (): Layer & { height: number } => {
                 // Three bobbins, wound as full as the router is busy.
                 const kinds = [['#1c6a5c', '#2ca088', '#5cd8b4', '#a8ffe0'], ['#7a2458', '#b83c80', '#f06aa8', '#ffb0d4'], info.temp >= 75 ? ['#7a1c14', '#c03424', '#ff6a4a', '#ffb8a0'] : ['#8a5a10', '#c88a1c', '#ffcc48', '#fff0a8']]
                 ;[info.cpu, info.ram, info.temp].forEach((value, i) => {
-                    const x = 63 + i * 17, top = 31, foot = floor, up = Math.round((foot - top - 8) * clamp(value / 100) * ease((s - 0.5 - i * 0.25) / 1.2) * on), show = ease((s - 0.2 - i * 0.2) / 0.5) * on
+                    const x = places(W)[i], top = 31, foot = floor, up = Math.round((foot - top - 11) * clamp(value / 100) * ease((s - 0.5 - i * 0.25) / 1.2) * on), show = ease((s - 0.2 - i * 0.2) / 0.5) * on
                     if (show <= 0) return
                     const dy = Math.round((1 - show) * 20)
                     r(x - 2, top + dy, 5, foot - top - dy, '#64381c'); r(x - 1, top + dy, 2, foot - top - dy, '#94582c')
-                    for (let y = 0; y < up; y++) { const c = kinds[i], q = y % 3 === 2; r(x - 6, foot - 5 - y, 13, 1, c[q ? 0 : 1]); r(x - 4, foot - 5 - y, 8, 1, c[q ? 1 : 2]); r(x - 3, foot - 5 - y, 2, 1, c[q ? 2 : 3]) }
-                    for (const y of [top + dy, foot - 4]) { r(x - 7, y, 15, 4, '#3c2012'); r(x - 7, y, 15, 3, '#bc8038'); r(x - 7, y, 15, 1, '#ffdc98') }
+                    for (let y = 0; y < up; y++) { const c = kinds[i], q = y % 3 === 2; r(x - 6, foot - 8 - y, 13, 1, c[q ? 0 : 1]); r(x - 4, foot - 8 - y, 8, 1, c[q ? 1 : 2]); r(x - 3, foot - 8 - y, 2, 1, c[q ? 2 : 3]) }
+                    r(x - 7, top + dy, 15, 4, '#3c2012'); r(x - 7, top + dy, 15, 3, '#bc8038'); r(x - 7, top + dy, 15, 1, '#ffdc98'); plate(ctx, i, x, foot - 7, '#ffe9bc', '#4c2a14')
                     if (on > 0.95 && value >= 0) print(ctx, Math.round(value) + (i < 2 ? '%' : '°'), x + 1, 19 - (i % 2) * 11, kinds[i][2])
                 })
                 // The star runs its thread over the bobbins.
-                ox = 63 + clamp((s - 0.6) / 3) * 34 + Math.sin(t * 1.2) * 2; oy = 70 + Math.sin(t * 2.2) * 5; size = 0.6; speed = 5 * on
+                ox = places(W)[0] + clamp((s - 0.6) / 3) * 34 + Math.sin(t * 1.2) * 2; oy = 70 + Math.sin(t * 2.2) * 5; size = 0.6; speed = 5 * on
             } else if (name === 'devices' && on > 0) {
                 // A tub with a duck for every device; the star holds a line with a ring over them and counts.
                 const y = H - 17, up = Math.round((1 - on) * 24), ducks = seats(info.online, mid + 2, y + 3 + up, [15, 9]), next = ducks[Math.floor(s * 0.9) % Math.max(1, ducks.length)]

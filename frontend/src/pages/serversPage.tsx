@@ -259,6 +259,7 @@ export function ServersPage() {
                             : 0
                         : n.latency_ms,
                     current: n.tag === pool?.current_tag,
+                    main: n.tag === pool?.main_tag,
                     excluded: !!n.excluded_until,
                 }
             })
@@ -266,6 +267,7 @@ export function ServersPage() {
             .sort(
                 (a, b) =>
                     Number(b.current) - Number(a.current) ||
+                    Number(b.main) - Number(a.main) ||
                     Number(a.excluded) - Number(b.excluded) ||
                     rank(a.latency) - rank(b.latency),
             )
@@ -581,6 +583,7 @@ export function ServersPage() {
                                     // like any other, and the router's number returns afterwards.
                                     measuring={r.node.server_id >= 0 && isPendingServer(r.node.server_id)}
                                     current={r.current}
+                                    main={r.main}
                                     countryExcluded={r.server ? serverExcluded(avoidCountries, r.server) : locationExcluded(avoidCountries, r.country)}
                                     busy={routeBusy}
                                     probeBusy={checking || routeBusy}
@@ -851,6 +854,7 @@ function PoolRow({
     liveLatency,
     measuring,
     current,
+    main,
     countryExcluded,
     busy,
     probeBusy,
@@ -866,6 +870,7 @@ function PoolRow({
     liveLatency?: number
     measuring: boolean
     current: boolean
+    main: boolean
     countryExcluded: boolean
     busy: boolean
     probeBusy: boolean
@@ -881,6 +886,9 @@ function PoolRow({
             chips={<>
                 {protocol && <ProtocolBadge protocol={protocol} className='' />}
                 <PoolUDP udp={server?.udp} />
+                {main && <Hint round={false} label='Через этот сервер идут карточки «Только VPN»' className='rounded-full bg-tint/15 px-1.5 py-0.5 text-[11px] font-medium text-foreground'>
+                    Основной
+                </Hint>}
                 {excludedUntil && <Hint label={`Не отвечал роутеру. Вернётся в пул в ${back}`} className='text-warning'>
                     <IconClockPause aria-hidden className='size-[13px]' stroke={2.2} />
                 </Hint>}
@@ -896,7 +904,7 @@ function PoolRow({
             noteTitle={description}
             check={checkInfo(server, liveLatency, node.latency_ms)}
             measuring={measuring}
-            highlighted={current}
+            highlighted={current || main}
             selectLabel={`Выбрать сервер ${node.name}`}
             onSelect={onSelect}
             selectDisabled={busy || current}

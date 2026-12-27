@@ -1,5 +1,5 @@
 import { clamp, director, ease, hash, lerp, pace, type Layer } from '../scenes/kit'
-import { flagOf, guests, letters, print, sprite, way } from '../scenes/points'
+import { flagOf, guests, letters, places, plate, print, sprite, way } from '../scenes/points'
 import { figure } from '../scenes/solid'
 import { blaze, halo, painter, type Sprites } from '../scenes/sprites'
 import { follower } from '../scenes/hero'
@@ -66,9 +66,9 @@ export const survivor = (): Layer & { height: number } => {
             } else if (name === 'load' && on > 0) {
                 // Fire in three barrels: as high as the router is busy.
                 ;[info.cpu, info.ram, info.temp].forEach((value, i) => {
-                    const show = ease((s - 0.2 - i * 0.2) / 0.5) * on, x = 63 + i * 17, dy = Math.round((1 - show) * 24), top = foot - 17 + dy, tall = 4 + clamp(value / 100) * 34 * ease((s - 0.5 - i * 0.25) / 1.2) * on, burning = i === 2 && hot; if (show <= 0) return
+                    const show = ease((s - 0.2 - i * 0.2) / 0.5) * on, x = places(W)[i], dy = Math.round((1 - show) * 24), top = foot - 17 + dy, tall = 4 + clamp(value / 100) * 34 * ease((s - 0.5 - i * 0.25) / 1.2) * on, burning = i === 2 && hot; if (show <= 0) return
                     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, foot + 1); ctx.clip(); halo(ctx, x, top - tall * 0.4, 12 + tall * 0.3, burning ? 'rgb(255 90 50 / 0.24)' : 'rgb(255 170 80 / 0.2)', 1.1); if (show > 0.8) blaze(ctx, x, top + 2, 4, tall, t + i * 5, burning ? ['#fff0d8', '#ffa070', '#ff5a30', '#b8281c'] : undefined)
-                    for (let q = -6; q <= 6; q++) r(x + q, top, 1, 18, q < -4 ? '#6c4030' : q < -1 ? '#b8704c' : q < 3 ? '#94543a' : '#54302a'); for (const y of [0, 6, 12]) { r(x - 7, top + y, 15, 1, '#54302a'); r(x - 6, top + y, 6, 1, '#d8966c') } for (const [a, b] of [[-3, 3], [2, 3], [-1, 9], [4, 9], [-4, 9], [1, 15]]) { r(x + a, top + b, 2, 2, burning ? '#ff6a3c' : '#ffb04c'); r(x + a, top + b, 1, 1, '#fff0b0') } ctx.restore()
+                    for (let q = -6; q <= 6; q++) r(x + q, top, 1, 18, q < -4 ? '#6c4030' : q < -1 ? '#b8704c' : q < 3 ? '#94543a' : '#54302a'); for (const y of [0, 6, 12]) { r(x - 7, top + y, 15, 1, '#54302a'); r(x - 6, top + y, 6, 1, '#d8966c') } for (const [a, b] of [[-3, 3], [2, 3], [-1, 9], [4, 9], [-4, 9], [1, 15]]) { r(x + a, top + b, 2, 2, burning ? '#ff6a3c' : '#ffb04c'); r(x + a, top + b, 1, 1, '#fff0b0') } plate(ctx, i, x, top + 6, '#ffe2b8', '#241410'); ctx.restore()
                     if (on > 0.95 && value >= 0) print(ctx, Math.round(value) + (i < 2 ? '%' : '°'), x + 1, 19 - (i % 2) * 11, ['#a8dcff', '#ffcc88', burning ? '#ff8a6c' : '#ffe08a'][i])
                 }); hx = 46; hy = 57 + Math.sin(t * 2) * 1.5; grip = 0
             } else if (name === 'devices' && on > 0) {

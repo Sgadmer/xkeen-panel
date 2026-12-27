@@ -1,4 +1,4 @@
-import { clamp, drawFlag, ease, hash, keep, laid, lerp, sheet, type Act, type Ctx, type Info, type Stop } from './kit'
+import { clamp, drawFlag, ease, hash, keep, laid, lerp, LOAD, sheet, type Act, type Ctx, type Info, type Stop } from './kit'
 import { painter, twinkle, type Sprites } from './sprites'
 
 // The stage of the characters made of points: letters, flags, the way out, devices. A point is two pixels.
@@ -19,6 +19,19 @@ export function print(ctx: Ctx, text: string, x: number, y: number, colour: stri
         ctx.fillStyle = paint; let at = start
         for (const letter of text) { const rows = FONT[letter] ?? FONT[' ']; rows.forEach((row, dy) => [...row].forEach((mark, dx) => { if (mark === '#') ctx.fillRect(at + dx - spread, y + dy - spread, 1 + spread * 2, 1 + spread * 2) })); at += Math.max(...rows.map(row => row.length)) + 1 }
     }
+}
+
+const SMALL: Record<string, string[]> = {
+    C: ['.##', '#..', '#..', '#..', '.##'], P: ['##.', '#.#', '##.', '#..', '#..'], U: ['#.#', '#.#', '#.#', '#.#', '###'],
+    M: ['#...#', '##.##', '#.#.#', '#...#', '#...#'], E: ['###', '#..', '##.', '#..', '###'], T: ['###', '.#.', '.#.', '.#.', '.#.'],
+}
+/** Where the three gauges of the load stand on a stage this wide: their names fit side by side, the last one up to the edge. */
+export const places = (wide: number) => { const last = Math.min(97, wide - 11); return [last - 35, last - 19, last] }
+/** The name of a gauge in letters five points high, on a plate; `x` is its middle, `y` its upper edge. */
+export function plate(ctx: Ctx, index: number, x: number, y: number, ink: string, ground = '#0b0d18') {
+    const word = [...LOAD[index]], wide = word.reduce((sum, letter) => sum + SMALL[letter][0].length + 1, 1), start = Math.round(x - (wide - 1) / 2)
+    ctx.fillStyle = ground; ctx.fillRect(start, y, wide, 7); ctx.fillStyle = ink; let at = start + 1
+    for (const letter of word) { SMALL[letter].forEach((row, dy) => [...row].forEach((mark, dx) => { if (mark === '#') ctx.fillRect(at + dx, y + 1 + dy, 1, 1) })); at += SMALL[letter][0].length + 1 }
 }
 
 const flags = new Map<string, () => HTMLCanvasElement>()

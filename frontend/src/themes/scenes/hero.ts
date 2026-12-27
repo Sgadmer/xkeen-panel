@@ -1,4 +1,4 @@
-import { CHIPS, clamp, dense, director, drawFlag, drawStop, ease, keep, laid, lerp, linear, pace, PHONE, SCREEN, sheet, sign, TAU, type Act, type Ctx, type Info, type Layer } from './kit'
+import { clamp, dense, director, drawFlag, drawStop, ease, keep, laid, lerp, linear, LOAD, pace, PHONE, SCREEN, sheet, TAU, type Act, type Ctx, type Info, type Layer } from './kit'
 import { burn, silk } from './solid'
 
 // The characters at the foot of the side menu. Each stands on the left; the right
@@ -155,15 +155,18 @@ export function grow(ctx: Ctx, x: number, y: number, k: number, draw: () => void
 
 type Look = { ink: string; font: string; edge?: string; icon?: string }
 
-/** The load of the router: three gauges of the theme side by side, each with its sign and figure.
+/** The load of the router: three gauges of the theme side by side, each with its name and figure.
     `draw` gets the middle, the level from 0 to 1, the number of the gauge and its upper and lower end. */
 export function gauges(play: Play, look: Look, draw: (x: number, level: number, index: number, top: number, foot: number) => void) {
-    const { ctx, info, act } = play, top = 32, foot = 118
+    const { ctx, info, act } = play, top = 32, foot = 118, letters = (size: number) => look.font.replace(/\d+px/, size + 'px')
+    // Fonts differ in width: the longest name keeps clear of its neighbour and of the edge.
+    ctx.font = letters(11)
+    const small = letters(Math.min(11, Math.floor((11 * 290) / ctx.measureText(LOAD[2]).width) / 10))
     ;[info.cpu, info.ram, info.temp].forEach((value, i) => {
         const k = ease((act.s - 0.3 - i * 0.22) / 0.6) * act.on, x = 130 + i * 35
         if (k <= 0) return
         ctx.save(); ctx.globalAlpha *= k; ctx.translate(0, (1 - k) * 14)
-        ctx.strokeStyle = look.icon ?? look.ink; sign(ctx, CHIPS[i], x, top - 16, 19, 1.7)
+        label(ctx, LOAD[i], x, top - 11, small, look.icon ?? look.ink, look.edge)
         draw(x, clamp(value / 100) * ease((act.s - 0.6 - i * 0.22) / 1.3), i, top, foot)
         label(ctx, value < 0 ? '—' : Math.round(value) + (i < 2 ? '%' : '°'), x, foot + 16, look.font, look.ink, look.edge)
         ctx.restore()

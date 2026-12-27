@@ -1,5 +1,5 @@
 import { clamp, director, ease, lerp, pace, type Layer } from '../scenes/kit'
-import { blow, guests, letters, print, sprite, way } from '../scenes/points'
+import { blow, guests, letters, places, plate, print, sprite, way } from '../scenes/points'
 import { figure } from '../scenes/solid'
 import { mushroom, twinkle, type Draw } from '../scenes/sprites'
 import { follower } from '../scenes/hero'
@@ -54,8 +54,8 @@ export const wizard = (): Layer & { height: number } => {
                 // Mushrooms as tall as the load: the processor, the memory, the temperature.
                 const d: Draw = { ctx, r, night: true }, caps: [number, string, string][] = [[info.cpu, '#4ac8ec', '#e0ffff'], [info.ram, '#e858bc', '#ffd8f6'], [info.temp, info.temp >= 75 ? '#ff5a3a' : '#40c8a8', '#dcfff4']]
                 caps.forEach(([value, cap, spots], i) => {
-                    const h = Math.round(lerp(10, 48, clamp(value / 100)) * ease((s - 0.6 - i * 0.35) / 1.2) * on), x = 63 + i * 17
-                    if (h > 7) mushroom(d, x - Math.round((h * 0.72 + 8) / 2) + 4, H - 3, h, cap, spots)
+                    const h = Math.round(lerp(16, 48, clamp(value / 100)) * ease((s - 0.6 - i * 0.35) / 1.2) * on), x = places(W)[i]
+                    if (h > 7) { mushroom(d, x - Math.round((h * 0.72 + 8) / 2) + 4, H - 3, h, cap, spots); plate(ctx, i, x + 1, H - 10, '#ffe9bc', '#4c2a14') }
                     if (on > 0.95 && value >= 0) print(ctx, Math.round(value) + (i < 2 ? '%' : '°'), x + 1, H - 66 - (i % 2) * 10, cap)
                 })
                 for (let i = 0; i < 9; i++) { const k = (t * 0.2 + i / 9) % 1; if (k < on) r(56 + ((i * 37) % 50) + Math.sin(t + i) * 2, H - 6 - k * 44, 1, 1, (beat + i) % 4 ? '#c8ff9a' : '#5ab06a') }

@@ -129,23 +129,22 @@ export function StageProvider({ section, pathname, status, tone, quiet, children
     }).data
     const load = report?.system
 
-    const main = overview?.main
-    const code = main?.country ?? ''
-    const ping = main?.check.ms || status?.latency_ms || 0
+    // With a proxy ordinary traffic goes to it through a server of its own: the character and the header both show that one.
+    const server = (overview?.proxy && overview.proxy_server) || overview?.main
+    const code = server?.country ?? ''
+    const ping = server?.check.ms || status?.latency_ms || 0
     const online = devices ? devices.devices.filter(device => device.active).length : -1
     const cpu = load?.cpu_percent ?? -1
     const ram = load?.ram_total_kib ? ((load.ram_used_kib ?? 0) * 100) / load.ram_total_kib : -1
     const temp = load?.temperature_c ?? -1
-    const flag = (code !== NO_COUNTRY && code !== 'XP' && countryFlag(code)) || nameEmblem(main?.name, main?.source)
+    const flag = (code !== NO_COUNTRY && code !== 'XP' && countryFlag(code)) || nameEmblem(server?.name, server?.source)
     const { road, gap } = useMemo(() => {
         const land = (code?: string) => (code && code !== NO_COUNTRY && code !== 'XP' ? countryFlag(code) : '')
-        // With a proxy the traffic goes to it through a server of its own.
-        const proxy = overview?.proxy, server = (proxy && overview?.proxy_server) || overview?.main
-        const vpn = proxy && server ? land(server.country) || nameEmblem(server.name, server.source) : flag
-        const road: Stop[] = [{ kind: 'home', flag: '' }, { kind: 'vpn', flag: vpn }, ...(proxy ? [{ kind: 'proxy' as const, flag: land(proxy.label?.country_code) }] : []), { kind: 'net', flag: '' }]
+        const proxy = overview?.proxy
+        const road: Stop[] = [{ kind: 'home', flag: '' }, { kind: 'vpn', flag }, ...(proxy ? [{ kind: 'proxy' as const, flag: land(proxy.label?.country_code) }] : []), { kind: 'net', flag: '' }]
         const lost = tone === 'bad' || server?.check.state === 'bad' ? 1 : proxy?.via.state === 'bad' ? 2 : -1
         return { road, gap: lost }
-    }, [overview, flag, tone])
+    }, [overview, server, flag, tone])
     const traffic = useMemo(() => {
         const line = report?.system?.wan?.[0]?.interface
         return { ...speed(report?.system, line), flow: (report?.history ?? []).slice(-96).map(sample => speed(sample, line).down) }

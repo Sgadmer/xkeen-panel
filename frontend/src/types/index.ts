@@ -97,6 +97,8 @@ export type PoolStatus = {
     pin_manual?: boolean
     pin_note?: string
     current_tag?: string
+    /** The pool's own choice while ordinary traffic goes through a server for the proxy. */
+    main_tag?: string
     api_available?: boolean
     nodes?: PoolNode[]
 }
