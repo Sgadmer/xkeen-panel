@@ -56,7 +56,7 @@ export default function holiday(): Scene {
             for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) { const c = mix(day.top, day.low, Math.min(11, Math.floor((y / h) * 1.1 * 11 + BAYER[(y & 3) * 4 + (x & 3)] / 16)) / 11), i = (y * W + x) * 4; image.data[i] = c[0]; image.data[i + 1] = c[1]; image.data[i + 2] = c[2]; image.data[i + 3] = 255 }
             ctx.putImageData(image, 0, 0)
             // By night a great moon stands behind the sleigh, by day a low pale sun.
-            const cx = small ? tall + 62 : Math.min(tall + 92, right - 30), cy = road - (small ? 38 : 48), R = day.night ? (small ? 11 : 15) : 8
+            const cx = small ? tall + 62 : Math.min(tall + 92, right - 30), cy = road - (small ? 38 : 43), R = day.night ? (small ? 11 : 15) : 8
             halo(ctx, cx, cy, R * 2.2, day.night ? 'rgb(255 244 206 / 0.22)' : 'rgb(255 240 200 / 0.4)', 1.5)
             for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) { const q = Math.hypot(a, b); if (q > R + 0.3) continue; const sea = noise(a * 0.2 + 9, b * 0.24 + 4, 6), shade = q > R - 1.2 ? 1 : sea > 0.62 ? 2 : sea > 0.52 && BAYER[(b & 3) * 4 + (a & 3)] > 7 ? 2 : 0; ctx.fillStyle = day.night ? ['#fffbe4', '#f4e4b4', '#ecdcb8'][shade] : ['#fffdf0', '#ffe8a8', '#fff8dc'][shade]; ctx.fillRect(cx + a, cy + b, 1, 1) }
         })
@@ -82,7 +82,8 @@ export default function holiday(): Scene {
             const r = pen(ctx, tone), d = places(ctx, r, day.night), ground = (x: number) => Math.round(road + 2 + Math.sin((x / LAND) * TAU * 9) * 1.2 + (noise(x * 0.13, 4, 8) - 0.5) * 2.4), page = info.page, date = new Date().getDate()
             let count = 0; const lit = () => (info.online < 0 ? hash(count++, 4) > 0.4 : count++ < info.online)
             for (let i = 0; i < LAND / HALT; i++) {
-                const x = i * HALT + 74, g = road + 3, k = i % 3
+                // Every stretch of the street has a light for each device anew.
+                const x = i * HALT + 74, g = road + 3, k = i % 3; count = 0
                 if (page === 0) { if (k === 1) { house(d, x, g, HOUSES[0], i); house(d, x + 28, g, HOUSES[1], i + 9); fir(d, x + 58, g, 20) } else if (k === 2) { house(d, x + 2, g, HOUSES[4], i + 3); fir(d, x + 32, g, 17); house(d, x + 42, g, HOUSES[3], i + 5) } else { fir(d, x + 30, g, 44, 1); for (const q of [4, 56]) { r(x + q, g - 4, 9, 1, '#8c5c3c'); r(x + q, g - 6, 9, 1, '#8c5c3c'); r(x + q, g - 7, 9, 1, SNOW); r(x + q + 1, g - 3, 1, 3, '#4c3434'); r(x + q + 7, g - 3, 1, 3, '#4c3434') } } }
                 else if (page === 1) { if (k === 0) { stall(d, x, g, '#e04c44', ['#ffb03c', '#ffe08a', '#ff8a5c', '#ffd060']); stall(d, x + 62, g, '#3c9c6c', ['#ff6a8a', '#8ad4ff', '#ffe08a', '#c89cff']) } else { stall(d, x + 3, g, k === 1 ? '#4a84d8' : '#c86cc0', ['#ff5a4c', '#58d878', '#ffd84c', '#5ab4ff']); stall(d, x + 32, g, k === 1 ? '#e8a030' : '#e04c44', ['#e8c890', '#ffb03c', '#c87848', '#ffe08a']); fir(d, x + 62, g, 24, 0.7) } }
                 else if (page === 2) { pillars(d, x + 2, g, i); fir(d, x + 68, g, 19) }
@@ -183,7 +184,7 @@ export default function holiday(): Scene {
                 }
 
                 // ---- Presents come down on small parachutes; the chimney answers with sparks.
-                const flying = !halted && (walks || !dead), sky = small ? road - 44 : road - 50, y0 = Math.round(flying && walks ? sky + Math.sin(t * 1.1) * 2 : g - 16)
+                const flying = !halted && (walks || !dead), sky = road - 44, y0 = Math.round(flying && walks ? sky + Math.sin(t * 1.1) * 2 : g - 16)
                 if (walks) chimneys.forEach(([cx, cy], i) => { const past = man + 6 - cx; if (past < 0 || past > 58) return; const k = past / 30; if (k < 1) ctx.drawImage(sprite(i % 2 ? 'gift1' : 'gift0'), Math.round(cx - 3 + Math.sin(k * 7) * 1.5), Math.round(lerp(y0 + 14, cy - 9, k))); else for (let q = 0; q < 9; q++) { const f = (past - 30) / 28, a = q * 0.7 - 2.8; twinkle(ctx, Math.round(cx + Math.cos(a) * f * 13), Math.round(cy - 2 + Math.sin(a) * f * 12 + f * f * 5), f < 0.35 && q % 3 === 0 ? 1 : 0, q % 2 ? '#ffe08a' : '#ffffff') } })
                 // The sleigh, the reins, the deer.
                 const pairs = small ? 2 : 3, deerAt = (q: number) => man + 28 + q * (small ? 15 : 18)

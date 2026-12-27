@@ -54,7 +54,8 @@ export default function blizzard(): Scene {
         const r = pen(ctx, toneOf(day)), d = places(ctx, r, day.night), page = info.page, ground = (x: number) => Math.round(road + 2 + Math.sin((x / LAND) * TAU * 7) * 1.4 - Math.pow((x * 0.021) % 1, 3) * 2.4 + (noise(x * 0.12, 4, 8) - 0.5) * 2)
         let count = 0; const on = () => (info.online < 0 ? hash(count++, 4) > 0.4 : count++ < info.online)
         for (let i = 0; i < LAND / HALT; i++) {
-            const x = i * HALT + 78, g = road + 3, k = i % 3
+            // Every camp by the way has a light for each device anew.
+            const x = i * HALT + 78, g = road + 3, k = i % 3; count = 0
             if (page === 0) { if (k === 0) rest(d, x, g); else { pine(d, x + 10, g, 26); pine(d, x + 24, g, 19); if (k === 1) snag(d, x + 58, g, 26); else pine(d, x + 60, g, 30); drift(d, x + 26, g + 1, 34, 7, i) } }
             else if (page === 1) caravan(d, x, g); else if (page === 2) boilers(d, x, g, i); else if (page === 3) { if (k === 1) { snag(d, x + 20, g, 32); pine(d, x + 52, g, 25); drift(d, x + 26, g + 1, 32, 7, i) } else wreck(d, x, g) }
             else if (page === 4) camp(d, x, g, on); else if (page === 5) trestle(d, x - 6, g); else if (page === 6) weather(d, x, g, info.temp); else forge(d, x, g)
