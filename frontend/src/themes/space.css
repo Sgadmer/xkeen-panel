@@ -1,0 +1,26 @@
+/* Space (scenes/space.ts): small worlds near a black hole. The panel's blocks are
+   plates of a hull with a lamp in every corner; the light of the disc marks what is chosen. */
+[data-theme='space'] {
+    color-scheme: dark;
+    --background: #05060f; --foreground: #eef2ff;
+    --card: #0b0e20; --card-foreground: #eef2ff;
+    --popover: #0b0e20; --popover-foreground: #eef2ff;
+    --primary: #8fd0ff; --primary-foreground: #061020;
+    --secondary: #1a2040; --secondary-foreground: #eef2ff;
+    --muted: #151a34; --muted-foreground: #b4bede;
+    --accent: #ffb458; --accent-foreground: #eef2ff;
+    --destructive: #ff8f8a; --border: #46548c;
+    --input: #7c8ac0; --ring: #ffb458;
+    --tint: #ffb458; --success: #7cf0b0; --warning: #ffe066;
+    --fill: #151a34; --label-tertiary: #98a3cc;
+    --ink: #eef2ff; --ink-contrast: #0b0e20; --sheet: #0b0e20;
+    --selected: #0b0e20; --selected-foreground: #ffb458; --tint-foreground: #1c1006;
+    --track: #232b52; --check: #ffb458; --highlight: #ffb458; --logo: #ffb458;
+    --series-2: #7cf0b0; --series-3: #8fd0ff; --signal-mid: #ffe066;
+    --shade: #03040c; --field: #0f1329; --edge: #7c8ac0; --on: #4a2a14; --gauge: #1f2750;
+    --plate: url('./art/space-card.svg'); --plate-button: url('./art/space-button.svg'); --plate-hover: url('./art/space-button-on.svg'); --plate-field: url('./art/space-field.svg');
+    --mark: url('./art/space-hole.svg'); --mark-size: 18px 16px; --mark-tab: 18px 16px;
+}
+
+/* The sky of the header fades into the dark between the stars. */
+html[data-theme='space'] [data-slot='world-tile'] { mask-image: linear-gradient(transparent, #000 140px); }

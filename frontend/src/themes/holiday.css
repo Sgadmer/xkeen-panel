@@ -1,0 +1,37 @@
+/* The winter holiday (scenes/holiday.ts): a town in the snow, a sleigh over it, a knitted cloth
+   below. Snow lies on every card, the lines are gold, what can be pressed is red as a mitten. */
+[data-theme='holiday'] {
+    color-scheme: dark;
+    --background: #481021; --foreground: #fff8ea;
+    --card: #10261f; --card-foreground: #fff8ea;
+    --popover: #10261f; --popover-foreground: #fff8ea;
+    --primary: #ff9080; --primary-foreground: #2c080c;
+    --secondary: #1c3a30; --secondary-foreground: #fff8ea;
+    --muted: #183229; --muted-foreground: #c4d6c8;
+    --accent: #ffd66e; --accent-foreground: #fff8ea;
+    --destructive: #ff9a90; --border: #d8a848;
+    --input: #7fae98; --ring: #ffd66e;
+    --tint: #ffd66e; --success: #90f0a8; --warning: #ffb45c;
+    --fill: #183229; --label-tertiary: #a4bcae;
+    --ink: #fff8ea; --ink-contrast: #10261f; --sheet: #10261f;
+    --selected: #10261f; --selected-foreground: #ffd66e; --tint-foreground: #241604;
+    --track: #24463a; --check: #ffd66e; --highlight: #ffd66e; --logo: #ff6a5a;
+    --series-2: #90f0a8; --series-3: #ff9080; --signal-mid: #ffd66e;
+    --shade: #1c0610; --field: #0c1d18; --edge: #7fae98; --on: #5c1c24; --gauge: #24463a;
+    --plate: url('./art/holiday-card.svg'); --plate-button: url('./art/holiday-button.svg'); --plate-hover: url('./art/holiday-button-on.svg'); --plate-field: url('./art/holiday-field.svg');
+    --mark: url('./art/holiday-holly.svg'); --mark-size: 18px 16px; --mark-tab: 18px 16px;
+}
+
+html[data-theme='holiday'] {
+    --rest: 172px;
+    /* The snow stands eight pixels higher than the card itself. */
+    :is(.rounded-card, .wide-card, [data-slot='card']), .glass, :is([role='dialog'], [role='alertdialog'], dialog) {
+        border-image: var(--plate) 20 12 12 12 fill / 20px 12px 12px 12px / 8px 0 0 0 round stretch;
+    }
+    .side-menu { border-image-outset: 0; }
+    main h2.uppercase { padding-bottom: 6px; }
+}
+
+@media (width < 64rem) {
+    html[data-theme='holiday'] { --rest: 100px; }
+}

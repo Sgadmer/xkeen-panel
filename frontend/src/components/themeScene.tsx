@@ -7,7 +7,7 @@ import { api } from '@/lib/api'
 import { countryFlag, nameEmblem, NO_COUNTRY, type Tone } from '@/lib/format'
 import { useLook } from '@/lib/theme'
 import { cn } from '@/lib/utils'
-import { arrivals, FLAG_FONT, type Info, type Layer, type Scene, type Stop } from '@/themes/scenes/kit'
+import { arrivals, FLAG_FONT, type Burst, type Info, type Layer, type Scene, type Stop } from '@/themes/scenes/kit'
 import type { DevicesResponse, Status } from '@/types'
 
 type Stage = { scene?: Scene; info?: Omit<Info, 'w' | 'h'> }
@@ -324,32 +324,49 @@ function Dust() {
     return <canvas ref={canvas} aria-hidden className='pointer-events-none fixed inset-0 z-[60]' />
 }
 
+type Thing = { x: number; y: number; born: number; n: number }
+type Put = (x: number, y: number, colour: string, size?: number) => void
 const LIKE = ['....aa...', '...aaa...', '...aa....', 'bbaaaaaa.', 'bbaaaaaaa', 'bbaaaaaa.', 'bbaaaaaaa', 'bbaaaaaa.', '..aaaaa..']
+const FLAKE = ['..#..', '#.#.#', '.###.', '#.#.#', '..#..']
+const EMBERS = ['#fff4c4', '#ffcf5a', '#ff9a3c', '#e4502a']
 
-// Three thumbs go up from a button that has been pressed.
-function Likes() {
+/** What flies from a pressed button, in points of three pixels: how many, one after how much time,
+    how long each lives, and where its points are at an age from 0 to 1. */
+const BURSTS: Record<Burst, { count: number; gap: number; life: number; draw: (put: Put, thing: Thing, age: number) => void }> = {
+    // Three thumbs go up.
+    likes: { count: 3, gap: 110, life: 1000, draw: (put, { x, y, n }, age) => LIKE.forEach((row, dy) => [...row].forEach((mark, dx) => { if (mark !== '.') put(x + (n - 1) * age * 26 - 13 + dx * 3, y - 18 - age * 58 + dy * 3, mark === 'a' ? '#ffc53c' : '#8ff0d0') })) },
+    // Rings run out, as if something heavy had fallen.
+    waves: { count: 3, gap: 130, life: 700, draw: (put, { x, y, n }, age) => { const far = 8 + age * (64 - n * 12), points = Math.round(far * 1.5); for (let i = 0; i < points; i++) { const a = (i / points) * Math.PI * 2; put(x + Math.cos(a) * far, y + Math.sin(a) * far * 0.62, n ? '#ffb458' : '#fff4d4') } } },
+    // Flakes of snow fly up and sail down.
+    flakes: { count: 8, gap: 26, life: 1150, draw: (put, { x, y, n }, age) => { const a = (n / 8) * Math.PI * 2 + 0.5, far = 1 - (1 - age) ** 2, cx = x + Math.cos(a) * far * (34 + (n % 3) * 14) + Math.sin(age * 7 + n) * 4, cy = y + Math.sin(a) * far * 30 - Math.sin(age * 2.2) * 24 + age * age * 44; if (n % 2) put(cx, cy, '#ffffff'); else FLAKE.forEach((row, dy) => [...row].forEach((mark, dx) => { if (mark === '#') put(cx + (dx - 2) * 3, cy + (dy - 2) * 3, n % 4 ? '#ffffff' : '#ffd66e') })) } },
+    // Sparks of a fire.
+    sparks: { count: 12, gap: 18, life: 900, draw: (put, { x, y, n }, age) => put(x + Math.sin(n * 2.4) * (8 + age * 34) + Math.sin(age * 9 + n) * 4, y - 6 - age * (44 + (n % 4) * 16), EMBERS[Math.min(3, Math.floor(age * 4.6))], age < 0.4 && n % 3 === 0 ? 6 : 3) },
+}
+
+function Flying({ kind }: { kind: Burst }) {
     const canvas = useRef<HTMLCanvasElement>(null)
     useEffect(() => {
         const element = canvas.current, ctx = element?.getContext('2d')
         if (!element || !ctx) return
-        let flying: { x: number; y: number; born: number; lean: number }[] = [], frame = 0
+        const { count, gap, life, draw } = BURSTS[kind]
+        let things: Thing[] = [], frame = 0
         const size = () => { element.width = innerWidth; element.height = innerHeight }
+        const put: Put = (x, y, colour, wide = 3) => { ctx.fillStyle = colour; ctx.fillRect(Math.round(x / 3) * 3, Math.round(y / 3) * 3, wide, wide) }
         const paint = (now: number) => {
             ctx.clearRect(0, 0, element.width, element.height)
-            flying = flying.filter(like => now - like.born < 1000)
-            for (const like of flying) {
-                const age = (now - like.born) / 1000
+            things = things.filter(thing => now - thing.born < life)
+            for (const thing of things) {
+                const age = (now - thing.born) / life
                 if (age < 0) continue
-                const x = Math.round((like.x + like.lean * age * 26) / 3) * 3, y = Math.round((like.y - 18 - age * 58) / 3) * 3
                 ctx.globalAlpha = Math.min(1, (1 - age) * 2.4)
-                LIKE.forEach((row, dy) => [...row].forEach((mark, dx) => { if (mark === '.') return; ctx.fillStyle = mark === 'a' ? '#ffc53c' : '#8ff0d0'; ctx.fillRect(x - 13 + dx * 3, y + dy * 3, 3, 3) }))
+                draw(put, thing, age)
             }
-            frame = flying.length ? requestAnimationFrame(paint) : 0
+            frame = things.length ? requestAnimationFrame(paint) : 0
         }
         const press = (event: PointerEvent) => {
             if (!(event.target instanceof Element) || !event.target.closest('button, a, [role=switch]')) return
-            for (let i = 0; i < 3; i++) flying.push({ x: event.clientX, y: event.clientY, born: performance.now() + i * 110, lean: i - 1 })
-            flying = flying.slice(-12)
+            for (let n = 0; n < count; n++) things.push({ x: event.clientX, y: event.clientY, born: performance.now() + n * gap, n })
+            things = things.slice(-count * 4)
             if (!frame) frame = requestAnimationFrame(paint)
         }
         size()
@@ -360,7 +377,7 @@ function Likes() {
             window.removeEventListener('resize', size)
             window.removeEventListener('pointerdown', press)
         }
-    }, [])
+    }, [kind])
     return <canvas ref={canvas} aria-hidden className='pointer-events-none fixed inset-0 z-[60]' />
 }
 
@@ -381,13 +398,14 @@ export function SceneBackdrop() {
         {/* As tall as the screen with the address bar hidden: the picture stays put when a phone hides it. */}
         {scene.back && <SceneCanvas layer={scene.back} info={info} className='fixed inset-x-0 top-0 -z-10 h-lvh w-full' />}
         <div aria-hidden data-slot='world' className='pointer-events-none absolute inset-0 -z-10 overflow-hidden'>
-            {tile && <div data-slot='world-tile' className='absolute inset-x-0 bottom-0' style={{ top: info.base, backgroundImage: tile.image, backgroundSize: tile.size }} />}
+            {tile && <div data-slot='world-tile' className='absolute inset-x-0 bottom-0' style={{ top: info.base - (scene.lap ?? 0), backgroundImage: tile.image, backgroundSize: tile.size }} />}
             {scene.bottom && <SceneCanvas layer={scene.bottom} info={info} className='absolute inset-x-0 bottom-0 w-full' style={{ height: scene.bottom.height }} />}
             {scene.top && <SceneCanvas layer={scene.top} info={info} className='absolute inset-x-0 top-0 w-full' style={{ height: info.base + scene.top.extra }} />}
         </div>
+        {scene.air && <SceneCanvas layer={scene.air} info={info} className='fixed inset-x-0 top-0 -z-10 h-lvh w-full' />}
         {!info.still && scene.pointer === 'shine' && <Shine />}
         {!info.still && scene.pointer === 'dust' && createPortal(<Dust />, document.body)}
-        {!info.still && scene.pointer === 'likes' && createPortal(<Likes />, document.body)}
+        {!info.still && scene.pointer && scene.pointer in BURSTS && createPortal(<Flying kind={scene.pointer as Burst} />, document.body)}
     </>
 }
 

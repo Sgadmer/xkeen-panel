@@ -14,6 +14,10 @@ export type Theme = {
     lens?: boolean
     /** The living picture behind the pages, a file of its own. */
     scene?: () => Promise<{ default: () => Scene }>
+    /** Everything is made of points, as in old games: src/themes/points.css. */
+    points?: boolean
+    /** A theme for a part of the year. */
+    season?: boolean
 }
 
 export const THEMES: Theme[] = [
@@ -30,7 +34,8 @@ export const THEMES: Theme[] = [
     { id: 'nord', name: 'Nord', hint: 'Холодная северная синева', dark: true, bar: '#242933', lens: true },
     { id: 'gruvbox', name: 'Gruvbox', hint: 'Тёплая ретро, охра и оранжевый', dark: true, bar: '#1a1c1d', lens: true },
     // The mood of some comes from games: cyberpunk from Cyberpunk 2077, skyrim from the night menus of Skyrim,
-    // pixel from Undertale, pass from Death Stranding. Every picture and character is drawn for this panel.
+    // pixel from Undertale, pass from Death Stranding, space from Interstellar and Outer Wilds, blizzard from
+    // Frostpunk and The Long Dark. Every picture and character is drawn for this panel.
     { id: 'cyberpunk', name: 'Киберпанк', hint: 'Дождливая улица и голограммы', dark: true, bar: '#07060f', scene: () => import('@/themes/scenes/cyberpunk') },
     { id: 'steampunk', name: 'Стимпанк', hint: 'Мастерская, приборы и шестерни', dark: true, bar: '#2c1710', scene: () => import('@/themes/scenes/steampunk') },
     { id: 'steel', name: 'Сталь', hint: 'Литейный цех и расплавленный металл', dark: true, bar: '#0a0d10', scene: () => import('@/themes/scenes/steel') },
@@ -39,14 +44,18 @@ export const THEMES: Theme[] = [
     { id: 'glossy', name: 'Тёмная глянцевая', hint: 'Чёрное зеркало с лентой света', dark: true, bar: '#000000', scene: () => import('@/themes/scenes/glossy') },
     { id: 'light', name: 'Светлая', hint: 'Утреннее солнце и тени листьев', dark: false, bar: '#f7f5f0', scene: () => import('@/themes/scenes/light') },
     { id: 'skyrim', name: 'Север', hint: 'Ночное небо и созвездия', dark: true, bar: '#05080c', scene: () => import('@/themes/scenes/skyrim') },
-    { id: 'pixel', name: 'Магическая', hint: 'Волшебник и подземный мир из пикселей', dark: true, bar: '#000000', scene: () => import('@/themes/scenes/pixel') },
-    { id: 'pass', name: 'Дальний перевал', hint: 'Горы, дождь и дорога, которую строят', dark: true, bar: '#1a1830', scene: () => import('@/themes/scenes/pass') },
+    { id: 'pixel', name: 'Магическая', hint: 'Волшебник и подземный мир из пикселей', dark: true, bar: '#000000', points: true, scene: () => import('@/themes/scenes/pixel') },
+    { id: 'pass', name: 'Дальний перевал', hint: 'Горы, дождь и дорога, которую строят', dark: true, bar: '#1a1830', points: true, scene: () => import('@/themes/scenes/pass') },
+    { id: 'space', name: 'Космос', hint: 'Чёрная дыра, звёзды и маленькие планеты', dark: true, bar: '#05060f', points: true, scene: () => import('@/themes/scenes/space') },
+    { id: 'blizzard', name: 'Метель', hint: 'Снежная буря, фонарь и путь к теплу', dark: true, bar: '#101a28', points: true, scene: () => import('@/themes/scenes/blizzard') },
+    { id: 'holiday', name: 'Зимний праздник', hint: 'Снеговик, гирлянды и сани над городком', dark: true, bar: '#141c50', points: true, season: true, scene: () => import('@/themes/scenes/holiday') },
 ]
 
 export const SECTIONS = [
     { title: 'Цветовые', themes: THEMES.filter(theme => !theme.scene) },
-    { title: 'Анимированные', themes: THEMES.filter(theme => theme.scene) },
-]
+    { title: 'Анимированные', themes: THEMES.filter(theme => theme.scene && !theme.season) },
+    { title: 'Сезонные', themes: THEMES.filter(theme => theme.season) },
+].filter(section => section.themes.length)
 
 const THEME_KEY = 'xkeen-theme'
 const EFFECTS_KEY = 'xkeen-theme-effects'
@@ -85,6 +94,7 @@ function paint() {
     const root = document.documentElement
     root.dataset.theme = look.theme.id
     root.toggleAttribute('data-world', !!look.theme.scene)
+    root.toggleAttribute('data-points', !!look.theme.points)
     root.dataset.effects = look.moves ? 'on' : 'off'
     root.dataset.menu = look.moves && look.menu ? 'on' : 'off'
     root.classList.toggle('dark', look.theme.dark)

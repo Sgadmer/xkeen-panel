@@ -1,0 +1,29 @@
+/* The blizzard (scenes/blizzard.ts): a storm, a line of lanterns, a warm dugout at the end of the page.
+   The panel's blocks are iron plates with frost on the upper corners; embers mark what can be pressed. */
+[data-theme='blizzard'] {
+    color-scheme: dark;
+    --background: #1b2430; --foreground: #eef4f9;
+    --card: #121922; --card-foreground: #eef4f9;
+    --popover: #121922; --popover-foreground: #eef4f9;
+    --primary: #ffa862; --primary-foreground: #241206;
+    --secondary: #223040; --secondary-foreground: #eef4f9;
+    --muted: #1c2632; --muted-foreground: #b6c5d3;
+    --accent: #a9dcf4; --accent-foreground: #eef4f9;
+    --destructive: #ff9584; --border: #5f7285;
+    --input: #8496a8; --ring: #a9dcf4;
+    --tint: #a9dcf4; --success: #86ecb2; --warning: #ffd36e;
+    --fill: #1c2632; --label-tertiary: #9aabbc;
+    --ink: #eef4f9; --ink-contrast: #121922; --sheet: #121922;
+    --selected: #121922; --selected-foreground: #a9dcf4; --tint-foreground: #0a1a26;
+    --track: #2a3746; --check: #ffa862; --highlight: #a9dcf4; --logo: #ffa862;
+    --series-2: #86ecb2; --series-3: #ffa862; --signal-mid: #ffd36e;
+    --shade: #060a10; --field: #0e141c; --edge: #8496a8; --on: #4c2c18; --gauge: #2a3746;
+    --plate: url('./art/blizzard-card.svg'); --plate-button: url('./art/blizzard-button.svg'); --plate-hover: url('./art/blizzard-button-on.svg'); --plate-field: url('./art/blizzard-field.svg');
+    --mark: url('./art/blizzard-lantern.svg'); --mark-size: 18px 18px; --mark-tab: 18px 18px;
+}
+
+html[data-theme='blizzard'] { --rest: 178px; }
+
+@media (width < 64rem) {
+    html[data-theme='blizzard'] { --rest: 104px; }
+}

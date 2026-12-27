@@ -55,6 +55,8 @@ const shots = [
     { file: 'appearance', core: 'mihomo', path: '/settings/appearance', size: tall },
     { file: 'theme-pass', core: 'mihomo', path: '/', size: [1280, 860], theme: 'pass', hour: 11, settle: 1900 },
     { file: 'themes', core: 'mihomo', path: '/', size: [1280, 860], sheet: [
+        { theme: 'space', hour: 12, settle: 5000 }, { theme: 'blizzard', hour: 21, settle: 3000 },
+        { theme: 'holiday', hour: 19, settle: 4400 }, { theme: 'space', steps: [{ click: 'Серверы' }], settle: 7000 },
         { theme: 'pass', hour: 15, settle: 6000 }, { theme: 'pixel', hour: 11, steps: [{ click: 'Диагностика' }], settle: 3600 },
         { theme: 'skyrim', path: '/services', steps: [{ click: 'Главная' }], settle: 6500 }, { theme: 'cyberpunk', steps: [{ click: 'Устройства' }], settle: 3600 },
         { theme: 'steampunk', hour: 17, steps: [{ click: 'Диагностика' }], settle: 3600 }, { theme: 'steel', path: '/services', steps: [{ click: 'Главная' }], settle: 6500 },

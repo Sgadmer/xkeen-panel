@@ -61,13 +61,19 @@ export type Scene = {
     bottom?: Layer & { height: number }
     /** The whole window, does not scroll. */
     back?: Layer
-    /** A repeating picture under everything below the title. */
+    /** A repeating picture under everything below the title; it begins `lap` pixels higher, under the edge of the header. */
     tile?: (info: Info) => { image: HTMLCanvasElement; size: number }
+    lap?: number
     /** The character at the foot of the side menu. */
     dial?: Layer & { height: number }
-    /** What answers the pointer: light on polished plates, dust behind a wand, a thumb up for a pressed button. */
-    pointer?: 'shine' | 'dust' | 'likes'
+    /** Falls or blows in front of the land and behind the blocks, over the whole window. */
+    air?: Layer
+    /** What answers the pointer: light on polished plates, dust behind a wand; or what flies up from a pressed button. */
+    pointer?: 'shine' | 'dust' | Burst
 }
+
+/** A thumb up, rings of a wave, flakes of snow, sparks of a fire. */
+export type Burst = 'likes' | 'waves' | 'flakes' | 'sparks'
 
 export const TAU = Math.PI * 2
 export const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v)
@@ -110,6 +116,12 @@ export function fbm(x: number, y: number, octaves: number, seed = 0) {
         y *= 2.03
     }
     return sum / norm
+}
+
+/** Clouds for a tile of `n` points: the left edge meets the right one, the upper one the lower. */
+export function seamless(x: number, y: number, n: number, sx: number, sy: number, octaves: number, seed = 0) {
+    const u = x / n, v = y / n, at = (a: number, b: number) => fbm(a * sx + 50, b * sy + 50, octaves, seed)
+    return lerp(lerp(at(x, y), at(x - n, y), u), lerp(at(x, y - n), at(x - n, y - n), u), v)
 }
 
 export type RGB = [number, number, number]

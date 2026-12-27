@@ -1,4 +1,5 @@
-import { clamp, css, ease, hash, keep, lerp, mix, noise, open, rgb, sheet, tripTime, type Ctx, type Info, type RGB, type Scene } from './kit'
+import { journey } from './journey'
+import { clamp, css, ease, hash, keep, lerp, mix, noise, rgb, sheet, type Ctx, type Info, type RGB, type Scene } from './kit'
 import { bunker, city, draw as places, props, ring, RING, shelter, skyline, type Soil } from './places'
 import { BAYER, light, painter, pen, smallFlag, type Pen, type Sprites } from './sprites'
 import { pack } from '../heroes/pack'
@@ -128,8 +129,8 @@ const pine = (r: Pen, x: number, g: number, h: number, dark: string, pale: strin
 
 export default function pass(): Scene {
     const skyLayer = keep<HTMLCanvasElement>(), farLayer = keep<HTMLCanvasElement>(), midLayer = keep<HTMLCanvasElement>(), nearLayer = keep<HTMLCanvasElement>(), landLayer = keep<HTMLCanvasElement>(), poolLayer = keep<HTMLCanvasElement>(), houses = { home: keep<HTMLCanvasElement>(), vpn: keep<HTMLCanvasElement>(), proxy: keep<HTMLCanvasElement>(), net: keep<HTMLCanvasElement>() }, pennants = [0, 1, 2, 3].map(() => keep<HTMLCanvasElement>())
-    // How far the messenger has gone, in points of the ground.
-    let gone = -1, before = -1, shift = 0, lostAt = -1, stops = 0, handAt = 0
+    const walk = journey(HALT)
+    let handAt = 0
 
     // Everything is counted from the line where the page's blocks begin.
     const plan = (info: Info) => { const p = cell(info), base = Math.round(info.base / p), left = Math.round(info.left / p), right = Math.round(info.right / p); return { W: Math.max(1, Math.round(info.w / p)), H: Math.max(1, Math.round(info.h / p)), base, road: base - 13, left, right, tall: info.phone ? left : left + 96 } }
@@ -198,18 +199,13 @@ export default function pass(): Scene {
             extra: 0,
             scale: info => 1 / cell(info),
             draw(ctx, info, t, since) {
-                const { W, road, base, tall, left } = plan(info), sky = light(info.hour), region = REGIONS[info.page] ?? REGIONS[0], beat = Math.floor(t * 4), dead = info.gap >= 0, n = info.road.length
+                const { W, road, base, tall, left } = plan(info), sky = light(info.hour), region = REGIONS[info.page] ?? REGIONS[0], beat = Math.floor(t * 4), dead = info.gap >= 0
                 const key = [info.w, info.h, info.base, info.left, info.right, info.page, info.phone, Math.floor(info.hour * 4)].join(), tone = toneOf(info), high = Math.max(10, road + 5)
                 const r = (x: number, y: number, w: number, h: number, colour: string) => { ctx.fillStyle = colour; ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)) }
                 const man = info.phone ? left + 18 : tall + 6, front = man + (info.phone ? 34 : 46)
                 // At first the bunker of the VPN stands a little ahead of the place where the road is being built.
-                if (gone < 0 || info.still) { gone = HALT * 5 - front - (info.phone ? 14 : 34); handAt = gone + man - 44 }
-                if (stops !== n) { stops = n; shift = 1 - (Math.ceil((gone + front) / HALT) % n); lostAt = -1 }
-                // Something does not answer: the road breaks off before the next place of that kind. He goes as far as it goes and sits down by a fire.
-                if (dead && lostAt < 0) { lostAt = Math.ceil((gone + front + 14) / HALT); shift = info.gap - (lostAt % n) } else if (!dead) lostAt = -1
-                const broke = lostAt * HALT - 16, halted = dead && (info.still || gone + front >= broke), walks = dead ? !halted : open(info)
-                // The pace of the walk is the quickness of the server.
-                if (before >= 0 && t > before && walks) { gone += Math.min(0.2, t - before) * (160 / tripTime(info, 34, 16)) * (dead ? 2.4 : 1); if (dead) gone = Math.min(gone, broke - front) } before = t
+                // Something does not answer: he goes as far as the road goes and sits down by a fire.
+                const { gone, walks, halted, fresh, broke, lostAt, kind } = walk(info, t, front, info.phone ? 14 : 34); if (fresh) handAt = gone + man - 44
                 ctx.imageSmoothingEnabled = false
                 ctx.drawImage(skyLayer(key, () => paintSky(info, region)), 0, 0)
                 if (sky.night) for (let i = 0; i < W / 4; i++) { ctx.fillStyle = Math.floor(t * 2 + hash(i, 3) * 40) % 9 ? '#f4f0ff' : '#8a88c8'; ctx.fillRect(Math.floor(hash(i, 1) * W), Math.floor(hash(i, 2) * road * 0.7), 1, 1) }
@@ -248,7 +244,7 @@ export default function pass(): Scene {
                 }
                 const edge = halted ? broke - from : front
                 for (let i = Math.floor((from - 40) / HALT); i * HALT < from + W + 40; i++) {
-                    const x = i * HALT - from, k = (((i + shift) % n) + n) % n, stop = info.road[k], cut = dead && i >= lostAt
+                    const x = i * HALT - from, k = kind(i), stop = info.road[k], cut = dead && i >= lostAt
                     const pale = cut ? 0.5 : 1; let [cx, cy] = [x + 19, y - 40]
                     ctx.globalAlpha = pale; ctx.drawImage(house(stop.kind), x - 12, y - 54)
                     if (stop.kind === 'home') {
