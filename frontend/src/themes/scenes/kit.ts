@@ -20,7 +20,7 @@ export type Info = {
     road: Stop[]
     /** The stop that does not answer; -1 while the way is whole. */
     gap: number
-    /** The server ordinary traffic goes through: flag, country code and answer time; empty or 0 when unknown. */
+    /** The server unrecognized traffic goes through: flag, country code and answer time; empty or 0 when unknown. */
     flag: string
     code: string
     ping: number

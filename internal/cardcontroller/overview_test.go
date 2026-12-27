@@ -65,7 +65,7 @@ func TestOverviewNamesBothServersAndProxy(t *testing.T) {
 				t.Fatal(err)
 			}
 			if view.Main == nil || view.Main.Name != "spareDE" || view.Server == nil || view.Server.Name != "vpnDE" ||
-				view.Server.Pool != compatPoolName || view.Proxy == nil || view.Proxy.Label == nil || view.Proxy.Direct.State != "ok" || view.Proxy.Direct.MS < 1 {
+				view.Server.Pool != compatPoolName || view.DefaultProxied != tc.all || view.Proxy == nil || view.Proxy.Label == nil || view.Proxy.Direct.State != "ok" || view.Proxy.Direct.MS < 1 {
 				t.Fatalf("overview %+v main %+v server %+v proxy %+v", view, view.Main, view.Server, view.Proxy)
 			}
 			if _, err = f.c.Overview(f.ctx, site); err != nil || asked.Load() != 1 {
@@ -89,7 +89,7 @@ func TestOverviewWithoutProxyMakesNoDirectConnection(t *testing.T) {
 	f := newDeviceFixture(t, func(key string) string { return key }, nil)
 	f.c.reachDirect = func(context.Context, string) bool { t.Error("a direct connection without a proxy"); return false }
 	view, err := f.c.Overview(f.ctx, "")
-	if err != nil || view.Main == nil || view.Main.Name != "vpnDE" || view.Main.Pool != "" || view.Server != nil || view.Proxy != nil {
+	if err != nil || view.Main == nil || view.Main.Name != "vpnDE" || view.Main.Pool != "" || view.Server != nil || view.Proxy != nil || view.DefaultProxied {
 		t.Fatalf("overview %+v %v", view, err)
 	}
 }

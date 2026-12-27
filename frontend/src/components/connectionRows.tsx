@@ -13,6 +13,8 @@ export type Overview = {
     main?: ServerRow
     proxy_server?: ServerRow
     proxy?: { label?: ExitProxyLabel; via: Check; direct: Check }
+    /** Unrecognized traffic goes through the proxy; otherwise only some cards do. */
+    default_proxied?: boolean
 }
 
 // The home page alone asks for the direct check of the proxy.

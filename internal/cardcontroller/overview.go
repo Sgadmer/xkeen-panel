@@ -24,6 +24,8 @@ type Overview struct {
 	Main   *OverviewServer `json:"main,omitempty"`
 	Server *OverviewServer `json:"proxy_server,omitempty"`
 	Proxy  *OverviewProxy  `json:"proxy,omitempty"`
+	// Unrecognized traffic goes through the proxy; otherwise only some cards do.
+	DefaultProxied bool `json:"default_proxied"`
 }
 
 type OverviewServer struct {
@@ -164,6 +166,7 @@ func (c *Controller) overview(ctx context.Context, checkURL string, direct bool)
 		if exitHop != "" {
 			view.Server = fill(exitHop)
 		}
+		view.DefaultProxied = p.ispCovers(defaultID)
 		view.Proxy = &OverviewProxy{Label: label, Via: OverviewCheck{State: "unknown"}, Direct: OverviewCheck{State: "unknown"}}
 		switch {
 		case p.switching != nil:

@@ -129,8 +129,10 @@ export function StageProvider({ section, pathname, status, tone, quiet, children
     }).data
     const load = report?.system
 
-    // With a proxy ordinary traffic goes to it through a server of its own: the character and the header both show that one.
-    const server = (overview?.proxy && overview.proxy_server) || overview?.main
+    // The character and the header show the way of unrecognized traffic, as the home page tells it: through the main server,
+    // or through the server for the proxy and the proxy. A proxy that only some cards use is not on this way.
+    const proxy = overview?.default_proxied ? overview.proxy : undefined
+    const server = (proxy && overview?.proxy_server) || overview?.main
     const code = server?.country ?? ''
     const ping = server?.check.ms || status?.latency_ms || 0
     const online = devices ? devices.devices.filter(device => device.active).length : -1
@@ -140,11 +142,10 @@ export function StageProvider({ section, pathname, status, tone, quiet, children
     const flag = (code !== NO_COUNTRY && code !== 'XP' && countryFlag(code)) || nameEmblem(server?.name, server?.source)
     const { road, gap } = useMemo(() => {
         const land = (code?: string) => (code && code !== NO_COUNTRY && code !== 'XP' ? countryFlag(code) : '')
-        const proxy = overview?.proxy
         const road: Stop[] = [{ kind: 'home', flag: '' }, { kind: 'vpn', flag }, ...(proxy ? [{ kind: 'proxy' as const, flag: land(proxy.label?.country_code) }] : []), { kind: 'net', flag: '' }]
         const lost = tone === 'bad' || server?.check.state === 'bad' ? 1 : proxy?.via.state === 'bad' ? 2 : -1
         return { road, gap: lost }
-    }, [overview, server, flag, tone])
+    }, [proxy, server, flag, tone])
     const traffic = useMemo(() => {
         const line = report?.system?.wan?.[0]?.interface
         return { ...speed(report?.system, line), flow: (report?.history ?? []).slice(-96).map(sample => speed(sample, line).down) }

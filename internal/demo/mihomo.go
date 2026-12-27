@@ -149,7 +149,7 @@ func demoMihomo(path string) (data interface{}, ok bool) {
 			nodes = append(nodes, object{"tag": tag, "server_id": i, "name": row["name"], "address": "server.example.com", "port": 443, "country": row["country"], "latency_ms": row["latency_ms"]})
 		}
 		return object{"mode": "pool", "core": "mihomo", "api_available": true, "selection_kind": "auto", "selection_name": "Все локации", "auto_scope_id": "pool-all",
-			"current_tag": "pool-a", "main_tag": "pool-a", "current_name": "Стокгольм", "source_name": "Северный ветер", "pool_tags": tags, "proxy_tags": tags, "nodes": nodes}, true
+			"current_tag": "pool-a", "current_name": "Стокгольм", "source_name": "Северный ветер", "pool_tags": tags, "proxy_tags": tags, "nodes": nodes}, true
 	case "/api/devices":
 		return object{"policy_found": true, "policy": object{"name": "xkeen", "description": "Устройства VPN"}, "new_devices_vpn": true, "devices": demoDeviceRows()}, true
 	case "/api/service-routes":
