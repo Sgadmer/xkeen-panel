@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -124,6 +125,109 @@ func TestRouterAnswersWithHomeAddress(t *testing.T) {
 		reply, err := route.Resolve(t.Context(), name, wire)
 		if err != nil || netip.AddrFrom4([4]byte(reply[len(reply)-4:])) != want {
 			t.Fatalf("%s: %v %v, want %s", name, reply, err, want)
+		}
+	}
+}
+
+// routerStub stands for the firmware's DNS: reply gets the number of the
+// packet, from 1, and returns when and with which code to answer; a negative
+// delay is silence.
+func routerStub(t *testing.T, reply func(n int) (time.Duration, byte)) *atomic.Int32 {
+	t.Helper()
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, asked := routerDNS, new(atomic.Int32)
+	routerDNS = pc.LocalAddr().String()
+	t.Cleanup(func() { routerDNS = old; pc.Close() })
+	go func() {
+		b := make([]byte, 600)
+		for {
+			n, from, err := pc.ReadFrom(b)
+			if err != nil {
+				return
+			}
+			delay, code := reply(int(asked.Add(1)))
+			if delay < 0 {
+				continue
+			}
+			answer := append([]byte(nil), b[:n]...)
+			answer[2], answer[3] = 0x81, 0x80|code
+			time.AfterFunc(delay, func() { _, _ = pc.WriteTo(answer, from) })
+		}
+	}()
+	return asked
+}
+
+// The firmware asks all its servers before it says that there is no such name.
+// That answer has to reach the device, and a lost packet must not cost the
+// whole wait.
+func TestRouterIsGivenItsTime(t *testing.T) {
+	// With seven servers «no such name» takes 3.2 s; the firmware's own limit is 7 s.
+	if routerPatience <= 7*time.Second || routerRepeat <= 3200*time.Millisecond || routerRepeat > routerPatience/2 {
+		t.Fatalf("the panel waits %v and repeats after %v", routerPatience, routerRepeat)
+	}
+	patience, repeat := routerPatience, routerRepeat
+	routerPatience, routerRepeat = 1800*time.Millisecond, 800*time.Millisecond
+	t.Cleanup(func() { routerPatience, routerRepeat = patience, repeat })
+	const ms = time.Millisecond
+	for name, c := range map[string]struct {
+		reply       func(n int) (time.Duration, byte)
+		asked       int32
+		least, most time.Duration
+		code        byte
+		silent      bool
+	}{
+		"at once":                              {func(int) (time.Duration, byte) { return 0, 0 }, 1, 0, 500 * ms, 0, false},
+		"no such name":                         {func(int) (time.Duration, byte) { return 350 * ms, 3 }, 1, 340 * ms, 790 * ms, 3, false},
+		"no such name at the firmware's limit": {func(int) (time.Duration, byte) { return 1400 * ms, 3 }, 2, 1390 * ms, 1790 * ms, 3, false},
+		"first packet lost": {func(n int) (time.Duration, byte) {
+			if n == 1 {
+				return -1, 0
+			}
+			return 0, 0
+		}, 2, 790 * ms, 1400 * ms, 0, false},
+		"silence": {func(int) (time.Duration, byte) { return -1, 0 }, 2, 1790 * ms, 2600 * ms, 0, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asked, start := routerStub(t, c.reply), time.Now()
+			answer, err := askRouter(t.Context(), dnsQuestion("printer.lan", 1))
+			took := time.Since(start)
+			if c.silent != errors.Is(err, context.DeadlineExceeded) || !c.silent && (err != nil || len(answer) < 12 || answer[3]&15 != c.code) {
+				t.Fatalf("got %v, %v", answer, err)
+			}
+			if took < c.least || took > c.most || asked.Load() != c.asked {
+				t.Fatalf("answered after %v with %d packets", took, asked.Load())
+			}
+		})
+	}
+}
+
+// Browsers ask for an HTTPS record of every address they open. The panel's own
+// has none, and the question must not wander off to public servers.
+func TestOwnAddressHasNoServiceRecord(t *testing.T) {
+	const panel = "panel.xk-0123abcd.netcraze.link"
+	asked := routerStub(t, func(int) (time.Duration, byte) { return 0, 0 })
+	resolver := &lanDNSResolver{own: func() ([]netip.Addr, netip.Addr) { return nil, netip.Addr{} }}
+	for _, c := range []struct {
+		panel, name string
+		kind        uint16
+		here        bool
+	}{
+		{panel, panel, 65, true}, {panel, panel, 64, true}, {panel, "_8443._https." + panel, 65, true},
+		{panel, "xk-0123abcd.netcraze.link", 65, true}, {panel, "my.netcraze.net", 65, true},
+		{panel, panel, 1, false}, {panel, panel, 28, false},
+		{panel, "www.example.ru", 65, false}, {panel, "x." + panel, 65, false}, {panel, "_sip._udp", 65, false},
+		{"", "printer.lan", 65, false}, {"", "_a._b", 65, false},
+	} {
+		before, wire := asked.Load(), dnsQuestion(c.name, c.kind)
+		reply, err := resolver.localRoute(&lanDNSPlan{localName: c.panel}).Resolve(t.Context(), c.name, wire)
+		if err != nil || len(reply) < 12 || reply[3]&15 != 0 || reply[2]&0x80 == 0 || !bytes.Equal(reply[:2], wire[:2]) || !bytes.Equal(reply[12:], wire[12:]) {
+			t.Errorf("%s type %d: %v %v", c.name, c.kind, reply, err)
+		}
+		if here := asked.Load() == before; here != c.here {
+			t.Errorf("%s type %d: answered by the panel itself: %v, want %v", c.name, c.kind, here, c.here)
 		}
 	}
 }

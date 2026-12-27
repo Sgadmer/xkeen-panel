@@ -52,6 +52,18 @@ type Policy struct {
 	// It never receives the client's address.
 	Journal func(name string, qtype uint16, route Route, issue Issue, elapsed time.Duration)
 }
+
+const (
+	// Encrypted lookups: 8 seats each for VPN and VPN + proxy, 12 shared.
+	encryptedSeats = 28
+	// Questions for the router's own DNS wait in seats of their own. One takes
+	// the router up to seven seconds when there is no such name, and a program
+	// that looks through the whole home network asks hundreds of them. So they
+	// never hold up an encrypted lookup, and no device gets more than half.
+	localSeats = 48
+	localShare = 24
+)
+
 type capacity struct {
 	mu       sync.Mutex
 	idle     atomic.Int32
@@ -59,6 +71,7 @@ type capacity struct {
 	waiting  [4]int
 	changed  chan struct{}
 	byWorker map[string]int
+	byDevice map[netip.Addr]int // the router's own DNS only
 	peak     int
 }
 
@@ -76,7 +89,7 @@ func (s *Server) Load() Load {
 	c := &s.limits
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return Load{len(s.pending), c.peak, c.waiting[Local] + c.waiting[VPN] + c.waiting[Proxy], int(c.idle.Load()), c.used[VPN], c.used[Proxy], c.used[Local]}
+	return Load{len(s.pending) + c.used[Local], c.peak, c.waiting[Local] + c.waiting[VPN] + c.waiting[Proxy], int(c.idle.Load()), c.used[VPN], c.used[Proxy], c.used[Local]}
 }
 func (s *Server) Done() <-chan struct{} { return s.ctx.Done() }
 
@@ -92,6 +105,15 @@ func (s *Server) record(k Kind, issue Issue, elapsed time.Duration) {
 		observe(k, issue, elapsed)
 	}
 }
+
+// device is who asks; the router's own checks have no address.
+func device(client []netip.Addr) (from netip.Addr) {
+	if len(client) > 0 {
+		from = client[0]
+	}
+	return
+}
+
 func (s *Server) reserve(name string, client ...netip.Addr) (route Route, admitted bool) {
 	// A failed profile compilation must not crash the management process.
 	defer func() {
@@ -101,12 +123,9 @@ func (s *Server) reserve(name string, client ...netip.Addr) (route Route, admitt
 		}
 	}()
 	route.Resolve = s.resolve
+	from := device(client)
 	plan := s.policy.Plan
 	if byClient := s.policy.PlanFor; byClient != nil {
-		var from netip.Addr
-		if len(client) > 0 {
-			from = client[0]
-		}
 		plan = func(name string) Route { return byClient(name, from) }
 	}
 	if plan != nil {
@@ -118,13 +137,23 @@ func (s *Server) reserve(name string, client ...netip.Addr) (route Route, admitt
 	c := &s.limits
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if route.Kind == Local {
+		if c.used[Local] >= localSeats || c.byDevice[from] >= localShare {
+			return route, false
+		}
+		if c.byDevice == nil {
+			c.byDevice = map[netip.Addr]int{}
+		}
+		c.byDevice[from]++
+		c.used[Local]++
+		c.peak = max(c.peak, len(s.pending)+c.used[Local])
+		return route, true
+	}
 	if route.Kind != Unknown {
-		// 12 shared seats, 8 each for VPN and VPN + proxy and 4 for local
-		// lookups. One DoH transport has at most 8 connections to each origin.
+		// One DoH transport has at most 8 connections to each origin.
 		next := c.used
 		next[route.Kind]++
-		if max(4, next[Local])+max(8, next[VPN])+max(8, next[Proxy]) > maxClients ||
-			c.byWorker[route.Key] >= 16 {
+		if max(8, next[VPN])+max(8, next[Proxy]) > encryptedSeats || c.byWorker[route.Key] >= 16 {
 			return route, false
 		}
 	}
@@ -135,22 +164,31 @@ func (s *Server) reserve(name string, client ...netip.Addr) (route Route, admitt
 		}
 		c.byWorker[route.Key]++
 		c.used[route.Kind]++
-		c.peak = max(c.peak, len(s.pending))
+		c.peak = max(c.peak, len(s.pending)+c.used[Local])
 		return route, true
 	default:
 		return route, false
 	}
 }
-func (s *Server) release(route Route) {
+
+// release returns a seat. The client is the one it was reserved for.
+func (s *Server) release(route Route, client ...netip.Addr) {
 	c := &s.limits
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	<-s.pending
 	c.used[route.Kind]--
 	if c.changed != nil {
 		close(c.changed)
 		c.changed = nil
 	}
+	if route.Kind == Local {
+		from := device(client)
+		if c.byDevice[from]--; c.byDevice[from] <= 0 {
+			delete(c.byDevice, from)
+		}
+		return
+	}
+	<-s.pending
 	c.byWorker[route.Key]--
 	if c.byWorker[route.Key] == 0 {
 		delete(c.byWorker, route.Key)

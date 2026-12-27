@@ -117,7 +117,7 @@ func TestCapacityReservesAndReload(t *testing.T) {
 			count++
 			active = append(active, r)
 		}
-		if count != map[string]int{"proxy1": 16, "proxy2": 4, "vpn": 8, "local": 4}[name] {
+		if count != map[string]int{"proxy1": 16, "proxy2": 4, "vpn": 8, "local": localShare}[name] {
 			t.Fatal(name, count)
 		}
 	}

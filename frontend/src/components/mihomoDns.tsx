@@ -67,8 +67,8 @@ export function MihomoDns() {
         <Row label='Ответы через VPN' detail={String(data.lan.encrypted)} />
         <Row label='Ответы роутера' detail={String(data.lan.local)} />
         {data.lan.load && <>
-            <Row label='Активные запросы' detail={`${data.lan.load.active} из 32`}
-                hint={`VPN ${data.lan.load.vpn} · С прокси ${data.lan.load.proxy} · Роутер ${data.lan.load.local} · В очереди ${data.lan.load.waiting} · Максимум ${data.lan.load.peak}`} />
+            <Row label='Активные запросы' detail={String(data.lan.load.active)}
+                hint={`VPN ${data.lan.load.vpn} · С прокси ${data.lan.load.proxy} · вместе до 28 · Роутер ${data.lan.load.local} из 48 · В очереди ${data.lan.load.waiting} · Больше всего сразу ${data.lan.load.peak}`} />
             <Row label='Ожидающие TCP-соединения' detail={String(data.lan.load.idle_tcp)} />
         </>}
         {data.lan.counts && <>

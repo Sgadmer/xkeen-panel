@@ -405,15 +405,26 @@ func routerFailure(err error) error {
 	return errLANDoH
 }
 
+// The firmware asks its own servers one after another, half a second apart, and
+// says «no such name» only after the last of them; it gives up after 7 seconds.
+// Leaving earlier took a working router for a silent one and made devices ask
+// again. A question is repeated once, because a packet may be lost while the
+// firmware reloads its DNS, but not before that «no» normally comes: for the
+// firmware a repeated question is one more search.
+var (
+	routerPatience = 7500 * time.Millisecond
+	routerRepeat   = 3500 * time.Millisecond
+)
+
 func askRouter(ctx context.Context, request []byte) ([]byte, error) {
-	dial := net.Dialer{Timeout: time.Second}
+	dial, until := net.Dialer{Timeout: time.Second}, time.Now().Add(routerPatience)
 	for _, network := range []string{"udp", "tcp"} {
 		conn, err := dial.DialContext(ctx, network, routerDNS)
 		if err != nil {
 			return nil, errLANDoH
 		}
 		defer conn.Close()
-		_ = conn.SetDeadline(time.Now().Add(2500 * time.Millisecond))
+		_ = conn.SetDeadline(until)
 		if network == "tcp" {
 			msg := binary.BigEndian.AppendUint16(nil, uint16(len(request)))
 			if _, err = conn.Write(append(msg, request...)); err != nil {
@@ -426,11 +437,16 @@ func askRouter(ctx context.Context, request []byte) ([]byte, error) {
 			_, err = io.ReadFull(conn, answer)
 			return answer, err
 		}
-		if _, err = conn.Write(request); err != nil {
-			return nil, errLANDoH
+		n, answer := 0, make([]byte, 4096)
+		for _, limit := range []time.Time{time.Now().Add(routerRepeat), until} {
+			if _, err = conn.Write(request); err != nil {
+				return nil, errLANDoH
+			}
+			_ = conn.SetReadDeadline(limit)
+			if n, err = conn.Read(answer); !errors.Is(err, os.ErrDeadlineExceeded) {
+				break
+			}
 		}
-		answer := make([]byte, 4096)
-		n, err := conn.Read(answer)
 		if err != nil || n < 12 {
 			return nil, routerFailure(err)
 		}
@@ -555,9 +571,27 @@ func (r *lanDNSResolver) realRoute(name string) landns.Route {
 	return route
 }
 
+// ownServiceRecord recognizes a browser's question for an HTTPS record of the
+// panel's or the router's own address, also in its form for another port:
+// _8443._https.<name>. There is none, and the firmware would look for it at
+// public servers, which refuse after several seconds.
+func ownServiceRecord(name, panel string, wire []byte) (end int, ok bool) {
+	kind, end, ok := questionType(wire)
+	if !ok || kind != 64 && kind != 65 {
+		return 0, false
+	}
+	for strings.HasPrefix(name, "_") {
+		_, name, _ = strings.Cut(name, ".")
+	}
+	return end, name != "" && (name == panel || routerName(name, panel))
+}
+
 // localRoute asks the router's own DNS.
 func (r *lanDNSResolver) localRoute(plan *lanDNSPlan) landns.Route {
 	return landns.Route{Cache: &plan.cache, Kind: landns.Local, Key: dnsLocal, Resolve: func(ctx context.Context, name string, wire []byte) ([]byte, error) {
+		if end, ok := ownServiceRecord(name, plan.localName, wire); ok {
+			return emptyAnswer(wire, end), nil
+		}
 		reply, err := askRouter(ctx, wire)
 		if err == nil && routerName(name, plan.localName) {
 			reply = lanAddress(reply, r.addresses)

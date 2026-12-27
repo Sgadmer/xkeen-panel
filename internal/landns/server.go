@@ -268,7 +268,7 @@ func (s *Server) answer(q question, packet []byte, udp bool, client netip.Addr) 
 	}
 	if other != nil {
 		if ok {
-			s.release(route)
+			s.release(route, client)
 		}
 		return s.follow(other, q, route, packet, udp, start)
 	}
@@ -293,7 +293,7 @@ func (s *Server) answer(q question, packet []byte, udp bool, client netip.Addr) 
 			if recover() != nil {
 				res = result{issue: Upstream}
 			}
-			s.release(route)
+			s.release(route, client)
 			if own != nil {
 				s.shared.land(key, own, res.b, res.issue)
 			}
