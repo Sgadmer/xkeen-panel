@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -47,6 +48,8 @@ type MultiPool struct {
 	exitCard string
 	// kept lists the members of the pool's group in the saved profile.
 	kept []string
+	// at is the moment the members are chosen for, now when zero.
+	at time.Time
 }
 
 func readPools(doc map[string]interface{}) ([]MultiPool, error) {
@@ -160,7 +163,8 @@ func (pool *MultiPool) members(nodes []poolNode) []models.Server {
 			if silent := n.silent && base == allPoolID; silent != lastResort {
 				continue
 			}
-			if !n.allowed || seen[n.id] || probeRank(n.server) == 2 && base == allPoolID {
+			// One missed check is not a verdict on a server already in the pool.
+			if !n.allowed || seen[n.id] || probeRank(n.server) == 2 && base == allPoolID && !slices.Contains(pool.kept, n.id) {
 				continue
 			}
 			member := memberKey(n)
@@ -174,7 +178,22 @@ func (pool *MultiPool) members(nodes []poolNode) []models.Server {
 		}
 	}
 	pool.EligibleCount = len(eligible)
-	chosen := keepMembers(eligible, pool.kept, limit)
+	rule := keepRule{lost: func(n poolNode) bool {
+		return n.silent || xkeen.PingSilent(n.server) || n.server.LoadError != ""
+	}, now: pool.at}
+	if rule.now.IsZero() {
+		rule.now = time.Now()
+	}
+	switch {
+	case pool.compatOf != "":
+		// The twin only offers candidates and uses proven ones.
+		rule.enough = limit / 2
+	case base == allPoolID:
+		// Its silent servers are replaced by replaceSilentMembers, which
+		// checks the newcomers first.
+		rule.lost = func(n poolNode) bool { return n.silent }
+	}
+	chosen := rule.members(eligible, pool.kept, limit)
 	result := make([]models.Server, len(chosen))
 	for i, n := range chosen {
 		result[i] = n.server
@@ -183,52 +202,85 @@ func (pool *MultiPool) members(nodes []poolNode) []models.Server {
 	return result
 }
 
-// keepMembers picks the servers of a pool from the eligible ones, best first.
-// Latencies breathe by a few milliseconds from one check to the next. Taking
-// just the fastest every time changed the pool about once a minute, and every
-// change reloads the whole core, which refuses new connections meanwhile. So
-// a member stays, in its place, while it answers and no server outside the
-// pool is clearly faster. It must be eligible like any other: a server the
-// owner excluded is not in the list and cannot be kept.
-func keepMembers(eligible []poolNode, kept []string, limit int) []poolNode {
+// freshPing is how recent an outsider's number must be to replace a member.
+const freshPing = 30 * time.Minute
+
+// keepRule picks the servers of a pool from the eligible ones, best first.
+// Taking just the fastest after every check changed the pool about once a
+// minute: latencies breathe, a check now and then fails, and an outsider
+// measured hours ago looks fast until it is measured again. Every change
+// reloads the whole core, which refuses new connections meanwhile. So a member
+// stays, in its place, until it is lost or a server outside the pool is
+// clearly faster than its best one by a recent check. It must be eligible like any other: a
+// server the owner excluded is not in the list and cannot be kept.
+type keepRule struct {
+	lost func(poolNode) bool
+	// With this many members left, the lost ones are not worth a change.
+	enough int
+	now    time.Time
+}
+
+func (r keepRule) members(eligible []poolNode, kept []string, limit int) []poolNode {
 	if len(kept) == 0 {
 		return eligible[:min(len(eligible), limit)]
 	}
-	answers := func(n poolNode) bool { return !n.silent && n.server.Latency > 0 }
-	all := len(eligible) <= limit
-	chosen := make([]poolNode, 0, min(len(eligible), limit))
+	var members []poolNode
 	taken := map[string]bool{}
+	working := 0
 	for _, id := range kept {
 		i := slices.IndexFunc(eligible, func(n poolNode) bool { return n.id == id })
-		if i < 0 || taken[id] || len(chosen) == limit || !all && !answers(eligible[i]) {
+		if i < 0 || taken[id] {
 			continue
 		}
 		taken[id] = true
-		chosen = append(chosen, eligible[i])
+		members = append(members, eligible[i])
+		if !r.lost(eligible[i]) {
+			working++
+		}
+	}
+	// No member works: then the trouble is the internet, not the servers.
+	if len(eligible) > limit && working > 0 && (r.enough == 0 || working < r.enough) {
+		members = slices.DeleteFunc(members, func(n poolNode) bool {
+			if r.lost(n) {
+				delete(taken, n.id)
+				return true
+			}
+			return false
+		})
+	}
+	for len(members) > limit {
+		delete(taken, members[len(members)-1].id)
+		members = members[:len(members)-1]
 	}
 	for _, n := range eligible {
-		if len(chosen) < limit && !taken[n.id] {
+		if len(members) < limit && !taken[n.id] {
 			taken[n.id] = true
-			chosen = append(chosen, n)
+			members = append(members, n)
 		}
 	}
 	for _, n := range eligible {
-		if taken[n.id] || !answers(n) {
+		if taken[n.id] || n.silent || n.server.Latency <= 0 || r.now.Sub(n.server.LastChecked) > freshPing {
 			continue
 		}
-		slowest := 0
-		for i := range chosen {
-			if chosen[i].server.Latency > chosen[slowest].server.Latency {
+		// Traffic goes through the fastest member, the others are its spares.
+		slowest, best := 0, -1
+		for i := range members {
+			ms := members[i].server.Latency
+			if ms > members[slowest].server.Latency {
 				slowest = i
 			}
+			if ms > 0 && (best < 0 || ms < members[best].server.Latency) {
+				best = i
+			}
 		}
-		if !clearlyFaster(chosen[slowest].server.Latency, n.server.Latency) {
+		// One slow answer is not the server's speed: wait for a full median.
+		if best < 0 || len(members[best].server.PingSamples) < 3 || !clearlyFaster(members[best].server.Latency, n.server.Latency) {
 			break
 		}
 		taken[n.id] = true
-		chosen[slowest] = n
+		members[slowest] = n
 	}
-	return chosen
+	return members
 }
 
 func (c *Controller) MultiPools() ([]MultiPool, error) {

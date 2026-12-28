@@ -216,8 +216,15 @@ func checkPoolStream(t *testing.T, viaProxy bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	measure := func(i int, ms int) {
+		servers[i].PingSamples = nil
+		for ago := range 3 {
+			xkeen.ApplyPing(&servers[i], ms, "", time.Now().Add(time.Duration(ago-3)*time.Second))
+		}
+	}
+	measure(0, 100)
 	for _, ms := range []int{95, 120, 99, 60} {
-		servers[1].Latency = ms
+		measure(1, ms)
 		reconcile()
 		if now, err := os.ReadFile(path); err != nil || !bytes.Equal(now, quiet) {
 			t.Fatalf("the profile was rewritten because of %d ms against 100 ms %v", ms, err)
@@ -225,7 +232,7 @@ func checkPoolStream(t *testing.T, viaProxy bool) {
 	}
 	// Only measured ranking changes. The selected pool and both providers
 	// stay intact. The limit of one makes the membership change deterministic.
-	servers[1].Latency = 1
+	measure(1, 1)
 	if !viaProxy {
 		// Exercise the first reconciliation after a panel restart, with
 		// automatic service defaults sharing the same worker as MATCH.
