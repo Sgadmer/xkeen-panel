@@ -19,6 +19,8 @@ import (
 var previousLANHooks = map[string]bool{
 	// DNS over TCP to the router's own address passed by the redirect.
 	"ef2111c6895fd1dd366f726608a20b49b65f7bfc9c028786798f2ed880682b08": true,
+	// v4.1.0: with no space left in /var/run the lock stayed behind for good.
+	"01ee33bc8d805a174b35a37adfcd1f005ca1ea4e8dc0c5d2af6a37c3d89b205e": true,
 }
 
 var hookBridge = regexp.MustCompile(`(?m)^iface=\$\{2:-(br[0-9]{1,3})\}$`)

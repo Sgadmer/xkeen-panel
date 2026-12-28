@@ -17,8 +17,13 @@ type advantage struct {
 	currentAt, candidateAt time.Time
 }
 
+// clearlyFaster: a difference the owner would notice, not one of measurement.
+func clearlyFaster(current, candidate int) bool {
+	return candidate > 0 && current-candidate >= 50 && 4*int64(candidate) <= 3*int64(current)
+}
+
 func (a *advantage) confirm(id string, current, candidate int, t, u, last, now time.Time) bool {
-	if id == "" || candidate <= 0 || current-candidate < 50 || 4*int64(candidate) > 3*int64(current) || t.IsZero() || u.IsZero() || t.After(now) || u.After(now) {
+	if id == "" || !clearlyFaster(current, candidate) || t.IsZero() || u.IsZero() || t.After(now) || u.After(now) {
 		*a = advantage{}
 		return false
 	}

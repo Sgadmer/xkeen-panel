@@ -243,9 +243,11 @@ type profile struct {
 	// One built-in pool per subscription, rebuilt from the catalogue on every read.
 	sourcePools []MultiPool
 	autoLimit   int
-	probeURL    string
-	api         coreAPI
-	carried     map[string]string // old primary per card for this reconciliation only
+	// The members of every pool group in the saved profile, by pool identity.
+	groupMembers map[string][]string
+	probeURL     string
+	api          coreAPI
+	carried      map[string]string // old primary per card for this reconciliation only
 }
 
 func (c *Controller) read() (profile, error) {
@@ -304,6 +306,17 @@ func (c *Controller) read() (profile, error) {
 	if err != nil {
 		return p, err
 	}
+	p.groupMembers = map[string][]string{}
+	for _, raw := range list(p.doc["proxy-groups"]) {
+		group := object(raw)
+		if id, ok := strings.CutPrefix(str(group["name"]), nodePrefix); ok {
+			for _, member := range namesOf(group["proxies"]) {
+				if key, ok := strings.CutPrefix(member, nodePrefix); ok {
+					p.groupMembers[id] = append(p.groupMembers[id], key)
+				}
+			}
+		}
+	}
 	if c.catalog != nil {
 		p.sourcePools = sourcePools(c.catalog())
 	}
@@ -313,6 +326,11 @@ func (c *Controller) read() (profile, error) {
 	for id, value := range object(p.doc[sourcePoolsKey]) {
 		if source := str(value); source != "" && scopeHash("source:"+source) == id && p.pool(id) == nil {
 			p.sourcePools = append(p.sourcePools, sourcePool(source, ""))
+		}
+	}
+	for _, pools := range [][]MultiPool{p.pools, p.sourcePools} {
+		for i := range pools {
+			pools[i].kept = p.groupMembers[pools[i].ID]
 		}
 	}
 	if raw, ok := p.doc[stateKey]; ok {
@@ -744,6 +762,14 @@ func (c *Controller) apply(ctx context.Context, id, target string, withListener 
 			members := c.poolMembers(pool.members(nodes))
 			if len(members) == 0 {
 				continue // an empty pool blocks its cards (REJECT)
+			}
+			// The core keeps its choice in every pool over a reload and a
+			// restart. The same servers are then not worth a reload.
+			same := object(p.doc["profile"])["store-selected"] == true && selections[endpoint].Now != "" &&
+				slices.EqualFunc(members, p.groupMembers[key], func(m poolMember, id string) bool { return m.key == id })
+			if same {
+				peers[key] = cardEndpoint{name: endpoint, members: members, compat: pool.compatOf != ""}
+				continue
 			}
 			// The member the core uses now stays first: a reload or a core
 			// restart then lands on the panel's choice, not on a new one.

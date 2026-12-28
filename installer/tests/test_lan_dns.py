@@ -79,6 +79,8 @@ MOCK = r"""
 # No real waiting in the lock-contention fixtures (minimal Git sh lacks sleep).
 sleep() { :; }
 usleep() { [ "$1" = 50000 ]; }
+# No space left for the PID: the file is created, writing into it fails.
+printf() { if [ "$MOCK_FAIL" = space ] && [ "${2:-}" = "$$" ]; then return 1; fi; command printf "$@"; }
 ip() { echo '5: br1    inet6 fe80::2/64 scope link'; }
 mock() {
     echo "$*" >>trace
@@ -237,6 +239,28 @@ class LanDnsHookTests(unittest.TestCase):
         self.assertEqual(trace.count('iptables mangle COMMIT'), 1)
         self.assertEqual(path.read_text().count('xkp-dns-udp-v1'), 1)
         self.assertFalse((self.cwd / 'xkp-lan-dns.lock').exists())
+
+    def test_full_memory_neither_stops_the_hook_nor_leaves_a_lock(self):
+        self.seed_filter()
+        lock = self.cwd / 'xkp-lan-dns.lock'
+        self.run_hook('apply', MOCK_FAIL='space')
+        self.assertFalse(lock.exists())
+        self.run_hook('check')
+
+    def test_abandoned_empty_lock_is_reclaimed(self):
+        self.seed_filter()
+        lock = self.cwd / 'xkp-lan-dns.lock'
+        lock.write_text('')
+        self.assertEqual(self.run_hook('apply', False), [])  # may be a run that just began
+        self.assertTrue(lock.exists())
+        os.utime(lock, (lock.stat().st_mtime - 300,) * 2)
+        self.run_hook('apply')
+        self.assertFalse(lock.exists())
+        self.run_hook('check')
+        lock.write_text(str(os.getpid()))  # a named owner is never robbed here
+        os.utime(lock, (lock.stat().st_mtime - 300,) * 2)
+        self.run_hook('apply', False)
+        self.assertTrue(lock.exists())
 
     def test_dhcp_rebuild_prepares_dns_before_xkeen(self):
         self.seed_filter()

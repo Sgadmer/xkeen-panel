@@ -29,10 +29,12 @@ esac
 
 # NDM serializes its hooks, but the panel can request repair concurrently.
 # Serialize the whole check/commit, including both families for manual apply.
-# /var/run belongs to the firmware and is cleared on boot.
+# /var/run belongs to the firmware and is cleared on boot. Creating the file
+# takes the lock; the PID inside is only a hint. /var/run lives in the router's
+# memory, and with no space left there the file is still created, but empty.
 lock_file=/var/run/xkp-lan-dns.lock
 tries=0
-until (umask 077; set -C; printf '%s\n' "$$" > "$lock_file") 2>/dev/null; do
+until (umask 077; set -C; : > "$lock_file") 2>/dev/null; do
     tries=$((tries + 1))
     [ "$tries" -lt 40 ] || exit 1
     # Only the serialized early NDM callback may reclaim a lock after
@@ -44,11 +46,18 @@ until (umask 077; set -C; printf '%s\n' "$$" > "$lock_file") 2>/dev/null; do
             *) [ -d "/proc/$owner" ] || rm -f "$lock_file" ;;
         esac
     fi
+    # An empty lock has no owner to ask. No run takes a minute, so an older
+    # one was left behind.
+    if [ "$tries" = 20 ] && [ -f "$lock_file" ] && [ ! -L "$lock_file" ] && [ ! -s "$lock_file" ] &&
+        [ -n "$(find "$lock_file" -mmin +1 2>/dev/null)" ]; then
+        rm -f "$lock_file"
+    fi
     # Entware's sleep may accept integers only.
     if command -v usleep >/dev/null 2>&1; then usleep 50000; else sleep 0.05; fi
 done
 trap 'rm -f "$lock_file"' EXIT
 trap 'exit 1' HUP INT TERM
+printf '%s\n' "$$" 2>/dev/null > "$lock_file" || :
 
 owned_rule() {
     family_tool=$1

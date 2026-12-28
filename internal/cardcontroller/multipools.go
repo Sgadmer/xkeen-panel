@@ -45,6 +45,8 @@ type MultiPool struct {
 	compatOf string
 	// exitCard is set for the twin of a device's own proxy.
 	exitCard string
+	// kept lists the members of the pool's group in the saved profile.
+	kept []string
 }
 
 func readPools(doc map[string]interface{}) ([]MultiPool, error) {
@@ -133,7 +135,7 @@ func memberKey(n poolNode) PoolMember {
 }
 
 func (pool *MultiPool) members(nodes []poolNode) []models.Server {
-	result := []models.Server{}
+	eligible := []poolNode{}
 	pool.EligibleCount = 0
 	seen := map[string]bool{}
 	explicit := map[PoolMember]bool{}
@@ -168,14 +170,65 @@ func (pool *MultiPool) members(nodes []poolNode) []models.Server {
 				continue
 			}
 			seen[n.id] = true
-			pool.EligibleCount++
-			if len(result) < limit {
-				result = append(result, n.server)
-			}
+			eligible = append(eligible, n)
 		}
+	}
+	pool.EligibleCount = len(eligible)
+	chosen := keepMembers(eligible, pool.kept, limit)
+	result := make([]models.Server, len(chosen))
+	for i, n := range chosen {
+		result[i] = n.server
 	}
 	pool.MemberCount = len(result)
 	return result
+}
+
+// keepMembers picks the servers of a pool from the eligible ones, best first.
+// Latencies breathe by a few milliseconds from one check to the next. Taking
+// just the fastest every time changed the pool about once a minute, and every
+// change reloads the whole core, which refuses new connections meanwhile. So
+// a member stays, in its place, while it answers and no server outside the
+// pool is clearly faster. It must be eligible like any other: a server the
+// owner excluded is not in the list and cannot be kept.
+func keepMembers(eligible []poolNode, kept []string, limit int) []poolNode {
+	if len(kept) == 0 {
+		return eligible[:min(len(eligible), limit)]
+	}
+	answers := func(n poolNode) bool { return !n.silent && n.server.Latency > 0 }
+	all := len(eligible) <= limit
+	chosen := make([]poolNode, 0, min(len(eligible), limit))
+	taken := map[string]bool{}
+	for _, id := range kept {
+		i := slices.IndexFunc(eligible, func(n poolNode) bool { return n.id == id })
+		if i < 0 || taken[id] || len(chosen) == limit || !all && !answers(eligible[i]) {
+			continue
+		}
+		taken[id] = true
+		chosen = append(chosen, eligible[i])
+	}
+	for _, n := range eligible {
+		if len(chosen) < limit && !taken[n.id] {
+			taken[n.id] = true
+			chosen = append(chosen, n)
+		}
+	}
+	for _, n := range eligible {
+		if taken[n.id] || !answers(n) {
+			continue
+		}
+		slowest := 0
+		for i := range chosen {
+			if chosen[i].server.Latency > chosen[slowest].server.Latency {
+				slowest = i
+			}
+		}
+		if !clearlyFaster(chosen[slowest].server.Latency, n.server.Latency) {
+			break
+		}
+		taken[n.id] = true
+		chosen[slowest] = n
+	}
+	return chosen
 }
 
 func (c *Controller) MultiPools() ([]MultiPool, error) {
@@ -237,6 +290,7 @@ func (p profile) pool(id string) *MultiPool {
 	twin := *p.ownPool(base)
 	twin.ID, twin.Name, twin.compatOf, twin.limit = id, compatPoolName, base, compatCandidates
 	twin.exitCard = p.deviceTwins()[id].card
+	twin.kept = p.groupMembers[id]
 	return &twin
 }
 
@@ -255,6 +309,9 @@ func (p profile) ownPool(id string) *MultiPool {
 	pool := builtinPool(id)
 	if id == allPoolID {
 		pool.limit = normalizeAutoLimit(p.autoLimit)
+	}
+	if pool != nil {
+		pool.kept = p.groupMembers[id]
 	}
 	return pool
 }

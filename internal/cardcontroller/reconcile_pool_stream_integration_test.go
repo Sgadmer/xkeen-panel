@@ -2,6 +2,7 @@ package cardcontroller
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -79,7 +80,7 @@ func checkPoolStream(t *testing.T, viaProxy bool) {
 		t.Cleanup(origin.Close)
 		port := freePort()
 		s := poolServer(name, "DE", strconv.Itoa(port))
-		s.ID, s.ProbeKind, s.Latency = i+1, "https", 10+i*10
+		s.ID, s.ProbeKind, s.Latency = i+1, "https", 100+i*10
 		servers = append(servers, s)
 		inbounds = append(inbounds, obj{"tag": name, "protocol": "vless", "listen": "127.0.0.1", "port": port,
 			"settings": obj{"decryption": "none", "clients": []obj{{"id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}}}})
@@ -101,7 +102,8 @@ func checkPoolStream(t *testing.T, viaProxy bool) {
 	port := freePort()
 	cfg := obj{
 		"port": port, "external-controller": "127.0.0.1:" + strconv.Itoa(freePort()), "mode": "rule", "secret": "test-controller",
-		"rules": []string{"MATCH,REJECT"}, stateKey: map[string]string{defaultID: allPoolID}, autoScopeKey: allPoolID, autoLimitKey: 1,
+		"profile": obj{"store-selected": true},
+		"rules":   []string{"MATCH,REJECT"}, stateKey: map[string]string{defaultID: allPoolID}, autoScopeKey: allPoolID, autoLimitKey: 1,
 	}
 	if viaProxy {
 		cfg[ispKey] = obj{
@@ -207,6 +209,19 @@ func checkPoolStream(t *testing.T, viaProxy bool) {
 	peer := stream()
 	if !strings.HasPrefix(peer, "first ") {
 		t.Fatal("wrong initial member", peer)
+	}
+	// The other server got a little faster: not worth a reload of the core,
+	// which refuses new connections while it lasts.
+	quiet, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ms := range []int{95, 120, 99, 60} {
+		servers[1].Latency = ms
+		reconcile()
+		if now, err := os.ReadFile(path); err != nil || !bytes.Equal(now, quiet) {
+			t.Fatalf("the profile was rewritten because of %d ms against 100 ms %v", ms, err)
+		}
 	}
 	// Only measured ranking changes. The selected pool and both providers
 	// stay intact. The limit of one makes the membership change deterministic.

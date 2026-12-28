@@ -50,6 +50,14 @@ func TestOnlyUntouchedPreviousHookIsRecognized(t *testing.T) {
 	if previousLANMark(old, "br0") != "0xffffaab" {
 		t.Fatal("the installed earlier hook is not recognized")
 	}
+	last, err := os.ReadFile("testdata/lan-dns-redirect.v4.1.0.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last = bytes.ReplaceAll(bytes.ReplaceAll(last, []byte("@BRIDGE@"), []byte("br0")), []byte("@MARK@"), []byte("0xffffaab"))
+	if previousLANMark(last, "br0") != "0xffffaab" {
+		t.Fatal("the hook of v4.1.0 is not recognized")
+	}
 	for name, raw := range map[string][]byte{
 		"another bridge":  previousHook(t, "br1", "0xffffaab"),
 		"edited":          append(bytes.Clone(old), "# mine\n"...),
